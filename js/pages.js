@@ -820,8 +820,6 @@
     const logs = store.state.auditLogs;
     const userRoles = store.state.userRoles || [];
     const syncStatus = store.state.syncStatus || {};
-    const health = store.state.supabaseHealth || {};
-    const sbConfig = (global.MTSupabase && global.MTSupabase.getConfig()) || {};
     return `
       <div class="dashboard-split-grid" style="margin-top:0;">
         <section class="page-card">
@@ -838,17 +836,10 @@
               )
               .join('')}
           </div>
-          <div class="page-card-head"><h2>Supabase Live Backend &amp; Controls</h2></div>
-          <div style="font-size:0.82rem;color:#334155;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;margin-bottom:14px;display:grid;gap:6px;">
-            <div><strong>Endpoint:</strong> <code>${escapeHTML(sbConfig.url || 'Not configured')}</code></div>
-            <div><strong>Schema Status:</strong> ${health.schemaReady ? '<span style="color:#15803d;font-weight:700;">Ready (PostgreSQL + RLS Active)</span>' : '<span style="color:#b45309;font-weight:700;">Pending — Execute supabase/schema.sql in SQL Editor</span>'}</div>
-            <div><strong>Storage Buckets:</strong> <code>vehicle-photos</code>, <code>repair-bills</code></div>
-            <div><strong>Last Synced:</strong> ${escapeHTML(syncStatus.lastSyncedAt || 'Pending')}</div>
-            ${syncStatus.lastError ? `<div style="color:#b91c1c;"><strong>Sync Alert:</strong> ${escapeHTML(syncStatus.lastError)}</div>` : ''}
-          </div>
+          <div class="page-card-head"><h2>Account &amp; Fleet Controls</h2></div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px;">
             <button type="button" id="admin-sync-sb-btn" class="btn btn-primary btn-sm" ${syncStatus.syncing ? 'disabled' : ''}>
-              ${syncStatus.syncing ? 'Syncing...' : 'Sync Live from Supabase'}
+              ${syncStatus.syncing ? 'Refreshing...' : 'Refresh Fleet Records'}
             </button>
             <button type="button" id="admin-change-pwd-btn" class="btn btn-outline btn-sm">Change My Password</button>
           </div>

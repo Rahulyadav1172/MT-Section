@@ -229,8 +229,7 @@
             <div style="grid-column:span 2;"><span>Unit / Nearest Sector</span><strong>${escapeHTML(v.unit)} (${escapeHTML(g.landmark)})</strong></div>
           </div>
           <div style="margin-top:9px;display:flex;gap:6px;">
-            <a href="#/fleet/${encodeURIComponent(v.id)}" class="btn btn-primary btn-xs" style="flex:1;">Digital Profile</a>
-            <button type="button" class="btn btn-outline btn-xs" style="flex:1;" data-gps-ping-sim="${escapeHTML(v.id)}">Simulate Ping</button>
+            <a href="#/fleet/${encodeURIComponent(v.id)}" class="btn btn-primary btn-xs" style="flex:1;">Open Vehicle Profile</a>
           </div>
         </div>
       </div>
@@ -357,16 +356,12 @@
       <div class="gps-page-header">
         <div>
           <p class="eyebrow-gold" style="color:#a67c14;margin-bottom:2px;">REAL-TIME TELEMETRY • AYODHYA DISTRICT COMMAND</p>
-          <h1 style="margin:0;font-size:1.35rem;color:#0b1f3a;">Live GPS Fleet Tracking &amp; Webhook Gateway</h1>
+          <h1 style="margin:0;font-size:1.35rem;color:#0b1f3a;">Live GPS Fleet Tracking</h1>
         </div>
         <div class="gps-header-controls">
           <button type="button" id="gps-collapse-sidebar-btn" class="btn btn-outline btn-sm">
             ${gpsUIState.sidebarCollapsed ? 'Show Vehicle List' : 'Hide Vehicle List'}
           </button>
-          <div class="view-toggle-group">
-            <button type="button" class="view-toggle-btn ${gpsUIState.subTab === 'map' ? 'active' : ''}" data-gps-subtab="map">Interactive Map</button>
-            <button type="button" class="view-toggle-btn ${gpsUIState.subTab === 'api' ? 'active' : ''}" data-gps-subtab="api">REST API &amp; Webhooks</button>
-          </div>
           <button type="button" id="gps-stream-toggle" class="btn btn-sm ${gpsUIState.liveStream ? 'btn-primary' : 'btn-outline'}">
             <span class="live-dot ${gpsUIState.liveStream ? 'pulsing' : ''}"></span>
             ${gpsUIState.liveStream ? 'Live Stream: ON (3s)' : 'Live Stream: Paused'}
@@ -394,10 +389,7 @@
         </div>
       </div>
 
-      ${
-        gpsUIState.subTab === 'api'
-          ? renderApiIntegrationView(vehicles)
-          : `
+      <!-- Interactive Map Canvas -->
         <div class="gps-workspace-grid ${gpsUIState.sidebarCollapsed ? 'sidebar-collapsed' : ''}">
           <!-- Left Telemetry Sidebar -->
           <aside class="gps-sidebar">
@@ -490,8 +482,6 @@
             </div>
           </div>
         </div>
-      `
-      }
     `;
   }
 

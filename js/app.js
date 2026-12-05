@@ -323,7 +323,7 @@
 
       try {
         const sb = global.MTSupabase;
-        if (!sb) throw new Error('Supabase client not loaded.');
+        if (!sb) throw new Error('Authentication service unavailable. Please refresh the page.');
         const { email } = await sb.requestPasswordReset(ident);
         resetStatusBox.className = 'form-success';
         resetStatusBox.textContent = `Password reset link sent to ${email}. Check your inbox and open the link to set a new password.`;
@@ -357,7 +357,7 @@
 
       try {
         const sb = global.MTSupabase;
-        if (!sb) throw new Error('Supabase client not loaded.');
+        if (!sb) throw new Error('Authentication service unavailable. Please refresh the page.');
         await sb.updateUserPassword(newPwd, recoveryAccessToken);
         recoveryAccessToken = null;
         recNewPwd.value = '';
@@ -553,8 +553,8 @@
       // Admin controls
       if (e.target.id === 'admin-sync-sb-btn') {
         const res = await store.syncFromSupabase();
-        if (res.ok) ui.showToast(`Synced ${res.count} vehicles from Supabase PostgreSQL.`, 'success');
-        else ui.showToast(res.error || 'Sync failed.', 'error');
+        if (res.ok) ui.showToast(`Refreshed ${res.count} fleet vehicle records.`, 'success');
+        else ui.showToast(res.error || 'Refresh failed.', 'error');
         return;
       }
       if (e.target.id === 'admin-change-pwd-btn') {
@@ -991,10 +991,10 @@
         btn.textContent = 'Updating...';
         try {
           const sb = global.MTSupabase;
-          if (!sb) throw new Error('Supabase client not loaded.');
+          if (!sb) throw new Error('Authentication service unavailable. Please refresh the page.');
           await sb.updateUserPassword(newPwd);
           ui.closeModal();
-          ui.showToast('Password updated in Supabase Auth.', 'success');
+          ui.showToast('Password updated successfully.', 'success');
         } catch (err) {
           errBox.textContent = err.message || 'Could not update password.';
           errBox.classList.remove('hidden');

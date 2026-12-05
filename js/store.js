@@ -130,7 +130,7 @@
       notify();
       return { ok: true, count: state.vehicles.length };
     } catch (err) {
-      const msg = err.message || 'Failed to sync with Supabase PostgreSQL.';
+      const msg = err.message || 'Unable to refresh fleet records.';
       state.syncStatus = { ...state.syncStatus, syncing: false, lastError: msg };
       if (err.status === 401) {
         logout();
@@ -142,7 +142,7 @@
   }
 
   async function loginWithSupabase(ident, password) {
-    if (!sb) return { ok: false, error: 'Supabase client not loaded.' };
+    if (!sb) return { ok: false, error: 'Authentication service unavailable. Please refresh the page.' };
     try {
       const authData = await sb.signInWithPassword(ident, password);
       const userId = authData.user && authData.user.id;
@@ -151,10 +151,9 @@
         try {
           roleRow = await sb.fetchMyUserRole(userId);
         } catch (roleErr) {
+          console.warn('Role lookup failed:', roleErr);
           if (String(roleErr.message || '').toLowerCase().includes('permission denied')) {
-            throw new Error(
-              'Database table permissions missing (42501). Please run the updated supabase/schema.sql in Supabase SQL Editor and retry.'
-            );
+            throw new Error('Unable to verify officer profile permissions. Please contact your system administrator.');
           }
           throw roleErr;
         }
@@ -189,7 +188,7 @@
       if (!syncRes.ok && syncRes.error) {
         state.syncStatus.lastError = syncRes.error;
       }
-      addAudit('Portal Sign-In', `Authenticated ${userObj.officerName} (${userObj.title}) via Supabase Auth.`);
+      addAudit('Portal Sign-In', `Signed in ${userObj.officerName} (${userObj.title}) to Ayodhya Police MT Portal.`);
       notify();
       return { ok: true, user: userObj, syncError: syncRes.ok ? null : syncRes.error };
     } catch (err) {

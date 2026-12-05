@@ -114,22 +114,6 @@
     if (initialsEl) initialsEl.textContent = user.initials;
     if (nameEl) nameEl.textContent = user.officerName;
     if (roleEl) roleEl.textContent = user.title;
-
-    const dbPill = document.getElementById('sidebar-db-status');
-    if (dbPill) {
-      const syncStatus = store.state.syncStatus || {};
-      const health = store.state.supabaseHealth || {};
-      if (syncStatus.syncing) {
-        dbPill.textContent = '↻ Syncing Supabase...';
-        dbPill.style.color = '#38bdf8';
-      } else if (syncStatus.lastError || (health.checked && !health.schemaReady)) {
-        dbPill.textContent = '▲ Supabase Setup Pending';
-        dbPill.style.color = '#f59e0b';
-      } else {
-        dbPill.textContent = '● Supabase PostgreSQL Live';
-        dbPill.style.color = '#4ade80';
-      }
-    }
   }
 
   // ==================== SHARED CATALOG RENDERERS ====================
