@@ -105,6 +105,7 @@ CREATE TABLE IF NOT EXISTS public.maintenance_logs (
 
 CREATE INDEX IF NOT EXISTS idx_maint_vehicle_date ON public.maintenance_logs (vehicle_id, service_date DESC);
 CREATE INDEX IF NOT EXISTS idx_maint_sort ON public.maintenance_logs (service_date DESC, created_at DESC, id ASC);
+CREATE INDEX IF NOT EXISTS idx_maint_state ON public.maintenance_logs (state);
 
 -- 1.4 Fuel & Logbook Reconciliation Logs
 CREATE TABLE IF NOT EXISTS public.fuel_logs (
@@ -130,6 +131,7 @@ CREATE TABLE IF NOT EXISTS public.fuel_logs (
 CREATE INDEX IF NOT EXISTS idx_fuel_vehicle_date ON public.fuel_logs (vehicle_id, issue_date DESC);
 CREATE INDEX IF NOT EXISTS idx_fuel_sort ON public.fuel_logs (issue_date DESC, new_odometer DESC, created_at DESC, id ASC);
 CREATE INDEX IF NOT EXISTS idx_fuel_status ON public.fuel_logs (reconciliation_status);
+CREATE INDEX IF NOT EXISTS idx_fuel_vehicle_slip_lower ON public.fuel_logs (vehicle_id, LOWER(slip_no));
 
 -- 1.5 Automated Compliance Reminders (Servicing, PUC, Fitness, RC)
 CREATE TABLE IF NOT EXISTS public.compliance_alerts (
@@ -150,9 +152,21 @@ ALTER TABLE public.compliance_alerts DROP CONSTRAINT IF EXISTS compliance_alerts
 ALTER TABLE public.compliance_alerts ADD CONSTRAINT compliance_alerts_alert_type_check CHECK (alert_type IN ('Servicing', 'PUC', 'Fitness', 'RC'));
 
 CREATE INDEX IF NOT EXISTS idx_compliance_tier ON public.compliance_alerts (tier, days_remaining);
+CREATE INDEX IF NOT EXISTS idx_compliance_resolved_expiry ON public.compliance_alerts (resolved, expiry_date);
 
 -- 1.6 Governance Audit Logs
+CREATE TABLE IF NOT EXISTS public.audit_logs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+  actor TEXT NOT NULL,
+  action TEXT NOT NULL,
+  details TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE INDEX IF NOT EXISTS idx_audit_created_desc ON public.audit_logs (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_user_id ON public.audit_logs (user_id);
+CREATE INDEX IF NOT EXISTS idx_user_roles_email_lower ON public.user_roles (LOWER(email));
 
 -- ============================================================================
 -- 2. HELPER FUNCTIONS & TRIGGERS
@@ -239,9 +253,13 @@ BEGIN
     v_officer_name,
     v_badge_id
   )
-  ON CONFLICT (email) DO UPDATE SET user_id = EXCLUDED.user_id;
+  ON CONFLICT (email) DO UPDATE
+    SET user_id = COALESCE(public.user_roles.user_id, EXCLUDED.user_id)
+    WHERE public.user_roles.user_id IS NULL;
 END;
 $$;
+
+REVOKE ALL ON FUNCTION public.ensure_user_role_row(UUID, TEXT, JSONB) FROM PUBLIC, anon, authenticated;
 
 -- Auto-link / provision public.user_roles whenever a user is created in Supabase Auth
 CREATE OR REPLACE FUNCTION public.handle_new_auth_user()
@@ -255,6 +273,8 @@ BEGIN
   RETURN NEW;
 END;
 $$;
+
+REVOKE ALL ON FUNCTION public.handle_new_auth_user() FROM PUBLIC, anon, authenticated;
 
 DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
@@ -411,6 +431,86 @@ CREATE POLICY "Only Super Admin deletes vehicles" ON public.vehicles
   FOR DELETE TO authenticated
   USING (public.get_my_role() = 'super_admin');
 
+CREATE OR REPLACE FUNCTION public.guard_vehicle_sensitive_columns()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF auth.uid() IS NOT NULL AND public.get_my_role() <> 'super_admin' THEN
+    NEW.created_by := OLD.created_by;
+    IF jsonb_array_length(COALESCE(OLD.transfer_history, '[]'::jsonb)) > 0
+       AND jsonb_array_length(COALESCE(NEW.transfer_history, '[]'::jsonb)) = 0 THEN
+      NEW.transfer_history := OLD.transfer_history;
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_guard_vehicles_update ON public.vehicles;
+CREATE TRIGGER trg_guard_vehicles_update
+  BEFORE UPDATE ON public.vehicles
+  FOR EACH ROW EXECUTE FUNCTION public.guard_vehicle_sensitive_columns();
+
+CREATE OR REPLACE FUNCTION public.guard_maintenance_update()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF auth.uid() IS NOT NULL AND public.get_my_role() <> 'super_admin' THEN
+    NEW.vehicle_id := OLD.vehicle_id;
+    NEW.service_date := OLD.service_date;
+    NEW.workshop := OLD.workshop;
+    NEW.work_description := OLD.work_description;
+    NEW.cost := OLD.cost;
+    NEW.job_card_url := OLD.job_card_url;
+    NEW.job_card_name := OLD.job_card_name;
+    NEW.bill_url := OLD.bill_url;
+    NEW.bill_name := OLD.bill_name;
+    NEW.logged_by := OLD.logged_by;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_guard_maintenance_update ON public.maintenance_logs;
+CREATE TRIGGER trg_guard_maintenance_update
+  BEFORE UPDATE ON public.maintenance_logs
+  FOR EACH ROW EXECUTE FUNCTION public.guard_maintenance_update();
+
+CREATE OR REPLACE FUNCTION public.enforce_audit_actor()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_officer TEXT;
+  v_role TEXT;
+BEGIN
+  IF auth.uid() IS NOT NULL THEN
+    NEW.user_id := auth.uid();
+    SELECT officer_name, role INTO v_officer, v_role
+    FROM public.user_roles
+    WHERE user_id = auth.uid()
+    LIMIT 1;
+    IF v_officer IS NOT NULL THEN
+      NEW.actor := v_officer || ' (' || CASE WHEN v_role = 'super_admin' THEN 'SUPER ADMIN' ELSE 'ADMIN' END || ')';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_enforce_audit_actor ON public.audit_logs;
+CREATE TRIGGER trg_enforce_audit_actor
+  BEFORE INSERT ON public.audit_logs
+  FOR EACH ROW EXECUTE FUNCTION public.enforce_audit_actor();
+
 -- maintenance_logs policies
 DROP POLICY IF EXISTS "Authenticated MT users read maintenance" ON public.maintenance_logs;
 CREATE POLICY "Authenticated MT users read maintenance" ON public.maintenance_logs
@@ -425,7 +525,8 @@ CREATE POLICY "Super Admin and Admin insert maintenance" ON public.maintenance_l
 DROP POLICY IF EXISTS "Super Admin and Admin update maintenance" ON public.maintenance_logs;
 CREATE POLICY "Super Admin and Admin update maintenance" ON public.maintenance_logs
   FOR UPDATE TO authenticated
-  USING (public.get_my_role() IN ('super_admin', 'admin'));
+  USING (public.get_my_role() IN ('super_admin', 'admin'))
+  WITH CHECK (public.get_my_role() IN ('super_admin', 'admin'));
 
 DROP POLICY IF EXISTS "Only Super Admin deletes maintenance" ON public.maintenance_logs;
 CREATE POLICY "Only Super Admin deletes maintenance" ON public.maintenance_logs
@@ -463,7 +564,8 @@ CREATE POLICY "Authenticated MT users read compliance" ON public.compliance_aler
 DROP POLICY IF EXISTS "Super Admin and Admin update compliance" ON public.compliance_alerts;
 CREATE POLICY "Super Admin and Admin update compliance" ON public.compliance_alerts
   FOR UPDATE TO authenticated
-  USING (public.get_my_role() IN ('super_admin', 'admin'));
+  USING (public.get_my_role() IN ('super_admin', 'admin'))
+  WITH CHECK (public.get_my_role() IN ('super_admin', 'admin'));
 
 -- audit_logs policies
 DROP POLICY IF EXISTS "Only Super Admin reads audit logs" ON public.audit_logs;
@@ -476,7 +578,7 @@ CREATE POLICY "Authenticated MT users insert audit logs" ON public.audit_logs
   FOR INSERT TO authenticated
   WITH CHECK (
     public.get_my_role() IN ('super_admin', 'admin')
-    AND (user_id IS NULL OR user_id = auth.uid())
+    AND user_id = auth.uid()
   );
 
 -- ============================================================================
@@ -518,8 +620,8 @@ DROP POLICY IF EXISTS "Super Admin and Admin delete storage objects" ON storage.
 CREATE POLICY "Super Admin and Admin delete storage objects" ON storage.objects
   FOR DELETE TO authenticated
   USING (
-    bucket_id IN ('vehicle-photos', 'repair-bills')
-    AND public.get_my_role() IN ('super_admin', 'admin')
+    (bucket_id = 'vehicle-photos' AND public.get_my_role() IN ('super_admin', 'admin'))
+    OR (bucket_id = 'repair-bills' AND public.get_my_role() = 'super_admin')
   );
 
 -- ============================================================================

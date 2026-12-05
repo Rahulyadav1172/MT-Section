@@ -160,11 +160,8 @@
     } else if (route === '/alerts') {
       title = 'Compliance & Alerts';
       html = pages.renderAlertsPage();
-    if (route !== '/fleet/add' && !route.startsWith('/fleet/edit/')) {
+    } else if (route === '/gps') {
       lastFormRouteKey = null;
-    }
-
-    if (route === '/gps') {
       title = 'Live GPS Tracking';
       ui.renderShellChrome(route, title);
       gpsMap.renderGpsPage();
@@ -178,6 +175,10 @@
     } else {
       title = 'Dashboard';
       html = pages.renderDashboardPage();
+    }
+
+    if (route !== '/fleet/add' && !route.startsWith('/fleet/edit/')) {
+      lastFormRouteKey = null;
     }
 
     ui.renderShellChrome(route, title);
@@ -194,10 +195,16 @@
     }
   }
 
+  const MAX_RAW_IMAGE_BYTES = 5 * 1024 * 1024;
+
   function compressImageFile(file, maxWidth = 720, quality = 0.78) {
     return new Promise((resolve, reject) => {
       if (!file || !file.type.startsWith('image/')) {
         reject(new Error('Please select a valid image file (JPG, PNG, WEBP).'));
+        return;
+      }
+      if (file.size > MAX_RAW_IMAGE_BYTES) {
+        reject(new Error(`Image "${file.name}" exceeds 5 MB limit.`));
         return;
       }
       const reader = new FileReader();
@@ -433,19 +440,32 @@
   function setupShellHandlers() {
     const sidebar = document.getElementById('app-sidebar');
     const backdrop = document.getElementById('sidebar-mobile-backdrop');
+    const openBtn = document.getElementById('open-sidebar-mobile');
 
     const openDrawer = () => {
       sidebar.classList.add('mobile-open');
       backdrop.classList.remove('hidden');
+      if (openBtn) openBtn.setAttribute('aria-expanded', 'true');
     };
     const closeDrawer = () => {
       sidebar.classList.remove('mobile-open');
       backdrop.classList.add('hidden');
+      if (openBtn) openBtn.setAttribute('aria-expanded', 'false');
     };
 
-    document.getElementById('open-sidebar-mobile').addEventListener('click', openDrawer);
+    if (openBtn) {
+      openBtn.setAttribute('aria-expanded', 'false');
+      openBtn.addEventListener('click', openDrawer);
+    }
     document.getElementById('close-sidebar-mobile').addEventListener('click', closeDrawer);
     backdrop.addEventListener('click', closeDrawer);
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && sidebar.classList.contains('mobile-open')) {
+        closeDrawer();
+        if (openBtn) openBtn.focus();
+      }
+    });
 
     document.getElementById('sidebar-nav').addEventListener('click', (e) => {
       if (e.target.closest('.sidebar-link')) {
@@ -527,6 +547,12 @@
       if (pageBtn && !pageBtn.disabled) {
         store.setPage(Number(pageBtn.dataset.page));
         window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      const fuelPageBtn = e.target.closest('[data-fuel-page]');
+      if (fuelPageBtn && !fuelPageBtn.disabled) {
+        pages.pageState.fuelPage = Number(fuelPageBtn.dataset.fuelPage) || 1;
+        renderCurrentRoute();
         return;
       }
 
@@ -912,11 +938,13 @@
       }
       if (e.target.id === 'fuel-filter-dept') {
         pages.pageState.fuelFilterDept = e.target.value;
+        pages.pageState.fuelPage = 1;
         renderCurrentRoute();
         return;
       }
       if (e.target.id === 'fuel-filter-status') {
         pages.pageState.fuelFilterStatus = e.target.value;
+        pages.pageState.fuelPage = 1;
         renderCurrentRoute();
         return;
       }
@@ -988,7 +1016,7 @@
       if (e.target.id === 'vf-dept') {
         const unitList = document.getElementById('vf-unit-list');
         const list = UNITS[e.target.value] || [];
-        if (unitList) unitList.innerHTML = list.map((u) => `<option value="${u}"></option>`).join('');
+        if (unitList) unitList.innerHTML = list.map((u) => `<option value="${ui.escapeHTML(u)}"></option>`).join('');
         const form = document.getElementById('vehicle-wizard-form');
         const unitInput = document.getElementById('vf-unit');
         if (form && form.dataset.mode === 'add' && list.length > 0) {
@@ -1114,6 +1142,7 @@
       }
       if (e.target.id === 'fuel-filter-search') {
         pages.pageState.fuelSearch = e.target.value;
+        pages.pageState.fuelPage = 1;
         const ledger = document.getElementById('fuel-ledger-list');
         if (ledger && pages.renderFuelLedgerListHTML) {
           const allFuelRows = [];
@@ -1776,6 +1805,7 @@
   function startGpsStreamLoop() {
     if (gpsStreamTimer) clearInterval(gpsStreamTimer);
     gpsStreamTimer = setInterval(() => {
+      if (document.hidden) return;
       if (!store.state.currentUser || currentRoute !== '/gps') return;
       if (!gpsMap.gpsUIState.liveStream) return;
       if (gpsMap.gpsUIState.isDragging) return;

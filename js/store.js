@@ -30,12 +30,10 @@
     },
     reminderTier: 'all', // 'all' | 'expired' | '7d' | '15d' | '30d'
     reminderType: 'all', // 'all' | 'serviceExpiry' | 'pucExpiry' | 'fitnessExpiry' | 'rcExpiry'
-    showReminderCenter: true,
     sortBy: 'reg_asc',
     viewMode: 'grid', // 'grid' | 'table'
     perPage: 24,
-    page: 1,
-    showMatrix: true
+    page: 1
   };
 
   const listeners = new Set();
@@ -154,10 +152,10 @@
         } catch (_e) {}
       }
 
-      const bundle = await sb.fetchFleetBundle(filters);
+      const bundle = await sb.fetchFleetBundle({ ...filters, includeAudit: can('viewAudit') });
       if (Array.isArray(bundle.vehicles) && isUnfiltered) {
         state.vehicles = bundle.vehicles;
-        state.auditLogs = Array.isArray(bundle.auditLogs) ? bundle.auditLogs : [];
+        state.auditLogs = can('viewAudit') && Array.isArray(bundle.auditLogs) ? bundle.auditLogs : [];
       }
       if (can('manageUsers') && sb.fetchAllUserRoles) {
         try {
@@ -242,16 +240,32 @@
 
   function persistData() {
     if (!state.currentUser) return;
+    const trimmedAudits = can('viewAudit') ? state.auditLogs.slice(0, 50) : [];
     try {
       localStorage.setItem(
         CACHE_KEY,
         JSON.stringify({
           vehicles: state.vehicles,
-          auditLogs: state.auditLogs
+          auditLogs: trimmedAudits
         })
       );
     } catch (_err) {
-      // Ignore quota errors cleanly
+      try {
+        const compactVehicles = state.vehicles.map((v) => ({
+          ...v,
+          maintenanceHistory: (v.maintenanceHistory || []).slice(0, 5),
+          fuelLogs: (v.fuelLogs || []).slice(0, 5)
+        }));
+        localStorage.setItem(
+          CACHE_KEY,
+          JSON.stringify({
+            vehicles: compactVehicles,
+            auditLogs: trimmedAudits
+          })
+        );
+      } catch (_err2) {
+        // Ignore quota errors cleanly
+      }
     }
   }
 
@@ -304,16 +318,18 @@
     const actor = state.currentUser
       ? `${state.currentUser.officerName} (${state.currentUser.shortLabel})`
       : 'System';
-    const ts = formatISTDateTime(new Date());
-    state.auditLogs.unshift({
-      id: `AUD-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 899)}`,
-      timestamp: ts,
-      actor,
-      action,
-      details
-    });
-    if (state.auditLogs.length > 100) state.auditLogs.length = 100;
-    persistData();
+    if (can('viewAudit')) {
+      const ts = formatISTDateTime(new Date());
+      state.auditLogs.unshift({
+        id: `AUD-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 899)}`,
+        timestamp: ts,
+        actor,
+        action,
+        details
+      });
+      if (state.auditLogs.length > 100) state.auditLogs.length = 100;
+      persistData();
+    }
     if (sb && sb.getSession()) {
       sb.insertAuditLog(actor, action, details);
     }
@@ -362,19 +378,9 @@
     notify();
   }
 
-  function toggleMatrix() {
-    state.showMatrix = !state.showMatrix;
-    notify();
-  }
-
   function setReminderFilter({ tier, docType }) {
     if (tier !== undefined) state.reminderTier = tier;
     if (docType !== undefined) state.reminderType = docType;
-    notify();
-  }
-
-  function toggleReminderCenter() {
-    state.showReminderCenter = !state.showReminderCenter;
     notify();
   }
 
@@ -495,7 +501,7 @@
         const evalDocs = evaluateVehicleDocs(v);
         if (f.docHealth === 'alert' && !evalDocs.hasAlert) return false;
         if (f.docHealth === 'expired' && evalDocs.overallHealth !== 'expired') return false;
-        if (f.docHealth === 'expiring' && evalDocs.overallHealth !== 'expiring') return false;
+        if (f.docHealth === 'expiring' && evalDocs.expiringSoonCount === 0) return false;
         if (f.docHealth === '7d' && evalDocs.within7Count === 0) return false;
         if (f.docHealth === '15d' && evalDocs.within15Count === 0) return false;
         if (f.docHealth === '30d' && evalDocs.within30Count === 0) return false;
@@ -630,7 +636,10 @@
       status: payload.status || 'Active',
       odometer: Math.max(0, Number(payload.odometer) || 0),
       originalMileage: Math.max(0.5, Number(payload.originalMileage) || (payload.vehicleType === 'Two-Wheeler (Motorcycle)' ? 45 : payload.vehicleType === 'Heavy' ? 5.2 : 14)),
-      currentMileage: Math.max(0.5, Number(payload.currentMileage) || Number(payload.originalMileage) || 14),
+      currentMileage:
+        payload.currentMileage !== undefined && payload.currentMileage !== null && String(payload.currentMileage).trim() !== '' && Number.isFinite(Number(payload.currentMileage))
+          ? Math.max(0, Number(payload.currentMileage))
+          : Math.max(0.5, Number(payload.originalMileage) || 14),
       mileageThresholdPct: Math.max(1, Math.min(80, Number(payload.mileageThresholdPct) || 20)),
       chassisNo: cleanChassis || `MA1AYD${new Date().getFullYear()}${uidSuffix.slice(-6)}`,
       photos: payload.photos || { engine: null, interior: null, exterior: null },
@@ -649,11 +658,13 @@
     if (sb) {
       try {
         const uploadedPhotos = { ...newVehicle.photos };
-        for (const cat of ['engine', 'interior', 'exterior']) {
-          if (uploadedPhotos[cat]) {
-            uploadedPhotos[cat] = await sb.uploadVehiclePhoto(newVehicle.id, cat, uploadedPhotos[cat]);
-          }
-        }
+        await Promise.all(
+          ['engine', 'interior', 'exterior'].map(async (cat) => {
+            if (uploadedPhotos[cat]) {
+              uploadedPhotos[cat] = await sb.uploadVehiclePhoto(newVehicle.id, cat, uploadedPhotos[cat]);
+            }
+          })
+        );
         newVehicle.photos = uploadedPhotos;
         await sb.insertVehicle(newVehicle);
       } catch (err) {
@@ -755,17 +766,19 @@
     const replacedUrls = [];
     if (sb) {
       try {
-        for (const cat of ['engine', 'interior', 'exterior']) {
-          if (candidate.photos && candidate.photos[cat] && String(candidate.photos[cat].dataUrl || '').startsWith('data:')) {
-            if (v.photos && v.photos[cat] && v.photos[cat].dataUrl && !String(v.photos[cat].dataUrl).startsWith('data:')) {
-              replacedUrls.push(v.photos[cat].dataUrl);
+        await Promise.all(
+          ['engine', 'interior', 'exterior'].map(async (cat) => {
+            if (candidate.photos && candidate.photos[cat] && String(candidate.photos[cat].dataUrl || '').startsWith('data:')) {
+              if (v.photos && v.photos[cat] && v.photos[cat].dataUrl && !String(v.photos[cat].dataUrl).startsWith('data:')) {
+                replacedUrls.push(v.photos[cat].dataUrl);
+              }
+              candidate.photos[cat] = await sb.uploadVehiclePhoto(candidate.id, cat, candidate.photos[cat]);
             }
-            candidate.photos[cat] = await sb.uploadVehiclePhoto(candidate.id, cat, candidate.photos[cat]);
-          }
-        }
+          })
+        );
         await sb.updateVehicle(candidate.id, sb.vehicleToDbPayload(candidate));
-        for (const oldUrl of replacedUrls) {
-          await sb.deleteStorageObject(oldUrl);
+        if (replacedUrls.length) {
+          await Promise.all(replacedUrls.map((oldUrl) => sb.deleteStorageObject(oldUrl)));
         }
       } catch (err) {
         return { ok: false, error: handleMutationError(err, 'Failed to update vehicle in database.') };
@@ -790,19 +803,21 @@
     const replacedUrls = [];
     if (sb) {
       try {
-        for (const cat of ['engine', 'interior', 'exterior']) {
-          if (nextPhotos[cat] && String(nextPhotos[cat].dataUrl || '').startsWith('data:')) {
-            if (v.photos && v.photos[cat] && v.photos[cat].dataUrl && !String(v.photos[cat].dataUrl).startsWith('data:')) {
+        await Promise.all(
+          ['engine', 'interior', 'exterior'].map(async (cat) => {
+            if (nextPhotos[cat] && String(nextPhotos[cat].dataUrl || '').startsWith('data:')) {
+              if (v.photos && v.photos[cat] && v.photos[cat].dataUrl && !String(v.photos[cat].dataUrl).startsWith('data:')) {
+                replacedUrls.push(v.photos[cat].dataUrl);
+              }
+              nextPhotos[cat] = await sb.uploadVehiclePhoto(v.id, cat, nextPhotos[cat]);
+            } else if (!nextPhotos[cat] && v.photos && v.photos[cat] && v.photos[cat].dataUrl && !String(v.photos[cat].dataUrl).startsWith('data:')) {
               replacedUrls.push(v.photos[cat].dataUrl);
             }
-            nextPhotos[cat] = await sb.uploadVehiclePhoto(v.id, cat, nextPhotos[cat]);
-          } else if (!nextPhotos[cat] && v.photos && v.photos[cat] && v.photos[cat].dataUrl && !String(v.photos[cat].dataUrl).startsWith('data:')) {
-            replacedUrls.push(v.photos[cat].dataUrl);
-          }
-        }
+          })
+        );
         await sb.updateVehicle(v.id, { photos: nextPhotos });
-        for (const oldUrl of replacedUrls) {
-          await sb.deleteStorageObject(oldUrl);
+        if (replacedUrls.length) {
+          await Promise.all(replacedUrls.map((oldUrl) => sb.deleteStorageObject(oldUrl)));
         }
       } catch (err) {
         return { ok: false, error: handleMutationError(err, 'Failed to save condition photos.') };
@@ -1180,12 +1195,18 @@
 
     if (sb) {
       try {
-        if (job.jobCardFile) {
-          job.jobCardFile = await sb.uploadRepairBill(v.id, job.id, 'jobcard', job.jobCardFile);
-        }
-        if (job.billFile) {
-          job.billFile = await sb.uploadRepairBill(v.id, job.id, 'bill', job.billFile);
-        }
+        await Promise.all([
+          job.jobCardFile
+            ? sb.uploadRepairBill(v.id, job.id, 'jobcard', job.jobCardFile).then((f) => {
+                job.jobCardFile = f;
+              })
+            : Promise.resolve(),
+          job.billFile
+            ? sb.uploadRepairBill(v.id, job.id, 'bill', job.billFile).then((f) => {
+                job.billFile = f;
+              })
+            : Promise.resolve()
+        ]);
         await sb.insertMaintenanceLog(v.id, job);
         if (nextStatus !== v.status) {
           await sb.updateVehicle(v.id, { status: nextStatus });
@@ -1261,8 +1282,8 @@
           }
         });
         await sb.deleteVehicle(target.id);
-        for (const u of urlsToDelete) {
-          await sb.deleteStorageObject(u);
+        if (urlsToDelete.length) {
+          await Promise.all(urlsToDelete.map((u) => sb.deleteStorageObject(u)));
         }
       } catch (err) {
         return { ok: false, error: handleMutationError(err, 'Failed to delete vehicle from database.') };
@@ -1354,6 +1375,7 @@
   }
 
   async function exportVehiclePDF(id) {
+    if (!can('exportData')) return { ok: false, error: 'Permission denied.' };
     const v = getVehicleById(id);
     if (!v) return { ok: false, error: 'Vehicle not found.' };
     try {
@@ -1366,6 +1388,7 @@
   }
 
   function exportVehicleCSV(id) {
+    if (!can('exportData')) return { ok: false, error: 'Permission denied.' };
     const v = getVehicleById(id);
     if (!v) return { ok: false, error: 'Vehicle not found.' };
     global.MTReports.downloadVehicleRtcCsv(v);
@@ -1417,9 +1440,7 @@
     setViewMode,
     setPerPage,
     setPage,
-    toggleMatrix,
     setReminderFilter,
-    toggleReminderCenter,
     getComplianceReminders,
     getKPIs,
     getDeptMatrix,

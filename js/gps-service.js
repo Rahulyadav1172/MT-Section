@@ -231,11 +231,17 @@
       // Deterministic spiral spread around unit anchor to avoid marker overlaps
       const angle = ((idx * 137.5) % 360) * (Math.PI / 180);
       const radius = v.status === 'Active' ? 0.005 + ((idx % 9) * 0.0028) : 0.004 + ((idx % 7) * 0.0018);
-      const pos = clampLatLng(base.lat + Math.sin(angle) * radius, base.lng + Math.cos(angle) * radius * 1.15);
+      const hasDbCoords = v.gps && Number.isFinite(v.gps.lat) && Number.isFinite(v.gps.lng);
+      const pos = hasDbCoords
+        ? clampLatLng(v.gps.lat, v.gps.lng)
+        : clampLatLng(base.lat + Math.sin(angle) * radius, base.lng + Math.cos(angle) * radius * 1.15);
 
       let speedKmh = 0;
       let ignition = false;
-      if (v.status === 'Active') {
+      if (hasDbCoords && v.status === 'Active') {
+        speedKmh = Math.max(0, Math.round(Number(v.gps.speedKmh) || 0));
+        ignition = speedKmh > 0 || v.gps.gpsStatus === 'Idle';
+      } else if (v.status === 'Active') {
         if (idx % 4 === 0) {
           speedKmh = 0;
           ignition = true; // Idle at naka / chowki
@@ -248,11 +254,12 @@
         }
       }
 
-      const gpsStatus = deriveMotionStatus(speedKmh, ignition, v.status);
+      const gpsStatus = hasDbCoords && v.gps.gpsStatus ? v.gps.gpsStatus : deriveMotionStatus(speedKmh, ignition, v.status);
       telemetryMap.set(v.id, {
         vehicleId: v.id,
         regNo: v.regNo,
         imei: deriveUniqueImei(v.id),
+        telemetrySource: hasDbCoords ? 'db' : 'simulated',
         provider: idx % 3 === 0 ? 'AIS-140' : idx % 3 === 1 ? 'Teltonika' : 'Traccar',
         lat: pos.lat,
         lng: pos.lng,

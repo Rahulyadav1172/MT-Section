@@ -379,7 +379,16 @@
         reason: f.reason || '',
         notes: f.notes || ''
       })),
-      lastUpdated: row.updated_at ? istDate(row.updated_at) : istDate(new Date())
+      lastUpdated: row.updated_at ? istDate(row.updated_at) : istDate(new Date()),
+      gps:
+        Number.isFinite(Number(row.gps_lat)) && Number.isFinite(Number(row.gps_lng)) && row.gps_lat !== null && row.gps_lng !== null
+          ? {
+              lat: Number(row.gps_lat),
+              lng: Number(row.gps_lng),
+              speedKmh: Math.max(0, Math.round(Number(row.gps_speed_kmh) || 0)),
+              gpsStatus: row.gps_status || 'Stopped'
+            }
+          : null
     };
   }
 
@@ -430,6 +439,7 @@
       });
       if (!Array.isArray(chunk) || chunk.length === 0) break;
       all.push(...chunk);
+      if (chunk.length < pageSize) break;
       offset += chunk.length;
     }
     return all;
@@ -523,6 +533,10 @@
   // ==================== POSTGRESQL CRUD ====================
   async function checkSchemaHealth() {
     try {
+      if (!authSession || !authSession.access_token) {
+        await requestJSON('/auth/v1/settings');
+        return { reachable: true, schemaReady: true, authRequired: true };
+      }
       await requestJSON('/rest/v1/vehicles?select=id&limit=1');
       return { reachable: true, schemaReady: true };
     } catch (err) {
@@ -537,7 +551,7 @@
     }
   }
 
-  async function fetchFleetBundle({ department = 'all', vehicleType = 'all', status = 'all' } = {}) {
+  async function fetchFleetBundle({ department = 'all', vehicleType = 'all', status = 'all', includeAudit = true } = {}) {
     const filters = ['select=*', 'order=reg_no.asc'];
     if (department !== 'all') filters.push(`department=eq.${encodeURIComponent(department)}`);
     if (vehicleType !== 'all') filters.push(`vehicle_type=eq.${encodeURIComponent(vehicleType)}`);
@@ -549,7 +563,9 @@
       fetchAllPaged(`/rest/v1/vehicles?${filters.join('&')}`),
       fetchAllPaged('/rest/v1/maintenance_logs?select=*&order=service_date.desc,created_at.desc,id.asc'),
       fetchAllPaged('/rest/v1/fuel_logs?select=*&order=issue_date.desc,new_odometer.desc,created_at.desc,id.asc'),
-      requestJSON('/rest/v1/audit_logs?select=*&order=created_at.desc&limit=100').catch(() => [])
+      includeAudit
+        ? requestJSON('/rest/v1/audit_logs?select=*&order=created_at.desc&limit=100').catch(() => [])
+        : Promise.resolve([])
     ]);
 
     const maintByVeh = {};

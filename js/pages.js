@@ -24,22 +24,33 @@
     fuelFilterDept: 'all',
     fuelFilterStatus: 'all',
     fuelSearch: '',
+    fuelPage: 1,
     alertsDept: 'all',
     alertsSearch: '',
     reportSelectedVehicleId: null,
     auditSearch: ''
   };
 
+  function renderSyncSkeletonHTML(title = 'Loading Fleet Records...', subtitle = 'Syncing vehicle registry, logs, and alerts from database.') {
+    return `
+      <div class="page-card" style="padding:28px 24px;" aria-busy="true" aria-live="polite">
+        <div style="font-size:1rem;font-weight:800;color:#0b1f3a;margin-bottom:4px;">${escapeHTML(title)}</div>
+        <p style="margin:0 0 18px;font-size:0.84rem;color:#475569;">${escapeHTML(subtitle)}</p>
+        <div class="skeleton-grid">
+          <div class="skeleton-card"><div class="skeleton-line w-40"></div><div class="skeleton-line w-80"></div><div class="skeleton-line w-60"></div></div>
+          <div class="skeleton-card"><div class="skeleton-line w-40"></div><div class="skeleton-line w-80"></div><div class="skeleton-line w-60"></div></div>
+          <div class="skeleton-card"><div class="skeleton-line w-40"></div><div class="skeleton-line w-80"></div><div class="skeleton-line w-60"></div></div>
+          <div class="skeleton-card"><div class="skeleton-line w-40"></div><div class="skeleton-line w-80"></div><div class="skeleton-line w-60"></div></div>
+        </div>
+      </div>
+    `;
+  }
+
   // ==================== PAGE 1: DASHBOARD (/dashboard) ====================
   function renderDashboardPage() {
     const syncStatus = store.state.syncStatus || {};
     if (syncStatus.syncing && store.state.vehicles.length === 0) {
-      return `
-        <div class="page-card" style="text-align:center;padding:48px 20px;">
-          <div style="font-size:1.05rem;font-weight:800;color:#0b1f3a;margin-bottom:6px;">Loading Ayodhya District Police Fleet...</div>
-          <p style="margin:0;font-size:0.85rem;color:#475569;">Syncing 222+ vehicle records, maintenance history, and compliance alerts from database.</p>
-        </div>
-      `;
+      return renderSyncSkeletonHTML('Loading Ayodhya District Police Fleet...', 'Syncing 222+ vehicle records, maintenance history, and compliance alerts from database.');
     }
     const kpis = store.getKPIs();
     const matrix = store.getDeptMatrix();
@@ -308,7 +319,7 @@
 
       ${
         store.state.syncStatus.syncing && store.state.vehicles.length === 0
-          ? `<div class="empty-state-box"><h3>Syncing Fleet Directory...</h3><p style="color:#475569;font-size:0.86rem;">Please wait while vehicle records are loaded from Supabase.</p></div>`
+          ? renderSyncSkeletonHTML('Syncing Fleet Directory...', 'Loading registered vehicles and condition photos from Supabase.')
           : store.state.vehicles.length === 0
           ? `<div class="empty-state-box">
               <h3>No Vehicles Registered in Fleet</h3>
@@ -332,6 +343,9 @@
 
   // ==================== VEHICLE PROFILE PAGE (/fleet/[id]) ====================
   function renderVehicleProfilePage(vehicleId) {
+    if (store.state.syncStatus && store.state.syncStatus.syncing && store.state.vehicles.length === 0) {
+      return renderSyncSkeletonHTML('Loading Vehicle Profile...', 'Fetching vehicle dossier, condition photos, and maintenance ledger.');
+    }
     const v = store.getVehicleById(vehicleId);
     if (!v) {
       return `
@@ -370,13 +384,12 @@
       <div class="page-card">
         <div class="page-card-head">
           <h2>Statutory Compliance &amp; Servicing Validity</h2>
-          <button type="button" class="btn btn-outline btn-xs" data-open-ops="${escapeHTML(v.id)}">Update Dates / Status</button>
         </div>
         <div class="doc-cards-grid">
           ${evalDocs.items
             .map((d) => {
               const cls = d.health === 'expired' ? 'doc-expired' : d.health === 'expiring' ? 'doc-warn' : 'doc-ok';
-              const msg = d.daysLeft < 0 ? `Expired ${Math.abs(d.daysLeft)}d ago` : `${d.daysLeft} days left`;
+              const msg = d.daysLeft === null ? 'Date not set' : d.daysLeft < 0 ? `Expired ${Math.abs(d.daysLeft)}d ago` : `${d.daysLeft} days left`;
               return `
               <div class="doc-item-card ${cls}">
                 <span style="font-size:0.75rem;font-weight:700;text-transform:uppercase;">${escapeHTML(d.label)}</span>
@@ -394,7 +407,6 @@
       <div class="page-card">
         <div class="page-card-head">
           <h2>Allocation &amp; Assigned Driver Details</h2>
-          ${canEdit ? `<a href="#/fleet/edit/${encodeURIComponent(v.id)}" class="btn btn-primary btn-xs">Edit Profile</a>` : ''}
         </div>
         <div class="specs-table-grid">
           <div><span style="color:#64748b;">Registration Number:</span><br><strong style="font-family:var(--font-mono);">${escapeHTML(v.regNo)}</strong></div>
@@ -456,8 +468,12 @@
         <a href="#/fleet" class="btn btn-outline btn-sm">&larr; Back to Fleet Directory</a>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button type="button" class="btn btn-outline btn-sm" data-print-duty="${escapeHTML(v.id)}">&#128424; Print Duty Slip</button>
-          <button type="button" class="btn btn-gold btn-sm" data-export-vehicle-pdf="${escapeHTML(v.id)}">&#128196; Download PDF Report</button>
-          <button type="button" class="btn btn-outline btn-sm" data-export-vehicle-csv="${escapeHTML(v.id)}">&#128202; Download RTC / CSV</button>
+          ${
+            store.can('exportData')
+              ? `<button type="button" class="btn btn-gold btn-sm" data-export-vehicle-pdf="${escapeHTML(v.id)}">&#128196; Download PDF Report</button>
+                 <button type="button" class="btn btn-outline btn-sm" data-export-vehicle-csv="${escapeHTML(v.id)}">&#128202; Download RTC / CSV</button>`
+              : ''
+          }
         </div>
       </div>
 
@@ -475,7 +491,7 @@
             <span class="status-badge ${statusClass(v.status)}"><span class="status-dot"></span>${escapeHTML(v.status)}</span>
           </div>
           ${
-            photos.exterior
+            photos.exterior && ui.isSafeMediaUrl(photos.exterior.dataUrl, false)
               ? `<img src="${escapeHTML(photos.exterior.dataUrl)}" alt="${escapeHTML(v.regNo)} Exterior" style="width:100%;height:140px;object-fit:cover;border-radius:8px;border:1px solid #cbd5e1;" />`
               : renderVehicleSVG(v.vehicleType, v.department, 'large')
           }
@@ -715,6 +731,9 @@
 
   // ==================== PAGE 4: MAINTENANCE & REPAIRS (/maintenance) ====================
   function renderMaintenancePage() {
+    if (store.state.syncStatus && store.state.syncStatus.syncing && store.state.vehicles.length === 0) {
+      return renderSyncSkeletonHTML('Loading Maintenance & Repairs...', 'Fetching workshop job cards, repair bills, and 5-year spend ledger.');
+    }
     const vehicles = store.state.vehicles;
     const selectedV = (pageState.maintSelectedVehicleId && store.getVehicleById(pageState.maintSelectedVehicleId)) || vehicles[0];
     const poorVehicles = vehicles.filter((v) => evaluateMileage(v).isPoorPerforming);
@@ -756,7 +775,7 @@
               }
             </select>
           </div>
-          ${selectedV ? ui.renderExpenseHistoryPanel(selectedV, pageState.maintExpenseYear, canLogMaint) : `<div style="padding:18px;color:#64748b;text-align:center;">No vehicles available in registry.</div>`}
+          ${selectedV ? ui.renderExpenseHistoryPanel(selectedV, pageState.maintExpenseYear, canLogMaint, { hideHeading: true }) : `<div style="padding:18px;color:#64748b;text-align:center;">No vehicles available in registry.</div>`}
         </section>
 
         <div style="display:grid;gap:18px;align-content:start;">
@@ -850,8 +869,14 @@
     if (filtered.length === 0) {
       return `<div class="timeline-item" style="color:#64748b;text-align:center;">No fuel logbook entries match your filters.</div>`;
     }
-    return filtered
-      .slice(0, 50)
+    const perPage = 25;
+    const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
+    const currentPage = Math.min(Math.max(1, Number(pageState.fuelPage) || 1), totalPages);
+    pageState.fuelPage = currentPage;
+    const startIdx = (currentPage - 1) * perPage;
+    const pageRows = filtered.slice(startIdx, startIdx + perPage);
+
+    const rowsHTML = pageRows
       .map(({ vehicle: v, log: l }) => {
         const isDisc = l.reconciliationStatus === 'Discrepancy';
         const isMin = l.reconciliationStatus === 'Minor Variance';
@@ -876,9 +901,23 @@
         `;
       })
       .join('');
+
+    if (totalPages <= 1) return rowsHTML;
+    return `${rowsHTML}
+      <div class="pagination-bar" style="margin-top:10px;padding-top:10px;border-top:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span style="font-size:0.75rem;color:#475569;">Showing ${startIdx + 1}–${startIdx + pageRows.length} of ${filtered.length} entries</span>
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="btn btn-outline btn-xs" data-fuel-page="${currentPage - 1}" ${currentPage <= 1 ? 'disabled' : ''}>&larr; Prev</button>
+          <span style="font-size:0.75rem;font-weight:700;color:#0b1f3a;align-self:center;">Page ${currentPage} / ${totalPages}</span>
+          <button type="button" class="btn btn-outline btn-xs" data-fuel-page="${currentPage + 1}" ${currentPage >= totalPages ? 'disabled' : ''}>Next &rarr;</button>
+        </div>
+      </div>`;
   }
 
   function renderFuelPage() {
+    if (store.state.syncStatus && store.state.syncStatus.syncing && store.state.vehicles.length === 0) {
+      return renderSyncSkeletonHTML('Loading Fuel & Logbook...', 'Fetching fuel issue slips, odometer readings, and reconciliation flags.');
+    }
     const vehicles = store.state.vehicles;
     const summary = store.getFuelReconciliationSummary();
     const targetV = (pageState.fuelSelectedVehicleId && store.getVehicleById(pageState.fuelSelectedVehicleId)) || vehicles[0];
@@ -953,6 +992,9 @@
 
   // ==================== PAGE 6: COMPLIANCE & ALERTS (/alerts) ====================
   function renderAlertsPage() {
+    if (store.state.syncStatus && store.state.syncStatus.syncing && store.state.vehicles.length === 0) {
+      return renderSyncSkeletonHTML('Loading Compliance & Alerts...', 'Checking 30 / 15 / 7-day servicing, PUC, Fitness, and RC validity.');
+    }
     const { items, counts } = store.getComplianceReminders();
     const activeTier = store.state.reminderTier;
     const activeType = store.state.reminderType;
@@ -1038,6 +1080,9 @@
 
   // ==================== PAGE 8: REPORTS & EXPORTS (/reports) ====================
   function renderReportsPage() {
+    if (store.state.syncStatus && store.state.syncStatus.syncing && store.state.vehicles.length === 0) {
+      return renderSyncSkeletonHTML('Loading Reports & Exports...', 'Preparing fleet roster, PDF dossiers, and RTC/CSV export scopes.');
+    }
     const vehicles = store.state.vehicles;
     const selectedV = (pageState.reportSelectedVehicleId && store.getVehicleById(pageState.reportSelectedVehicleId)) || vehicles[0];
 
@@ -1128,9 +1173,12 @@
       `;
     }
 
+    const syncStatus = store.state.syncStatus || {};
+    if (syncStatus.syncing && store.state.vehicles.length === 0) {
+      return renderSyncSkeletonHTML('Loading Admin & Audit Console...', 'Syncing authorized officers and audit trail logs.');
+    }
     const logs = store.state.auditLogs;
     const userRoles = store.state.userRoles || [];
-    const syncStatus = store.state.syncStatus || {};
     return `
       <div class="dashboard-split-grid" style="margin-top:0;">
         <section class="page-card">
@@ -1148,7 +1196,7 @@
           </div>
           ${
             userRoles.length > 0
-              ? `<div class="page-card-head"><h2>Authorized Officers (${userRoles.length})</h2></div>
+              ? `<h3 class="section-subhead">Authorized Officers (${userRoles.length})</h3>
                  <div class="timeline-list">
                    ${userRoles
                      .map((u) => {
@@ -1180,7 +1228,7 @@
                      })
                      .join('')}
                  </div>`
-              : `<div class="page-card-head"><h2>Authorized Officers</h2></div><div style="font-size:0.82rem;color:#64748b;">No officer role records loaded. Click Refresh Fleet Records above to sync directory.</div>`
+              : `<h3 class="section-subhead">Authorized Officers</h3><div style="font-size:0.82rem;color:#64748b;">No officer role records loaded. Click Refresh Fleet Records above to sync directory.</div>`
           }
         </section>
 

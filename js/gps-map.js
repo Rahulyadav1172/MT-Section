@@ -359,7 +359,8 @@
     }
 
     container.innerHTML = `
-      <div class="gps-page-header" style="justify-content:flex-end;">
+      <div class="gps-page-header" style="justify-content:space-between;flex-wrap:wrap;gap:10px;">
+        <span class="gps-sim-pill" title="Telemetry auto-steps locally until live AIS-140 / webhook hardware is linked">Telemetry Mode: Demo / Simulated Feed</span>
         <div class="gps-header-controls">
           <button type="button" id="gps-collapse-sidebar-btn" class="btn btn-outline btn-sm">
             ${gpsUIState.sidebarCollapsed ? 'Show Vehicle List' : 'Hide Vehicle List'}
@@ -397,7 +398,7 @@
           <aside class="gps-sidebar">
             <div class="gps-sidebar-filters">
               <input type="search" id="gps-search-input" class="search-main-input" style="border:1px solid #cbd5e1;border-radius:6px;height:36px;width:100%;margin-bottom:8px;" placeholder="Filter Reg. No, Driver, Thana..." value="${escapeHTML(gpsUIState.search)}" />
-              <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+              <div class="gps-filters-row">
                 <select id="gps-dept-filter" class="mt-select mt-select-sm" style="width:100%;">
                   <option value="all" ${gpsUIState.deptFilter === 'all' ? 'selected' : ''}>All Depts (${stats.total})</option>
                   <option value="Civil Police" ${gpsUIState.deptFilter === 'Civil Police' ? 'selected' : ''}>Civil Police (${stats.byDept['Civil Police']})</option>

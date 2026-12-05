@@ -362,6 +362,9 @@
    */
   async function loadLogoJpegDataUrl(bgColor) {
     if (cachedLogoJpegDataUrl) return cachedLogoJpegDataUrl;
+    if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') {
+      return null;
+    }
     try {
       const img = new Image();
       img.crossOrigin = 'anonymous';
@@ -469,7 +472,7 @@
     pdf.keyValueGrid(
       evalDocs.items.map((d) => [
         d.label,
-        `${d.date} (${d.daysLeft < 0 ? `EXPIRED ${Math.abs(d.daysLeft)}d ago` : `${d.daysLeft} days left`})`
+        d.daysLeft === null ? `${d.date}` : `${d.date} (${d.daysLeft < 0 ? `EXPIRED ${Math.abs(d.daysLeft)}d ago` : `${d.daysLeft} days left`})`
       ])
     );
 
@@ -605,12 +608,23 @@
     let total5YrExpense = 0;
     let poorCount = 0;
     let scopedAlerts = 0;
+    let scopedActive = 0;
+    let scopedMaint = 0;
+    let scopedReserve = 0;
+    let scopedExpired = 0;
+    let scopedExpiring30 = 0;
     vehicles.forEach((v) => {
+      if (v.status === 'Active') scopedActive += 1;
+      else if (v.status === 'Under Maintenance') scopedMaint += 1;
+      else scopedReserve += 1;
       (v.maintenanceHistory || []).forEach((j) => {
         if (!j.date || j.date >= fiveYrCutoff) total5YrExpense += Number(j.cost) || 0;
       });
       if (evaluateMileage(v).isPoorPerforming) poorCount += 1;
-      if (evaluateVehicleDocs(v).hasAlert) scopedAlerts += 1;
+      const docState = evaluateVehicleDocs(v);
+      if (docState.hasAlert) scopedAlerts += 1;
+      if (docState.expiredCount > 0) scopedExpired += 1;
+      else if (docState.expiringSoonCount > 0) scopedExpiring30 += 1;
     });
 
     drawPdfMasthead(
@@ -623,8 +637,8 @@
     pdf.sectionHeader('1. Executive Fleet Summary');
     pdf.keyValueGrid([
       ['Reported Vehicles', `${vehicles.length} (Master Fleet: ${kpis.total})`],
-      ['Fleet Operational Breakdown', `${kpis.active} Active | ${kpis.maintenance} Maint. | ${kpis.reserve} Reserve`],
-      ['Expiring Compliance Alerts', `${scopedAlerts} in Scope (${kpis.expiredDocs} Expired | ${kpis.expiringDocs} <=30d Master)`],
+      ['Scoped Operational Split', `${scopedActive} Active | ${scopedMaint} Maint. | ${scopedReserve} Reserve`],
+      ['Expiring Compliance Alerts', `${scopedAlerts} in Scope (${scopedExpired} Expired | ${scopedExpiring30} <=30d)`],
       ['Poor Performing / High Fuel', `${poorCount} Vehicles flagged in scope`],
       ['Cumulative 5-Yr Maint. Spend', formatINR(total5YrExpense)],
       ['Audit Standard', 'UP Police MT Branch Digital Register']
@@ -691,7 +705,7 @@
   // ==================== 3. STRUCTURED RTC / EXCEL (CSV) EXPORTS ====================
   function escapeCSV(val) {
     let str = String(val == null ? '' : val);
-    if (/^[=+\-@\t\r]/.test(str) && !/^-\d+(\.\d+)?%?$/.test(str)) {
+    if (/^\s*[=+\-@\t\r]/.test(str) && !/^\s*-\d+(\.\d+)?%?$/.test(str)) {
       str = `'${str}`;
     }
     return `"${str.replace(/"/g, '""')}"`;
@@ -728,7 +742,7 @@
       ['Current Mileage', `${mil.current} ${mil.unitLabel}`],
       ['Mileage Drop %', `${mil.dropPct}% (Threshold: ${mil.thresholdPct}%)`],
       ['Performance Flag', mil.isPoorPerforming ? 'Poor Performing / High Fuel Consumption' : 'Normal'],
-      ...evalDocs.items.map((d) => [d.label, `${d.date} (${d.daysLeft < 0 ? `Expired ${Math.abs(d.daysLeft)}d ago` : `${d.daysLeft}d left`})`]),
+      ...evalDocs.items.map((d) => [d.label, d.daysLeft === null ? `${d.date}` : `${d.date} (${d.daysLeft < 0 ? `Expired ${Math.abs(d.daysLeft)}d ago` : `${d.daysLeft}d left`})`]),
       [],
       ['SECTION 3: 5-YEAR MAINTENANCE & REPAIR EXPENSE LEDGER', `TOTAL: INR ${totalExp}`],
       ['Job Card ID', 'Date', 'Workshop', 'Work Description', 'Cost (INR)', 'Status', 'Digital Job Card', 'Digital Bill'],
@@ -953,7 +967,7 @@
         </table>
         <div class="print-compliance-row">
           <strong>Document Validity:</strong>
-          ${evalDocs.items.map((d) => `<span>${escPrint(d.shortLabel)}: ${escPrint(d.date)} (${d.daysLeft < 0 ? 'EXPIRED' : d.daysLeft + 'd'})</span>`).join(' &nbsp;|&nbsp; ')}
+          ${evalDocs.items.map((d) => `<span>${escPrint(d.shortLabel)}: ${escPrint(d.date)}${d.daysLeft === null ? '' : ` (${d.daysLeft < 0 ? 'EXPIRED' : d.daysLeft + 'd'})`}</span>`).join(' &nbsp;|&nbsp; ')}
         </div>
         <div class="print-sign-row">
           <div>Driver Signature</div>

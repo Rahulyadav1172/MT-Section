@@ -44,6 +44,27 @@
       .replace(/'/g, '&#39;');
   }
 
+  function isSafeMediaUrl(rawUrl, allowPdf = false) {
+    const val = String(rawUrl || '').trim();
+    if (!val) return false;
+    if (/^blob:/i.test(val)) return true;
+    if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,/i.test(val)) return true;
+    if (allowPdf && /^data:application\/pdf;base64,/i.test(val)) return true;
+    if (/^assets\/[a-zA-Z0-9._/-]+$/i.test(val)) return true;
+    try {
+      const parsed = new URL(val, window.location.origin);
+      if (parsed.protocol !== 'https:') return false;
+      const sbCfg = global.MTSupabase && global.MTSupabase.getConfig ? global.MTSupabase.getConfig() : null;
+      if (sbCfg && sbCfg.url) {
+        const sbHost = new URL(sbCfg.url).host;
+        return parsed.host === sbHost;
+      }
+      return parsed.host.endsWith('.supabase.co');
+    } catch (_e) {
+      return false;
+    }
+  }
+
   function formatNumber(n) {
     return Number(n || 0).toLocaleString('en-IN');
   }
@@ -126,8 +147,9 @@
             const mil = evaluateMileage(v);
             const photos = v.photos || {};
             const photoCount = ['engine', 'interior', 'exterior'].filter((k) => Boolean(photos[k])).length;
-            const mediaPreview = photos.exterior
-              ? `<img src="${escapeHTML(photos.exterior.dataUrl)}" alt="${escapeHTML(v.regNo)} Exterior" class="card-real-photo" />`
+            const extUrl = photos.exterior && isSafeMediaUrl(photos.exterior.dataUrl, false) ? photos.exterior.dataUrl : '';
+            const mediaPreview = extUrl
+              ? `<img src="${escapeHTML(extUrl)}" alt="${escapeHTML(v.regNo)} Exterior" class="card-real-photo" />`
               : renderVehicleSVG(v.vehicleType, v.department, 'card');
             return `
             <article class="vehicle-card ${mil.isPoorPerforming ? 'flagged-poor-perf' : ''}">
@@ -192,7 +214,7 @@
                   Open Profile &rarr;
                 </a>
                 <button type="button" class="btn btn-outline btn-xs" data-open-ops="${escapeHTML(v.id)}" title="Update Status & Compliance Dates">Status</button>
-                <button type="button" class="btn btn-outline btn-xs" data-export-vehicle-pdf="${escapeHTML(v.id)}" title="Download PDF Dossier">PDF</button>
+                ${store.can('exportData') ? `<button type="button" class="btn btn-outline btn-xs" data-export-vehicle-pdf="${escapeHTML(v.id)}" title="Download PDF Dossier">PDF</button>` : ''}
                 <button type="button" class="btn btn-outline btn-xs" data-print-duty="${escapeHTML(v.id)}" title="Print MT Duty Slip">Duty Slip</button>
               </div>
             </article>
@@ -243,8 +265,7 @@
                   <td><span class="doc-health-row ${docBadge.cls}" style="padding:3px 7px;font-size:0.72rem;">${escapeHTML(docBadge.text)}</span></td>
                   <td style="white-space:nowrap;">
                     <a href="#/fleet/${encodeURIComponent(v.id)}" class="btn btn-primary btn-xs">Profile</a>
-                    <button type="button" class="btn btn-outline btn-xs" data-export-vehicle-pdf="${escapeHTML(v.id)}">PDF</button>
-                    <button type="button" class="btn btn-outline btn-xs" data-export-vehicle-csv="${escapeHTML(v.id)}">CSV</button>
+                    ${store.can('exportData') ? `<button type="button" class="btn btn-outline btn-xs" data-export-vehicle-pdf="${escapeHTML(v.id)}">PDF</button><button type="button" class="btn btn-outline btn-xs" data-export-vehicle-csv="${escapeHTML(v.id)}">CSV</button>` : ''}
                   </td>
                 </tr>
               `;
@@ -300,7 +321,7 @@
               </div>
               <div class="photo-thumb-box ${photo ? 'is-zoomable' : ''}" ${photo ? `role="button" tabindex="0" data-zoom-photo="${escapeHTML(mode === 'form' ? '__draft__' : vehicleId)}:${cat.key}" title="Click or press Enter to enlarge" aria-label="View ${escapeHTML(cat.label)} full size"` : ''}>
                 ${
-                  photo
+                  photo && isSafeMediaUrl(photo.dataUrl, false)
                     ? `<img src="${escapeHTML(photo.dataUrl)}" alt="${escapeHTML(cat.label)}" />`
                     : `<div class="photo-empty-placeholder">
                         <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="12" cy="12" r="3.5"/><path d="M8 5l1.5-2h5L16 5"/></svg>
@@ -486,18 +507,19 @@
       .join('');
   }
 
-  function renderExpenseHistoryPanel(v, yearFilter = 'all', canLog = true) {
+  function renderExpenseHistoryPanel(v, yearFilter = 'all', canLog = true, options = {}) {
     const exp = computeExpenseSummary(v.maintenanceHistory, v.odometer);
     const effectiveFilter = yearFilter !== 'all' && !exp.years.includes(yearFilter) ? 'all' : yearFilter;
     const filteredItems =
       effectiveFilter === 'all' ? exp.sorted : exp.sorted.filter((j) => (j.date || '').startsWith(effectiveFilter));
     const filteredTotal = filteredItems.reduce((sum, j) => sum + (Number(j.cost) || 0), 0);
     const todayISO = getISTDateISO(new Date());
+    const hideHeading = Boolean(options && options.hideHeading);
 
     return `
       <div class="dossier-section">
-        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
-          <h3 style="margin:0;border:none;padding:0;">3-to-5-Year Repair &amp; Maintenance Expense History</h3>
+        <div style="display:flex;align-items:center;justify-content:${hideHeading ? 'flex-end' : 'space-between'};flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+          ${hideHeading ? '' : '<h3 style="margin:0;border:none;padding:0;">3-to-5-Year Repair &amp; Maintenance Expense History</h3>'}
           <select id="expense-year-filter" class="mt-select mt-select-sm" data-vehicle-id="${escapeHTML(v.id)}">
             <option value="all" ${effectiveFilter === 'all' ? 'selected' : ''}>All Years (${exp.years.length} yrs • ${exp.sorted.length} records)</option>
             ${exp.years.map((yr) => `<option value="${yr}" ${effectiveFilter === yr ? 'selected' : ''}>Year ${yr} (₹${formatNumber(exp.byYear[yr])})</option>`).join('')}
@@ -682,12 +704,13 @@
     }
     if (!photo) return;
     const catMeta = PHOTO_CATEGORIES.find((c) => c.key === category) || { label: category };
+    const safeSrc = isSafeMediaUrl(photo.dataUrl, false) ? photo.dataUrl : '';
     openModal({
       eyebrow: `Vehicle Digital Profile • ${headerReg}`,
       title: `${catMeta.label} — ${headerName}`,
       bodyHTML: `
         <div class="lightbox-stage">
-          <img src="${escapeHTML(photo.dataUrl)}" alt="${escapeHTML(catMeta.label)}" />
+          ${safeSrc ? `<img src="${escapeHTML(safeSrc)}" alt="${escapeHTML(catMeta.label)}" />` : `<div style="padding:24px;color:#b91c1c;font-weight:700;">Blocked invalid image URL.</div>`}
           <p style="margin:10px 0 0;font-size:0.82rem;color:#475569;">File: <strong>${escapeHTML(photo.fileName || 'condition.jpg')}</strong> • Uploaded: <strong>${escapeHTML(photo.uploadedAt || '')}</strong></p>
         </div>
       `
@@ -701,16 +724,27 @@
     if (!job || !job[kind]) return;
     const file = job[kind];
     const isPDF = (file.type || '').includes('pdf') || (file.name || '').toLowerCase().endsWith('.pdf');
+    const safeUrl = isSafeMediaUrl(file.dataUrl, isPDF) ? file.dataUrl : '';
     openModal({
       eyebrow: `${v.regNo} • ${job.id} (${job.date})`,
       title: `${kind === 'jobCardFile' ? 'Digital Job Card' : 'Digital Repair Bill'} — ${file.name}`,
       bodyHTML: `
         <div class="lightbox-stage">
-          ${isPDF ? `<iframe src="${escapeHTML(file.dataUrl)}" title="${escapeHTML(file.name)}" style="width:100%;height:58vh;border:1px solid #cbd5e1;border-radius:8px;"></iframe>` : `<img src="${escapeHTML(file.dataUrl)}" alt="${escapeHTML(file.name)}" />`}
+          ${
+            !safeUrl
+              ? `<div style="padding:24px;color:#b91c1c;font-weight:700;">Blocked attachment: unsafe or unrecognized file URL.</div>`
+              : isPDF
+              ? `<iframe src="${escapeHTML(safeUrl)}" title="${escapeHTML(file.name)}" referrerpolicy="no-referrer" style="width:100%;height:58vh;border:1px solid #cbd5e1;border-radius:8px;"></iframe>`
+              : `<img src="${escapeHTML(safeUrl)}" alt="${escapeHTML(file.name)}" />`
+          }
         </div>
-        <div class="modal-actions-bar">
-          <a href="${escapeHTML(file.dataUrl)}" download="${escapeHTML(file.name)}" class="btn btn-primary btn-sm">Download File</a>
-        </div>
+        ${
+          safeUrl
+            ? `<div class="modal-actions-bar">
+                <a href="${escapeHTML(safeUrl)}" download="${escapeHTML(file.name)}" rel="noopener noreferrer" class="btn btn-primary btn-sm">Download File</a>
+              </div>`
+            : ''
+        }
       `
     });
   }
@@ -878,6 +912,7 @@
 
   global.MTUI = {
     escapeHTML,
+    isSafeMediaUrl,
     formatNumber,
     deptClass,
     statusClass,

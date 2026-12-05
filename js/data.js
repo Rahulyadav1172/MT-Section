@@ -267,6 +267,17 @@
     let within30Count = 0;
 
     const evaluated = entries.map((entry) => {
+      if (!entry.date) {
+        return {
+          key: entry.key,
+          label: entry.label,
+          shortLabel: entry.shortLabel,
+          date: 'Not set',
+          daysLeft: null,
+          health: 'valid',
+          tier: 'valid'
+        };
+      }
       const daysLeft = daysBetweenISO(entry.date, refDate);
       if (Number.isNaN(daysLeft)) {
         expiredCount += 1;
@@ -274,7 +285,7 @@
           key: entry.key,
           label: entry.label,
           shortLabel: entry.shortLabel,
-          date: entry.date || 'Not set',
+          date: entry.date,
           daysLeft: -1,
           health: 'expired',
           tier: 'expired'
@@ -368,6 +379,9 @@
     } else if (variancePct >= 15) {
       reconciliationStatus = 'Minor Variance';
       reason = `Fuel usage ${variancePct}% above baseline; monitor next trip.`;
+    } else if (variancePct <= -40) {
+      reconciliationStatus = 'Minor Variance';
+      reason = `Fuel logged (${variancePct}% vs expected) is unusually low for distance traveled — verify top-up or odometer.`;
     }
 
     return {
@@ -391,7 +405,7 @@
     const rawDropPct = ((original - current) / original) * 100;
     const dropPct = Number(rawDropPct.toFixed(1));
     const minAcceptable = Number((original * (1 - thresholdPct / 100)).toFixed(1));
-    const isPoorPerforming = rawDropPct >= thresholdPct;
+    const isPoorPerforming = dropPct >= thresholdPct;
     const unitLabel = 'km/L';
     const varianceLabel =
       dropPct > 0 ? `-${dropPct}% drop` : dropPct < 0 ? `+${Math.abs(dropPct)}% better` : '0% variance';
