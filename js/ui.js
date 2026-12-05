@@ -1,0 +1,726 @@
+/* ==========================================================================
+   Ayodhya Police MT Branch - Shared UI Components & Modal Helpers
+   ========================================================================== */
+
+(function (global) {
+  'use strict';
+
+  const { evaluateVehicleDocs, evaluateMileage } = global.MTData;
+  const { renderVehicleSVG } = global.MTIllustrations;
+  const store = global.MTStore;
+
+  const PHOTO_CATEGORIES = [
+    { key: 'engine', label: 'Engine Condition', badge: 'Engine', hint: 'Clear photo of engine bay, battery & hoses' },
+    { key: 'interior', label: 'Interior Condition', badge: 'Interior', hint: 'Dashboard, seats, siren/VHF & cabin' },
+    { key: 'exterior', label: 'Exterior Condition', badge: 'Exterior', hint: 'Full body, livery, number plate & tyres' }
+  ];
+
+  let draftFormPhotos = { engine: null, interior: null, exterior: null };
+
+  function getDraftFormPhotos() {
+    return draftFormPhotos;
+  }
+
+  function resetDraftFormPhotos(initial = null) {
+    draftFormPhotos = initial
+      ? {
+          engine: initial.engine ? { ...initial.engine } : null,
+          interior: initial.interior ? { ...initial.interior } : null,
+          exterior: initial.exterior ? { ...initial.exterior } : null
+        }
+      : { engine: null, interior: null, exterior: null };
+  }
+
+  function setDraftFormPhoto(category, photoObj) {
+    draftFormPhotos[category] = photoObj;
+  }
+
+  function escapeHTML(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function formatNumber(n) {
+    return Number(n || 0).toLocaleString('en-IN');
+  }
+
+  function deptClass(dept) {
+    if (dept === 'UP 112 (PRV)') return 'dept-up112';
+    if (dept === 'Traffic Police') return 'dept-traffic';
+    return 'dept-civil';
+  }
+
+  function statusClass(status) {
+    if (status === 'Active') return 'status-active';
+    if (status === 'Under Maintenance') return 'status-maintenance';
+    return 'status-reserve';
+  }
+
+  function docSummaryBadge(vehicle) {
+    const evalDocs = evaluateVehicleDocs(vehicle);
+    if (evalDocs.overallHealth === 'expired') {
+      return {
+        cls: 'doc-expired',
+        text: `${evalDocs.expiredCount} Document Expired (${Math.abs(evalDocs.minDays)}d overdue)`
+      };
+    }
+    if (evalDocs.overallHealth === 'expiring') {
+      return {
+        cls: 'doc-warn',
+        text: `Expiring in ${evalDocs.minDays} day${evalDocs.minDays === 1 ? '' : 's'}`
+      };
+    }
+    return {
+      cls: 'doc-ok',
+      text: 'All Docs Valid'
+    };
+  }
+
+  // ==================== PERSISTENT SHELL CHROME ====================
+  function renderShellChrome(activeRoute, pageTitle) {
+    const user = store.state.currentUser;
+    if (!user) return;
+
+    const { counts } = store.getComplianceReminders();
+    const alertBadge = document.getElementById('sidebar-alert-badge');
+    if (alertBadge) {
+      alertBadge.textContent = counts.all;
+      alertBadge.style.display = counts.all > 0 ? 'inline-block' : 'none';
+    }
+
+    const adminLink = document.getElementById('sidebar-admin-link');
+    if (adminLink) {
+      adminLink.classList.toggle('hidden', !store.can('manageUsers'));
+    }
+
+    document.querySelectorAll('.sidebar-link').forEach((link) => {
+      const route = link.dataset.route;
+      const isActive =
+        activeRoute === route ||
+        (route === '/fleet' && activeRoute.startsWith('/fleet/') && activeRoute !== '/fleet/add');
+      link.classList.toggle('active', isActive);
+    });
+
+    const titleEl = document.getElementById('header-page-title');
+    if (titleEl) titleEl.textContent = pageTitle;
+
+    const initialsEl = document.getElementById('user-avatar-initials');
+    const nameEl = document.getElementById('user-name-label');
+    const roleEl = document.getElementById('user-role-label');
+    if (initialsEl) initialsEl.textContent = user.initials;
+    if (nameEl) nameEl.textContent = user.officerName;
+    if (roleEl) roleEl.textContent = user.title;
+
+    const dbPill = document.getElementById('sidebar-db-status');
+    if (dbPill) {
+      if (store.state.backendMode === 'supabase') {
+        dbPill.textContent = '● Supabase PostgreSQL Live';
+        dbPill.style.color = '#4ade80';
+      } else if (store.state.supabaseHealth && store.state.supabaseHealth.schemaReady) {
+        dbPill.textContent = '○ Local Mode • Supabase Ready';
+        dbPill.style.color = '#f3d37a';
+      } else {
+        dbPill.textContent = '○ Local Demo Mode';
+        dbPill.style.color = '#cbd5e1';
+      }
+    }
+  }
+
+  // ==================== SHARED CATALOG RENDERERS ====================
+  function renderVehicleGrid(vehicles) {
+    return `
+      <div class="vehicle-grid">
+        ${vehicles
+          .map((v) => {
+            const docBadge = docSummaryBadge(v);
+            const mil = evaluateMileage(v);
+            const photos = v.photos || {};
+            const photoCount = ['engine', 'interior', 'exterior'].filter((k) => Boolean(photos[k])).length;
+            const mediaPreview = photos.exterior
+              ? `<img src="${escapeHTML(photos.exterior.dataUrl)}" alt="${escapeHTML(v.regNo)} Exterior" class="card-real-photo" />`
+              : renderVehicleSVG(v.vehicleType, v.department, 'card');
+            return `
+            <article class="vehicle-card ${mil.isPoorPerforming ? 'flagged-poor-perf' : ''}">
+              <div class="vehicle-card-media">
+                <div class="card-top-badges">
+                  <span class="dept-pill ${deptClass(v.department)}">${escapeHTML(v.department)}</span>
+                  <span class="status-badge ${statusClass(v.status)}">
+                    <span class="status-dot"></span>
+                    ${escapeHTML(v.status)}
+                  </span>
+                </div>
+                <div class="vehicle-svg-stage">
+                  ${mediaPreview}
+                </div>
+                <div class="plate-row">
+                  <span class="reg-plate"><span class="reg-plate-ind">IND</span>${escapeHTML(v.regNo)}</span>
+                  <div style="display:flex;align-items:center;gap:4px;">
+                    <span class="photo-count-pill ${photoCount === 3 ? 'complete' : ''}">${photoCount}/3 Photos</span>
+                    <span class="type-tag">${escapeHTML(v.vehicleType)}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="vehicle-card-body">
+                <div>
+                  <h3 class="vehicle-title">${escapeHTML(v.fullName)}</h3>
+                  <div class="vehicle-callsign">Call Sign: ${escapeHTML(v.callSign)} • Mfg. Year ${v.year}</div>
+                </div>
+
+                ${
+                  mil.isPoorPerforming
+                    ? `<div class="poor-perf-pill">&#9888; Poor Performing / High Fuel (${mil.current} vs ${mil.original} ${mil.unitLabel})</div>`
+                    : ''
+                }
+
+                <div class="vehicle-specs-mini">
+                  <div class="spec-cell">
+                    <span>Allocation</span>
+                    <strong>${escapeHTML(v.unit)}</strong>
+                  </div>
+                  <div class="spec-cell">
+                    <span>Odometer / Mileage</span>
+                    <strong>${formatNumber(v.odometer)} km • ${mil.current} ${mil.unitLabel}</strong>
+                  </div>
+                  <div class="spec-cell">
+                    <span>Driver (Badge/PNO)</span>
+                    <strong>${escapeHTML(v.driverName)} (${escapeHTML(v.driverPNO)})</strong>
+                  </div>
+                  <div class="spec-cell">
+                    <span>Driver Mobile</span>
+                    <strong>${escapeHTML(v.driverMobile || 'N/A')}</strong>
+                  </div>
+                </div>
+
+                <div class="doc-health-row ${docBadge.cls}">
+                  <span>${escapeHTML(docBadge.text)}</span>
+                </div>
+              </div>
+
+              <div class="vehicle-card-footer">
+                <a href="#/fleet/${encodeURIComponent(v.id)}" class="btn btn-primary btn-sm">
+                  Open Vehicle Profile &rarr;
+                </a>
+              </div>
+            </article>
+          `;
+          })
+          .join('')}
+      </div>
+    `;
+  }
+
+  function renderRegisterTable(vehicles) {
+    return `
+      <div class="register-table-wrap">
+        <table class="register-table">
+          <thead>
+            <tr>
+              <th>Reg. Number</th>
+              <th>Vehicle Model</th>
+              <th>Department</th>
+              <th>Category</th>
+              <th>Allocation</th>
+              <th>Assigned Driver</th>
+              <th>Odometer / Mileage</th>
+              <th>Photos</th>
+              <th>Status</th>
+              <th>Doc Health</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${vehicles
+              .map((v) => {
+                const docBadge = docSummaryBadge(v);
+                const mil = evaluateMileage(v);
+                const photos = v.photos || {};
+                const photoCount = ['engine', 'interior', 'exterior'].filter((k) => Boolean(photos[k])).length;
+                return `
+                <tr style="${mil.isPoorPerforming ? 'background:#fff5f5;' : ''}">
+                  <td><span class="reg-plate">${escapeHTML(v.regNo)}</span></td>
+                  <td><strong>${escapeHTML(v.fullName)}</strong><br><span style="font-size:0.74rem;color:#64748b;">${escapeHTML(v.callSign)} • ${v.year}</span></td>
+                  <td><span class="dept-pill ${deptClass(v.department)}">${escapeHTML(v.department)}</span></td>
+                  <td>${escapeHTML(v.vehicleType)}</td>
+                  <td>${escapeHTML(v.unit)}</td>
+                  <td>${escapeHTML(v.driverName)}<br><span style="font-size:0.72rem;color:#64748b;">PNO ${escapeHTML(v.driverPNO)} • ${escapeHTML(v.driverMobile || '')}</span></td>
+                  <td>${formatNumber(v.odometer)} km<br>${mil.isPoorPerforming ? `<span class="poor-perf-pill" style="font-size:0.65rem;padding:1px 5px;margin-top:2px;">High Fuel (${mil.current} ${mil.unitLabel})</span>` : `<span style="font-size:0.72rem;color:#15803d;font-weight:600;">${mil.current} ${mil.unitLabel}</span>`}</td>
+                  <td><span class="photo-count-pill ${photoCount === 3 ? 'complete' : ''}">${photoCount}/3</span></td>
+                  <td><span class="status-badge ${statusClass(v.status)}"><span class="status-dot"></span>${escapeHTML(v.status)}</span></td>
+                  <td><span class="doc-health-row ${docBadge.cls}" style="padding:3px 7px;font-size:0.72rem;">${escapeHTML(docBadge.text)}</span></td>
+                  <td style="white-space:nowrap;">
+                    <a href="#/fleet/${encodeURIComponent(v.id)}" class="btn btn-primary btn-xs">Profile</a>
+                    <button type="button" class="btn btn-outline btn-xs" data-export-vehicle-pdf="${escapeHTML(v.id)}">PDF</button>
+                    <button type="button" class="btn btn-outline btn-xs" data-export-vehicle-csv="${escapeHTML(v.id)}">CSV</button>
+                  </td>
+                </tr>
+              `;
+              })
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function renderPaginationHTML(currentPage, totalPages, totalFiltered) {
+    if (totalPages <= 1) {
+      return `<span style="font-size:0.8rem;color:#64748b;">Displaying all ${totalFiltered} matching records</span>`;
+    }
+    const pages = [];
+    for (let p = 1; p <= totalPages; p++) {
+      if (p === 1 || p === totalPages || Math.abs(p - currentPage) <= 1) {
+        pages.push(p);
+      } else if (pages[pages.length - 1] !== '...') {
+        pages.push('...');
+      }
+    }
+    return `
+      <span style="font-size:0.82rem;color:#475569;font-weight:600;">Page ${currentPage} of ${totalPages}</span>
+      <div class="page-buttons">
+        <button type="button" class="page-btn" data-page="${currentPage - 1}" ${currentPage === 1 ? 'disabled' : ''}>Prev</button>
+        ${pages
+          .map((p) =>
+            p === '...'
+              ? `<span style="padding:0 4px;color:#64748b;">…</span>`
+              : `<button type="button" class="page-btn ${p === currentPage ? 'active' : ''}" data-page="${p}">${p}</button>`
+          )
+          .join('')}
+        <button type="button" class="page-btn" data-page="${currentPage + 1}" ${currentPage === totalPages ? 'disabled' : ''}>Next</button>
+      </div>
+    `;
+  }
+
+  // ==================== CONDITION PHOTO CARDS ====================
+  function renderConditionPhotoCards(photos, { mode, vehicleId, canUpload }) {
+    const safePhotos = photos || {};
+    return `
+      <div class="photo-upload-grid">
+        ${PHOTO_CATEGORIES.map((cat) => {
+          const photo = safePhotos[cat.key];
+          const inputId = `${mode}-photo-${cat.key}`;
+          return `
+            <div class="photo-preview-card ${photo ? 'has-photo' : ''}" data-photo-card="${cat.key}">
+              <div class="photo-card-head">
+                <span>${escapeHTML(cat.label)}</span>
+                <span class="photo-cat-badge">${escapeHTML(cat.badge)}</span>
+              </div>
+              <div class="photo-thumb-box" ${photo && mode === 'profile' ? `data-zoom-photo="${escapeHTML(vehicleId)}:${cat.key}" title="Click to enlarge"` : ''}>
+                ${
+                  photo
+                    ? `<img src="${escapeHTML(photo.dataUrl)}" alt="${escapeHTML(cat.label)}" />`
+                    : `<div class="photo-empty-placeholder">
+                        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="12" cy="12" r="3.5"/><path d="M8 5l1.5-2h5L16 5"/></svg>
+                        <span>${escapeHTML(cat.hint)}</span>
+                      </div>`
+                }
+              </div>
+              ${
+                photo
+                  ? `<div class="photo-meta-caption" title="${escapeHTML(photo.fileName || '')}">${escapeHTML(photo.fileName || 'Uploaded photo')} • ${escapeHTML(photo.uploadedAt || '')}</div>`
+                  : ''
+              }
+              <div class="photo-card-actions">
+                ${
+                  canUpload
+                    ? `<label for="${inputId}" class="photo-upload-label">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                        ${photo ? 'Replace' : 'Upload Photo'}
+                        <input type="file" id="${inputId}" class="sr-only" accept="image/*" data-photo-upload="${cat.key}" data-photo-mode="${mode}" data-vehicle-id="${escapeHTML(vehicleId || '')}" />
+                      </label>`
+                    : `<span style="font-size:0.73rem;color:#64748b;">View Only</span>`
+                }
+                ${
+                  photo && canUpload
+                    ? `<button type="button" class="photo-remove-btn" data-photo-remove="${cat.key}" data-photo-mode="${mode}" data-vehicle-id="${escapeHTML(vehicleId || '')}">Remove</button>`
+                    : ''
+                }
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }
+
+  function refreshFormPhotoSection(vehicleId = '') {
+    const container = document.getElementById('form-photo-cards-wrap');
+    if (!container) return;
+    container.innerHTML = renderConditionPhotoCards(draftFormPhotos, {
+      mode: 'form',
+      vehicleId,
+      canUpload: true
+    });
+  }
+
+  // ==================== MILEAGE, EXPENSE & FUEL PANELS ====================
+  function renderMileageAnalyticsPanel(v, canLog) {
+    const mil = evaluateMileage(v);
+    const maxScale = Math.max(mil.original, mil.current, 1) * 1.15;
+    const origWidth = Math.min(100, Math.round((mil.original / maxScale) * 100));
+    const currWidth = Math.min(100, Math.round((mil.current / maxScale) * 100));
+    const floorWidth = Math.min(100, Math.round((mil.minAcceptable / maxScale) * 100));
+
+    return `
+      <div class="dossier-section">
+        <h3>Comparative Mileage Analysis (Original vs Current)</h3>
+        ${
+          mil.isPoorPerforming
+            ? `<div class="poor-perf-banner" role="alert">
+                <div>
+                  <strong style="font-size:0.9rem;display:block;">&#9888; FLAGGED: POOR PERFORMING / HIGH FUEL CONSUMPTION</strong>
+                  <span style="font-size:0.8rem;">
+                    Current mileage (<strong>${mil.current} ${mil.unitLabel}</strong>) dropped by <strong>${mil.dropPct}%</strong> from original (<strong>${mil.original} ${mil.unitLabel}</strong>), exceeding the <strong>${mil.thresholdPct}%</strong> drop threshold (floor: ${mil.minAcceptable} ${mil.unitLabel}).
+                  </span>
+                </div>
+                <span class="poor-perf-pill">HIGH FUEL ALERT</span>
+              </div>`
+            : `<div class="healthy-perf-banner">
+                <div>
+                  <strong style="font-size:0.86rem;display:block;">&#10003; Normal Fuel Efficiency</strong>
+                  <span style="font-size:0.79rem;">Mileage variance is <strong>${mil.dropPct}%</strong> (within ${mil.thresholdPct}% threshold; floor ${mil.minAcceptable} ${mil.unitLabel}).</span>
+                </div>
+              </div>`
+        }
+
+        <div class="mileage-compare-box ${mil.isPoorPerforming ? 'is-flagged' : ''}">
+          <div class="mileage-bars-wrap">
+            <div class="mileage-bar-row">
+              <span>Original Mileage (New)</span>
+              <div class="mileage-bar-track"><div class="mileage-bar-fill" style="width:${origWidth}%;background:#1b3b6f;"></div></div>
+              <strong style="text-align:right;">${mil.original} ${mil.unitLabel}</strong>
+            </div>
+            <div class="mileage-bar-row">
+              <span>Min Acceptable (-${mil.thresholdPct}%)</span>
+              <div class="mileage-bar-track"><div class="mileage-bar-fill" style="width:${floorWidth}%;background:#d97706;"></div></div>
+              <strong style="text-align:right;color:#b45309;">${mil.minAcceptable} ${mil.unitLabel}</strong>
+            </div>
+            <div class="mileage-bar-row">
+              <span>Current Mileage</span>
+              <div class="mileage-bar-track"><div class="mileage-bar-fill" style="width:${currWidth}%;background:${mil.isPoorPerforming ? '#dc2626' : '#16a34a'};"></div></div>
+              <strong style="text-align:right;color:${mil.isPoorPerforming ? '#dc2626' : '#15803d'};">${mil.current} ${mil.unitLabel}</strong>
+            </div>
+          </div>
+
+          ${
+            canLog
+              ? `<form id="mileage-analysis-form" data-vehicle-id="${escapeHTML(v.id)}" style="margin-top:12px;padding-top:12px;border-top:1px dashed #cbd5e1;">
+                  <div class="form-grid-2" style="grid-template-columns:repeat(3,1fr);">
+                    <div class="form-group" style="margin-bottom:8px;">
+                      <label for="mil-orig">Original Mileage (${mil.unitLabel})</label>
+                      <input type="number" step="0.1" min="0.5" id="mil-orig" value="${mil.original}" required />
+                    </div>
+                    <div class="form-group" style="margin-bottom:8px;">
+                      <label for="mil-curr">Current Mileage (${mil.unitLabel})</label>
+                      <input type="number" step="0.1" min="0.1" id="mil-curr" value="${mil.current}" required />
+                    </div>
+                    <div class="form-group" style="margin-bottom:8px;">
+                      <label for="mil-threshold">Alert Drop Threshold (%)</label>
+                      <input type="number" step="1" min="5" max="75" id="mil-threshold" value="${mil.thresholdPct}" required />
+                    </div>
+                  </div>
+                  <div style="display:flex;justify-content:flex-end;">
+                    <button type="submit" class="btn btn-primary btn-xs">Recalculate &amp; Save Mileage</button>
+                  </div>
+                </form>`
+              : ''
+          }
+        </div>
+      </div>
+    `;
+  }
+
+  function computeExpenseSummary(history) {
+    const sorted = (history || []).slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    const byYear = {};
+    let totalCost = 0;
+    const currentYear = String(new Date().getFullYear());
+    sorted.forEach((item) => {
+      const yr = (item.date || '').slice(0, 4) || currentYear;
+      const c = Number(item.cost) || 0;
+      totalCost += c;
+      byYear[yr] = (byYear[yr] || 0) + c;
+    });
+    const years = Object.keys(byYear).sort((a, b) => b.localeCompare(a));
+    const maxYearCost = Math.max(1, ...Object.values(byYear));
+    return {
+      sorted,
+      byYear,
+      years,
+      maxYearCost,
+      totalCost,
+      thisYearCost: byYear[currentYear] || 0,
+      avgAnnual: years.length ? Math.round(totalCost / years.length) : 0,
+      currentYear
+    };
+  }
+
+  function renderExpenseHistoryPanel(v, yearFilter = 'all', canLog = true) {
+    const exp = computeExpenseSummary(v.maintenanceHistory);
+    const filteredItems =
+      yearFilter === 'all' ? exp.sorted : exp.sorted.filter((j) => (j.date || '').startsWith(yearFilter));
+    const filteredTotal = filteredItems.reduce((sum, j) => sum + (Number(j.cost) || 0), 0);
+    const todayISO = new Date().toISOString().slice(0, 10);
+
+    return `
+      <div class="dossier-section">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+          <h3 style="margin:0;border:none;padding:0;">3-to-5-Year Repair &amp; Maintenance Expense History</h3>
+          <select id="expense-year-filter" class="mt-select mt-select-sm" data-vehicle-id="${escapeHTML(v.id)}">
+            <option value="all" ${yearFilter === 'all' ? 'selected' : ''}>All Years (${exp.years.length} yrs • ${exp.sorted.length} records)</option>
+            ${exp.years.map((yr) => `<option value="${yr}" ${yearFilter === yr ? 'selected' : ''}>Year ${yr} (₹${formatNumber(exp.byYear[yr])})</option>`).join('')}
+          </select>
+        </div>
+
+        <div class="expense-kpi-grid">
+          <div class="expense-kpi-card"><span>Total Cumulative Cost</span><strong>₹${formatNumber(exp.totalCost)}</strong></div>
+          <div class="expense-kpi-card"><span>Year ${exp.currentYear} Spend</span><strong>₹${formatNumber(exp.thisYearCost)}</strong></div>
+          <div class="expense-kpi-card"><span>Avg Expense / Year</span><strong>₹${formatNumber(exp.avgAnnual)}</strong></div>
+          <div class="expense-kpi-card"><span>${yearFilter === 'all' ? 'Total Job Cards' : `Filtered (${yearFilter})`}</span><strong>${yearFilter === 'all' ? exp.sorted.length : `₹${formatNumber(filteredTotal)} (${filteredItems.length})`}</strong></div>
+        </div>
+
+        ${
+          exp.years.length > 0
+            ? `<div class="expense-chart-box">
+                ${exp.years
+                  .map((yr) => {
+                    const pct = Math.max(4, Math.round((exp.byYear[yr] / exp.maxYearCost) * 100));
+                    return `
+                    <div class="expense-bar-row">
+                      <strong>${yr}</strong>
+                      <div class="expense-bar-track"><div class="expense-bar-fill" style="width:${pct}%;"></div></div>
+                      <strong style="text-align:right;">₹${formatNumber(exp.byYear[yr])}</strong>
+                    </div>
+                  `;
+                  })
+                  .join('')}
+              </div>`
+            : ''
+        }
+
+        ${
+          canLog
+            ? `<form id="analytics-job-form" data-vehicle-id="${escapeHTML(v.id)}" style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:14px;margin-bottom:14px;">
+                <div style="font-size:0.8rem;font-weight:800;text-transform:uppercase;color:#0b1f3a;margin-bottom:10px;">+ Upload Digital Job Card &amp; Repair Bill</div>
+                <div class="form-grid-2">
+                  <div class="form-group"><label for="ana-job-date">Service / Bill Date</label><input type="date" id="ana-job-date" value="${todayISO}" required /></div>
+                  <div class="form-group"><label for="ana-job-cost">Total Repair Cost (INR)</label><input type="number" id="ana-job-cost" min="0" value="4200" required /></div>
+                  <div class="form-group"><label for="ana-job-workshop">Workshop Details</label><input type="text" id="ana-job-workshop" value="Police Lines MT Workshop, Ayodhya" required /></div>
+                  <div class="form-group"><label for="ana-job-work">Repair / Work Summary</label><input type="text" id="ana-job-work" placeholder="e.g., Clutch plate replacement & service" required /></div>
+                  <div class="form-group"><label for="ana-job-card-file">Digital Job Card (PDF / Image)</label><div class="bill-upload-box"><input type="file" id="ana-job-card-file" accept="image/*,.pdf,application/pdf" /></div></div>
+                  <div class="form-group"><label for="ana-bill-file">Digital Repair Bill (PDF / Image)</label><div class="bill-upload-box"><input type="file" id="ana-bill-file" accept="image/*,.pdf,application/pdf" /></div></div>
+                </div>
+                <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+                  <label style="display:flex;align-items:center;gap:7px;font-size:0.8rem;font-weight:600;"><input type="checkbox" id="ana-mark-maint" ${v.status === 'Under Maintenance' ? 'checked' : ''} /> Mark vehicle "Under Maintenance"</label>
+                  <button type="submit" class="btn btn-gold btn-sm">Save Expense &amp; Digital Bills</button>
+                </div>
+              </form>`
+            : ''
+        }
+
+        <div class="timeline-list">
+          ${filteredItems
+            .map(
+              (j) => `
+            <div class="timeline-item">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-weight:700;color:#0b1f3a;">
+                <span>${escapeHTML(j.id)} • ${escapeHTML(j.date)}</span>
+                <span>₹${formatNumber(j.cost)} (${escapeHTML(j.state)})</span>
+              </div>
+              <div style="margin-top:4px;font-weight:600;">${escapeHTML(j.work)}</div>
+              <div style="font-size:0.75rem;color:#64748b;margin-top:2px;">Workshop: ${escapeHTML(j.workshop)}</div>
+              ${
+                j.jobCardFile || j.billFile
+                  ? `<div style="margin-top:7px;display:flex;flex-wrap:wrap;gap:6px;">
+                      ${j.jobCardFile ? `<button type="button" class="attachment-chip" data-view-attachment="${escapeHTML(v.id)}:${escapeHTML(j.id)}:jobCardFile">&#128196; Job Card: ${escapeHTML(j.jobCardFile.name)}</button>` : ''}
+                      ${j.billFile ? `<button type="button" class="attachment-chip" data-view-attachment="${escapeHTML(v.id)}:${escapeHTML(j.id)}:billFile">&#129534; Repair Bill: ${escapeHTML(j.billFile.name)}</button>` : ''}
+                    </div>`
+                  : ''
+              }
+            </div>
+          `
+            )
+            .join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderFuelLogbookPanel(v, canLog) {
+    const logs = v.fuelLogs || [];
+    const expectedKmpl = Number(v.currentMileage) || Number(v.originalMileage) || 12;
+    const unitLabel = v.fuelType === 'Electric' ? 'km/kWh' : 'km/L';
+    const todayISO = new Date().toISOString().slice(0, 10);
+
+    return `
+      <div class="dossier-section">
+        <h3>Fuel &amp; Logbook Reconciliation</h3>
+        ${
+          canLog
+            ? `<form id="fuel-log-form" data-vehicle-id="${escapeHTML(v.id)}" data-prev-odo="${v.odometer}" data-expected-kmpl="${expectedKmpl}" style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:14px;margin-bottom:14px;">
+                <div class="form-grid-2">
+                  <div class="form-group"><label for="fl-date">Issue Date</label><input type="date" id="fl-date" value="${todayISO}" required /></div>
+                  <div class="form-group"><label for="fl-liters">Fuel Issued (Liters)</label><input type="number" step="0.1" min="0.5" id="fl-liters" placeholder="e.g., 35" required /></div>
+                  <div class="form-group"><label for="fl-odo">New Odometer (Prev: ${formatNumber(v.odometer)} km)</label><input type="number" min="0" id="fl-odo" value="${v.odometer + 350}" required /></div>
+                  <div class="form-group"><label for="fl-slip">Fuel Slip Ref</label><input type="text" id="fl-slip" placeholder="e.g., SLIP-8842" /></div>
+                </div>
+                <div class="form-group"><label for="fl-notes">Duty / Remarks</label><input type="text" id="fl-notes" placeholder="e.g., Sector patrol duty" /></div>
+                <div id="fl-live-preview" style="font-size:0.79rem;color:#334155;margin-bottom:10px;padding:7px 10px;background:#fff;border:1px solid #e2e8f0;border-radius:6px;">Enter liters &amp; odometer to preview reconciliation.</div>
+                <div style="display:flex;justify-content:flex-end;"><button type="submit" class="btn btn-gold btn-sm">Reconcile &amp; Save Fuel Entry</button></div>
+              </form>`
+            : ''
+        }
+        <div class="timeline-list">
+          ${logs
+            .map((l) => {
+              const cardCls = l.reconciliationStatus === 'Discrepancy' ? 'is-discrepancy' : l.reconciliationStatus === 'Minor Variance' ? 'is-minor' : '';
+              const badgeCls = l.reconciliationStatus === 'Discrepancy' ? 'fuel-status-discrepancy' : l.reconciliationStatus === 'Minor Variance' ? 'fuel-status-minor' : 'fuel-status-verified';
+              return `
+              <div class="fuel-log-card ${cardCls}">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                  <strong>${escapeHTML(l.id)} • ${escapeHTML(l.date)} • ${escapeHTML(l.slipNo)}</strong>
+                  <span class="fuel-status-badge ${badgeCls}">${escapeHTML(l.reconciliationStatus)}</span>
+                </div>
+                <div style="margin-top:5px;display:flex;flex-wrap:wrap;gap:12px;font-size:0.79rem;">
+                  <span>Fuel: <strong>${l.liters} L</strong></span>
+                  <span>Odo: <strong>${formatNumber(l.prevOdometer)} &rarr; ${formatNumber(l.odometer)} km</strong> (${formatNumber(l.distance)} km)</span>
+                  <span>Eff: <strong>${l.efficiency} ${unitLabel}</strong> (Exp: ${l.expectedLiters} L)</span>
+                </div>
+                <div style="margin-top:4px;font-size:0.76rem;color:${l.reconciliationStatus === 'Discrepancy' ? '#b91c1c' : '#475569'};font-weight:${l.reconciliationStatus === 'Discrepancy' ? '700' : '500'};">${escapeHTML(l.reason)}</div>
+              </div>
+            `;
+            })
+            .join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  // ==================== LIGHTBOX & QUICK RENEWAL MODALS ====================
+  function openModal({ eyebrow, title, bodyHTML }) {
+    document.getElementById('modal-eyebrow').textContent = eyebrow || 'Ayodhya Police MT Branch';
+    document.getElementById('modal-title').textContent = title || 'Details';
+    document.getElementById('modal-body').innerHTML = bodyHTML;
+    document.getElementById('modal-root').classList.remove('hidden');
+  }
+
+  function closeModal() {
+    document.getElementById('modal-root').classList.add('hidden');
+  }
+
+  function openPhotoLightbox(vehicleId, category) {
+    const v = store.getVehicleById(vehicleId);
+    if (!v || !v.photos || !v.photos[category]) return;
+    const photo = v.photos[category];
+    const catMeta = PHOTO_CATEGORIES.find((c) => c.key === category) || { label: category };
+    openModal({
+      eyebrow: `Vehicle Digital Profile • ${v.regNo}`,
+      title: `${catMeta.label} — ${v.fullName}`,
+      bodyHTML: `
+        <div class="lightbox-stage">
+          <img src="${escapeHTML(photo.dataUrl)}" alt="${escapeHTML(catMeta.label)}" />
+          <p style="margin:10px 0 0;font-size:0.82rem;color:#475569;">File: <strong>${escapeHTML(photo.fileName || 'condition.jpg')}</strong> • Uploaded: <strong>${escapeHTML(photo.uploadedAt || '')}</strong></p>
+        </div>
+      `
+    });
+  }
+
+  function openAttachmentViewer(vehicleId, jobId, kind) {
+    const v = store.getVehicleById(vehicleId);
+    if (!v) return;
+    const job = (v.maintenanceHistory || []).find((j) => j.id === jobId);
+    if (!job || !job[kind]) return;
+    const file = job[kind];
+    const isPDF = (file.type || '').includes('pdf') || (file.name || '').toLowerCase().endsWith('.pdf');
+    openModal({
+      eyebrow: `${v.regNo} • ${job.id} (${job.date})`,
+      title: `${kind === 'jobCardFile' ? 'Digital Job Card' : 'Digital Repair Bill'} — ${file.name}`,
+      bodyHTML: `
+        <div class="lightbox-stage">
+          ${isPDF ? `<iframe src="${escapeHTML(file.dataUrl)}" title="${escapeHTML(file.name)}" style="width:100%;height:58vh;border:1px solid #cbd5e1;border-radius:8px;"></iframe>` : `<img src="${escapeHTML(file.dataUrl)}" alt="${escapeHTML(file.name)}" />`}
+        </div>
+        <div class="modal-actions-bar">
+          <a href="${escapeHTML(file.dataUrl)}" download="${escapeHTML(file.name)}" class="btn btn-primary btn-sm">Download File</a>
+        </div>
+      `
+    });
+  }
+
+  function openOperationalUpdateModal(vehicleId) {
+    const v = store.getVehicleById(vehicleId);
+    if (!v) return;
+    openModal({
+      eyebrow: 'Operational & Compliance Renewal',
+      title: `Update ${v.regNo} (${v.fullName})`,
+      bodyHTML: `
+        <form id="ops-update-form" data-vehicle-id="${escapeHTML(v.id)}">
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="ops-status">Operational Status</label>
+              <select id="ops-status" required>
+                <option value="Active" ${v.status === 'Active' ? 'selected' : ''}>Active / On Duty</option>
+                <option value="Under Maintenance" ${v.status === 'Under Maintenance' ? 'selected' : ''}>Under Maintenance</option>
+                <option value="Reserve" ${v.status === 'Reserve' ? 'selected' : ''}>Police Lines Reserve</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="ops-odometer">Odometer Reading (km)</label>
+              <input type="number" id="ops-odometer" min="0" value="${v.odometer}" required />
+            </div>
+            <div class="form-group"><label for="ops-svc">Next Servicing Due</label><input type="date" id="ops-svc" value="${escapeHTML(v.documents.serviceExpiry || v.documents.fitnessExpiry)}" required /></div>
+            <div class="form-group"><label for="ops-ins">Insurance Expiry</label><input type="date" id="ops-ins" value="${escapeHTML(v.documents.insuranceExpiry)}" required /></div>
+            <div class="form-group"><label for="ops-puc">PUC Expiry</label><input type="date" id="ops-puc" value="${escapeHTML(v.documents.pucExpiry)}" required /></div>
+            <div class="form-group"><label for="ops-fit">Fitness Expiry</label><input type="date" id="ops-fit" value="${escapeHTML(v.documents.fitnessExpiry)}" required /></div>
+            <div class="form-group"><label for="ops-rc">RC Validity</label><input type="date" id="ops-rc" value="${escapeHTML(v.documents.rcExpiry)}" required /></div>
+          </div>
+          <div class="modal-actions-bar">
+            <button type="button" class="btn btn-outline btn-sm" id="cancel-modal-btn">Cancel</button>
+            <button type="submit" class="btn btn-primary btn-sm">Save Status &amp; Compliance Dates</button>
+          </div>
+        </form>
+      `
+    });
+  }
+
+  function showToast(message, variant = 'info') {
+    const stack = document.getElementById('toast-container');
+    const el = document.createElement('div');
+    el.className = `toast-item ${variant === 'error' ? 'toast-error' : variant === 'success' ? 'toast-success' : ''}`;
+    el.textContent = message;
+    stack.appendChild(el);
+    setTimeout(() => {
+      el.remove();
+    }, 3400);
+  }
+
+  global.MTUI = {
+    escapeHTML,
+    formatNumber,
+    deptClass,
+    statusClass,
+    docSummaryBadge,
+    renderShellChrome,
+    renderVehicleGrid,
+    renderRegisterTable,
+    renderPaginationHTML,
+    renderConditionPhotoCards,
+    renderMileageAnalyticsPanel,
+    renderExpenseHistoryPanel,
+    renderFuelLogbookPanel,
+    computeExpenseSummary,
+    getDraftFormPhotos,
+    resetDraftFormPhotos,
+    setDraftFormPhoto,
+    refreshFormPhotoSection,
+    openModal,
+    closeModal,
+    openPhotoLightbox,
+    openAttachmentViewer,
+    openOperationalUpdateModal,
+    showToast
+  };
+})(window);

@@ -1,0 +1,909 @@
+/* ==========================================================================
+   Ayodhya Police MT Branch - Multi-Page Admin Portal Controller & Hash Router
+   ========================================================================== */
+
+(function (global) {
+  'use strict';
+
+  const { UNITS } = global.MTData;
+  const store = global.MTStore;
+  const ui = global.MTUI;
+  const pages = global.MTPages;
+  const gpsService = global.MTGpsService;
+  const gpsMap = global.MTGpsMap;
+
+  let currentRoute = '/dashboard';
+  let lastFormRouteKey = null;
+  let gpsStreamTimer = null;
+
+  function parseRoute() {
+    const raw = (window.location.hash || '#/dashboard').replace(/^#/, '');
+    return raw.startsWith('/') ? raw : `/${raw}`;
+  }
+
+  function navigate(route) {
+    window.location.hash = `#${route}`;
+  }
+
+  function syncDraftFromInputs() {
+    const form = document.getElementById('vehicle-wizard-form');
+    if (!form) return;
+    const d = pages.pageState.formDraft;
+    const val = (id) => {
+      const el = document.getElementById(id);
+      return el ? el.value : undefined;
+    };
+    const fields = {
+      regNo: val('vf-regno'),
+      callSign: val('vf-callsign'),
+      make: val('vf-make'),
+      model: val('vf-model'),
+      year: val('vf-year') ? Number(val('vf-year')) : undefined,
+      department: val('vf-dept'),
+      vehicleType: val('vf-type'),
+      fuelType: val('vf-fuel'),
+      unit: val('vf-unit'),
+      odometer: val('vf-odometer') !== undefined ? Number(val('vf-odometer')) : undefined,
+      driverName: val('vf-driver'),
+      driverPNO: val('vf-pno'),
+      driverMobile: val('vf-mobile'),
+      chassisNo: val('vf-chassis'),
+      originalMileage: val('vf-orig-mil') !== undefined ? Number(val('vf-orig-mil')) : undefined,
+      currentMileage: val('vf-curr-mil') !== undefined ? Number(val('vf-curr-mil')) : undefined,
+      serviceExpiry: val('vf-svc'),
+      insuranceExpiry: val('vf-ins'),
+      pucExpiry: val('vf-puc'),
+      fitnessExpiry: val('vf-fit'),
+      rcExpiry: val('vf-rc'),
+      status: val('vf-status')
+    };
+    Object.keys(fields).forEach((k) => {
+      if (fields[k] !== undefined) d[k] = fields[k];
+    });
+  }
+
+  function renderCurrentRoute() {
+    const isLoggedIn = Boolean(store.state.currentUser);
+    document.getElementById('login-view').classList.toggle('hidden', isLoggedIn);
+    document.getElementById('app-view').classList.toggle('hidden', !isLoggedIn);
+    if (!isLoggedIn) return;
+
+    const route = parseRoute();
+    currentRoute = route;
+
+    // Preserve active input focus during live search re-renders
+    const activeEl = document.activeElement;
+    const activeId = activeEl && activeEl.id;
+    const selStart = activeEl && typeof activeEl.selectionStart === 'number' ? activeEl.selectionStart : null;
+
+    const container = document.getElementById('page-content');
+    let title = 'Dashboard';
+    let html = '';
+
+    if (route === '/dashboard' || route === '/') {
+      title = 'Dashboard';
+      html = pages.renderDashboardPage();
+    } else if (route === '/fleet') {
+      title = 'Fleet Directory';
+      html = pages.renderFleetDirectoryPage();
+    } else if (route === '/fleet/add') {
+      title = 'Add New Vehicle';
+      if (lastFormRouteKey !== route) {
+        pages.initFormDraft(null);
+        lastFormRouteKey = route;
+      }
+      html = pages.renderVehicleFormPage(null);
+    } else if (route.startsWith('/fleet/edit/')) {
+      const editId = decodeURIComponent(route.replace('/fleet/edit/', ''));
+      title = 'Edit Vehicle Profile';
+      if (lastFormRouteKey !== route) {
+        pages.initFormDraft(editId);
+        lastFormRouteKey = route;
+      }
+      html = pages.renderVehicleFormPage(editId);
+    } else if (route.startsWith('/fleet/')) {
+      const vid = decodeURIComponent(route.replace('/fleet/', ''));
+      const v = store.getVehicleById(vid);
+      title = v ? `Vehicle Profile — ${v.regNo}` : 'Vehicle Profile';
+      html = pages.renderVehicleProfilePage(vid);
+    } else if (route === '/maintenance') {
+      title = 'Maintenance & Repairs';
+      html = pages.renderMaintenancePage();
+    } else if (route === '/fuel') {
+      title = 'Fuel & Logbook';
+      html = pages.renderFuelPage();
+    } else if (route === '/alerts') {
+      title = 'Compliance & Alerts';
+      html = pages.renderAlertsPage();
+    } else if (route === '/gps') {
+      title = 'Live GPS Tracking';
+      ui.renderShellChrome(route, title);
+      gpsMap.renderGpsPage();
+      return;
+    } else if (route === '/reports') {
+      title = 'Reports & Exports';
+      html = pages.renderReportsPage();
+    } else if (route === '/admin') {
+      title = 'User & Audit Management';
+      html = pages.renderAdminPage();
+    } else {
+      title = 'Dashboard';
+      html = pages.renderDashboardPage();
+    }
+
+    if (route !== '/fleet/add' && !route.startsWith('/fleet/edit/')) {
+      lastFormRouteKey = null;
+    }
+
+    ui.renderShellChrome(route, title);
+    container.innerHTML = html;
+
+    if (activeId && (activeId === 'fleet-search-input' || activeId === 'gps-search-input')) {
+      const restored = document.getElementById(activeId);
+      if (restored) {
+        restored.focus();
+        if (selStart !== null) restored.setSelectionRange(selStart, selStart);
+      }
+    }
+  }
+
+  function compressImageFile(file, maxWidth = 720, quality = 0.78) {
+    return new Promise((resolve, reject) => {
+      if (!file || !file.type.startsWith('image/')) {
+        reject(new Error('Please select a valid image file (JPG, PNG, WEBP).'));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Failed to read selected image file.'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Could not decode selected image.'));
+        img.onload = () => {
+          const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+          const width = Math.round(img.width * scale);
+          const height = Math.round(img.height * scale);
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+          const dataUrl = canvas.toDataURL('image/jpeg', quality);
+          resolve({
+            dataUrl,
+            fileName: file.name,
+            uploadedAt: new Date().toISOString().slice(0, 10)
+          });
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function readAttachmentFile(file) {
+    if (!file) return Promise.resolve(null);
+    if (file.type && file.type.startsWith('image/')) {
+      return compressImageFile(file, 900, 0.78).then((res) => ({
+        name: res.fileName,
+        type: 'image/jpeg',
+        dataUrl: res.dataUrl,
+        uploadedAt: res.uploadedAt
+      }));
+    }
+    const isPDF = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    if (!isPDF) {
+      return Promise.reject(new Error('Only PDF or Image files (JPG, PNG, WEBP) are allowed.'));
+    }
+    if (file.size > 1.5 * 1024 * 1024) {
+      return Promise.reject(new Error(`PDF "${file.name}" exceeds 1.5 MB limit.`));
+    }
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Failed to read PDF file.'));
+      reader.onload = () => {
+        resolve({
+          name: file.name,
+          type: 'application/pdf',
+          dataUrl: reader.result,
+          uploadedAt: new Date().toISOString().slice(0, 10)
+        });
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function setupLoginHandlers() {
+    const usernameInput = document.getElementById('login-username');
+    const passwordInput = document.getElementById('login-password');
+    const submitBtn = document.getElementById('login-submit-btn');
+    const errorBox = document.getElementById('login-error');
+
+    document.getElementById('toggle-password-btn').addEventListener('click', (e) => {
+      const isPwd = passwordInput.type === 'password';
+      passwordInput.type = isPwd ? 'text' : 'password';
+      e.currentTarget.textContent = isPwd ? 'Hide' : 'Show';
+    });
+
+    document.getElementById('login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const ident = usernameInput.value.trim();
+      const pwd = passwordInput.value;
+      if (!ident || !pwd) {
+        errorBox.textContent = 'Please enter both Officer ID / Email and Password.';
+        errorBox.classList.remove('hidden');
+        return;
+      }
+
+      errorBox.classList.add('hidden');
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Signing In...';
+
+      try {
+        const res = ident.includes('@')
+          ? await store.loginWithSupabase(ident, pwd)
+          : store.login(ident, pwd);
+
+        if (!res.ok) {
+          errorBox.textContent = res.error;
+          errorBox.classList.remove('hidden');
+          return;
+        }
+
+        navigate('/dashboard');
+        ui.showToast(`Signed in as ${res.user.title}`, 'success');
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Sign In';
+      }
+    });
+  }
+
+  function setupShellHandlers() {
+    const sidebar = document.getElementById('app-sidebar');
+    const backdrop = document.getElementById('sidebar-mobile-backdrop');
+
+    const openDrawer = () => {
+      sidebar.classList.add('mobile-open');
+      backdrop.classList.remove('hidden');
+    };
+    const closeDrawer = () => {
+      sidebar.classList.remove('mobile-open');
+      backdrop.classList.add('hidden');
+    };
+
+    document.getElementById('open-sidebar-mobile').addEventListener('click', openDrawer);
+    document.getElementById('close-sidebar-mobile').addEventListener('click', closeDrawer);
+    backdrop.addEventListener('click', closeDrawer);
+
+    document.getElementById('sidebar-nav').addEventListener('click', (e) => {
+      if (e.target.closest('.sidebar-link')) {
+        closeDrawer();
+      }
+    });
+
+    document.getElementById('logout-btn').addEventListener('click', () => {
+      closeDrawer();
+      store.logout();
+      ui.showToast('Signed out of Ayodhya Police MT Portal.');
+    });
+
+    window.addEventListener('hashchange', () => {
+      renderCurrentRoute();
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    });
+  }
+
+  function setupPageContentHandlers() {
+    const pageContent = document.getElementById('page-content');
+    let searchTimer = null;
+
+    pageContent.addEventListener('click', async (e) => {
+      // Dashboard KPI shortcut
+      const kpiLink = e.target.closest('[data-dash-kpi]');
+      if (kpiLink) {
+        const mode = kpiLink.dataset.dashKpi;
+        store.setFilter({ status: mode === 'active' ? 'Active' : 'all', docHealth: 'all' });
+        return;
+      }
+
+      // Fleet Directory actions
+      if (e.target.id === 'fleet-reset-btn' || e.target.id === 'fleet-reset-empty-btn') {
+        store.resetFilters();
+        return;
+      }
+      if (e.target.id === 'view-grid-btn') {
+        store.setViewMode('grid');
+        return;
+      }
+      if (e.target.id === 'view-table-btn') {
+        store.setViewMode('table');
+        return;
+      }
+      const pageBtn = e.target.closest('[data-page]');
+      if (pageBtn && !pageBtn.disabled) {
+        store.setPage(Number(pageBtn.dataset.page));
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+
+      // Vehicle Profile tabs
+      const vpTab = e.target.closest('[data-vp-tab]');
+      if (vpTab) {
+        pages.pageState.profileTab = vpTab.dataset.vpTab;
+        renderCurrentRoute();
+        return;
+      }
+
+      // Add/Edit Wizard Step navigation
+      const stepBtn = e.target.closest('[data-wizard-step]');
+      if (stepBtn) {
+        syncDraftFromInputs();
+        pages.pageState.formStep = Number(stepBtn.dataset.wizardStep);
+        renderCurrentRoute();
+        return;
+      }
+
+      // Open quick operational/compliance modal
+      const opsBtn = e.target.closest('[data-open-ops]');
+      if (opsBtn) {
+        ui.openOperationalUpdateModal(opsBtn.dataset.openOps);
+        return;
+      }
+
+      // Lightbox & Attachment previews
+      const zoomBox = e.target.closest('[data-zoom-photo]');
+      if (zoomBox) {
+        const [vid, category] = zoomBox.dataset.zoomPhoto.split(':');
+        ui.openPhotoLightbox(vid, category);
+        return;
+      }
+      const attachBtn = e.target.closest('[data-view-attachment]');
+      if (attachBtn) {
+        const [vid, jobId, kind] = attachBtn.dataset.viewAttachment.split(':');
+        ui.openAttachmentViewer(vid, jobId, kind);
+        return;
+      }
+
+      // Remove condition photo
+      const removePhotoBtn = e.target.closest('[data-photo-remove]');
+      if (removePhotoBtn) {
+        const category = removePhotoBtn.dataset.photoRemove;
+        const mode = removePhotoBtn.dataset.photoMode;
+        const vid = removePhotoBtn.dataset.vehicleId;
+        if (mode === 'form') {
+          ui.setDraftFormPhoto(category, null);
+          ui.refreshFormPhotoSection(vid);
+          ui.showToast(`Removed ${category} condition photo from draft.`);
+        } else if (vid) {
+          const res = store.updateVehiclePhotos(vid, { [category]: null });
+          if (!res.ok) ui.showToast(res.error, 'error');
+          else ui.showToast(`Removed ${category} photo from ${res.vehicle.regNo}.`);
+        }
+        return;
+      }
+
+      // Delete vehicle (Super Admin)
+      const delBtn = e.target.closest('[data-delete-vehicle]');
+      if (delBtn) {
+        const vid = delBtn.dataset.deleteVehicle;
+        const v = store.getVehicleById(vid);
+        if (v && confirm(`Confirm permanent condemnation/removal of ${v.regNo} (${v.fullName})?`)) {
+          const res = store.deleteVehicle(vid);
+          if (!res.ok) ui.showToast(res.error, 'error');
+          else {
+            ui.showToast(`Removed ${v.regNo} from fleet registry.`, 'success');
+            navigate('/fleet');
+          }
+        }
+        return;
+      }
+
+      // Compliance Reminder Tiers
+      const tierBtn = e.target.closest('[data-reminder-tier]');
+      if (tierBtn) {
+        store.setReminderFilter({ tier: tierBtn.dataset.reminderTier });
+        return;
+      }
+
+      // Reports & Exports
+      if (e.target.id === 'report-fleet-pdf-btn') {
+        const res = store.exportFleetPDF();
+        if (res.ok) ui.showToast(`Downloaded Fleet PDF Report (${res.count} vehicles).`, 'success');
+        return;
+      }
+      if (e.target.id === 'report-fleet-csv-btn') {
+        const res = store.exportFilteredCSV();
+        if (res.ok) ui.showToast(`Downloaded RTC / CSV Register (${res.count} vehicles).`, 'success');
+        return;
+      }
+      const expPdfBtn = e.target.closest('[data-export-vehicle-pdf]');
+      if (expPdfBtn) {
+        const res = store.exportVehiclePDF(expPdfBtn.dataset.exportVehiclePdf);
+        if (res.ok) ui.showToast(`Generating Official PDF Report for ${res.vehicle.regNo}...`, 'success');
+        return;
+      }
+      const expCsvBtn = e.target.closest('[data-export-vehicle-csv]');
+      if (expCsvBtn) {
+        const res = store.exportVehicleCSV(expCsvBtn.dataset.exportVehicleCsv);
+        if (res.ok) ui.showToast(`Downloaded RTC / CSV for ${res.vehicle.regNo}.`, 'success');
+        return;
+      }
+
+      // Admin controls
+      if (e.target.id === 'admin-sync-sb-btn') {
+        const res = await store.syncFromSupabase();
+        if (res.ok) ui.showToast(`Synced ${res.count} vehicles from Supabase PostgreSQL.`, 'success');
+        else ui.showToast(res.error || 'Sync failed.', 'error');
+        return;
+      }
+      if (e.target.id === 'reset-demo-btn') {
+        if (confirm('Restore the baseline 222-vehicle Ayodhya Police MT dataset?')) {
+          store.resetDemoData();
+          ui.showToast('Restored baseline 222-vehicle fleet.', 'success');
+        }
+        return;
+      }
+
+      // GPS Page Interactions
+      if (currentRoute === '/gps') {
+        if (e.target.id === 'gps-collapse-sidebar-btn') {
+          gpsMap.gpsUIState.sidebarCollapsed = !gpsMap.gpsUIState.sidebarCollapsed;
+          gpsMap.renderGpsPage();
+          return;
+        }
+        const subTabBtn = e.target.closest('[data-gps-subtab]');
+        if (subTabBtn) {
+          gpsMap.gpsUIState.subTab = subTabBtn.dataset.gpsSubtab;
+          gpsMap.renderGpsPage();
+          return;
+        }
+        if (e.target.closest('#gps-stream-toggle')) {
+          gpsMap.gpsUIState.liveStream = !gpsMap.gpsUIState.liveStream;
+          gpsMap.renderGpsPage();
+          return;
+        }
+        if (e.target.id === 'gps-popup-close') {
+          gpsMap.gpsUIState.selectedVehicleId = null;
+          gpsMap.renderGpsPage();
+          return;
+        }
+        if (e.target.id === 'wh-switch-to-map-btn') {
+          gpsMap.gpsUIState.subTab = 'map';
+          gpsMap.renderGpsPage();
+          return;
+        }
+        if (e.target.id === 'gps-zoom-in') {
+          gpsMap.gpsUIState.zoom = Math.min(2.6, Number((gpsMap.gpsUIState.zoom + 0.25).toFixed(2)));
+          gpsMap.renderGpsPage();
+          return;
+        }
+        if (e.target.id === 'gps-zoom-out') {
+          gpsMap.gpsUIState.zoom = Math.max(0.8, Number((gpsMap.gpsUIState.zoom - 0.25).toFixed(2)));
+          gpsMap.renderGpsPage();
+          return;
+        }
+        if (e.target.id === 'gps-zoom-reset') {
+          gpsMap.gpsUIState.zoom = 1.0;
+          gpsMap.gpsUIState.panX = 0;
+          gpsMap.gpsUIState.panY = 0;
+          gpsMap.renderGpsPage();
+          return;
+        }
+        const simPingBtn = e.target.closest('[data-gps-ping-sim]');
+        if (simPingBtn) {
+          const v = store.getVehicleById(simPingBtn.dataset.gpsPingSim);
+          const cur = v ? gpsService.getGpsRecord(v.id) : null;
+          if (v && cur) {
+            const res = gpsService.ingestWebhookPayload(store.state.vehicles, {
+              imei: cur.imei,
+              veh_reg: v.regNo,
+              lat: Number((cur.lat + 0.0028).toFixed(5)),
+              lng: Number((cur.lng + 0.0031).toFixed(5)),
+              speed: cur.speedKmh > 0 ? Math.min(65, cur.speedKmh + 6) : 38,
+              ignition: true
+            });
+            if (res.ok) {
+              gpsMap.renderGpsPage();
+              ui.showToast(`Webhook Ping OK: ${v.regNo} updated`, 'success');
+            }
+          }
+          return;
+        }
+        const selBtn = e.target.closest('[data-gps-select]');
+        if (selBtn) {
+          gpsMap.gpsUIState.selectedVehicleId = selBtn.dataset.gpsSelect;
+          gpsMap.renderGpsPage();
+        }
+      }
+    });
+
+    pageContent.addEventListener('change', (e) => {
+      if (e.target.id === 'fleet-dept-select') {
+        store.setFilter({ department: e.target.value });
+        return;
+      }
+      if (e.target.id === 'fleet-type-select') {
+        store.setFilter({ vehicleType: e.target.value });
+        return;
+      }
+      if (e.target.id === 'per-page-select') {
+        store.setPerPage(e.target.value);
+        return;
+      }
+      if (e.target.id === 'expense-year-filter') {
+        pages.pageState.expenseYear = e.target.value;
+        renderCurrentRoute();
+        return;
+      }
+      if (e.target.id === 'maint-page-vehicle-select') {
+        pages.pageState.maintSelectedVehicleId = e.target.value;
+        renderCurrentRoute();
+        return;
+      }
+      if (e.target.id === 'report-vehicle-select') {
+        pages.pageState.reportSelectedVehicleId = e.target.value;
+        renderCurrentRoute();
+        return;
+      }
+      if (e.target.id === 'reminder-type-select') {
+        store.setReminderFilter({ docType: e.target.value });
+        return;
+      }
+      if (e.target.id === 'ffl-vehicle') {
+        pages.pageState.fuelSelectedVehicleId = e.target.value;
+        const v = store.getVehicleById(e.target.value);
+        if (v) {
+          const prevEl = document.getElementById('ffl-prev-odo');
+          const odoInput = document.getElementById('ffl-odo');
+          if (prevEl) prevEl.textContent = Number(v.odometer || 0).toLocaleString('en-IN');
+          if (odoInput) odoInput.value = Number(v.odometer || 0) + 350;
+        }
+        return;
+      }
+      if (e.target.id === 'vf-dept') {
+        const unitList = document.getElementById('vf-unit-list');
+        const list = UNITS[e.target.value] || [];
+        if (unitList) unitList.innerHTML = list.map((u) => `<option value="${u}"></option>`).join('');
+        return;
+      }
+
+      // GPS filters
+      if (e.target.id === 'gps-dept-filter') {
+        gpsMap.gpsUIState.deptFilter = e.target.value;
+        gpsMap.renderGpsPage();
+        return;
+      }
+      if (e.target.id === 'gps-status-filter') {
+        gpsMap.gpsUIState.statusFilter = e.target.value;
+        gpsMap.renderGpsPage();
+        return;
+      }
+      if (e.target.id === 'wh-provider') {
+        gpsMap.gpsUIState.selectedProvider = e.target.value;
+        gpsMap.renderGpsPage();
+        return;
+      }
+
+      // Condition Photo Uploads
+      if (e.target.matches('[data-photo-upload]')) {
+        const fileInput = e.target;
+        const file = fileInput.files && fileInput.files[0];
+        if (!file) return;
+        const category = fileInput.dataset.photoUpload;
+        const mode = fileInput.dataset.photoMode;
+        const vid = fileInput.dataset.vehicleId;
+
+        compressImageFile(file)
+          .then((photoObj) => {
+            if (mode === 'form') {
+              ui.setDraftFormPhoto(category, photoObj);
+              ui.refreshFormPhotoSection(vid);
+              ui.showToast(`Attached ${category} condition photo.`, 'success');
+            } else if (vid) {
+              const res = store.updateVehiclePhotos(vid, { [category]: photoObj });
+              if (!res.ok) ui.showToast(res.error, 'error');
+              else ui.showToast(`Updated ${category} photo for ${res.vehicle.regNo}.`, 'success');
+            }
+          })
+          .catch((err) => ui.showToast(err.message || 'Unable to process image.', 'error'));
+      }
+    });
+
+    pageContent.addEventListener('input', (e) => {
+      if (e.target.id === 'fleet-search-input') {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => {
+          store.setFilter({ search: e.target.value });
+        }, 120);
+        return;
+      }
+      if (e.target.id === 'gps-search-input') {
+        gpsMap.gpsUIState.search = e.target.value;
+        const pos = e.target.selectionStart;
+        gpsMap.renderGpsPage();
+        const refreshed = document.getElementById('gps-search-input');
+        if (refreshed) {
+          refreshed.focus();
+          if (pos !== null) refreshed.setSelectionRange(pos, pos);
+        }
+        return;
+      }
+      if (e.target.id === 'fl-liters' || e.target.id === 'fl-odo') {
+        const form = document.getElementById('fuel-log-form');
+        const preview = document.getElementById('fl-live-preview');
+        if (!form || !preview) return;
+        const prevOdo = Number(form.dataset.prevOdo) || 0;
+        const expectedKmpl = Number(form.dataset.expectedKmpl) || 12;
+        const liters = Number(document.getElementById('fl-liters').value);
+        const newOdo = Number(document.getElementById('fl-odo').value);
+        if (!liters || !Number.isFinite(newOdo)) return;
+        const check = global.MTData.evaluateFuelEntry({ prevOdometer: prevOdo, newOdometer: newOdo, liters, expectedKmpl });
+        const color = check.reconciliationStatus === 'Discrepancy' ? '#b91c1c' : check.reconciliationStatus === 'Minor Variance' ? '#b45309' : '#15803d';
+        preview.innerHTML = `<strong style="color:${color};">${check.reconciliationStatus}:</strong> Distance <strong>${check.distance} km</strong> • Eff: <strong>${check.efficiency} km/L</strong> (Exp: ${check.expectedLiters} L) — ${check.reason}`;
+      }
+    });
+
+    pageContent.addEventListener('submit', (e) => {
+      e.preventDefault();
+
+      // Add/Edit Vehicle Wizard Submit
+      if (e.target.id === 'vehicle-wizard-form') {
+        syncDraftFromInputs();
+        const mode = e.target.dataset.mode;
+        const vid = e.target.dataset.vehicleId;
+        const d = pages.pageState.formDraft;
+        const draftPhotos = ui.getDraftFormPhotos();
+        const payload = {
+          ...d,
+          photos: {
+            engine: draftPhotos.engine ? { ...draftPhotos.engine } : null,
+            interior: draftPhotos.interior ? { ...draftPhotos.interior } : null,
+            exterior: draftPhotos.exterior ? { ...draftPhotos.exterior } : null
+          }
+        };
+
+        if (mode === 'add') {
+          const res = store.addVehicle(payload);
+          if (!res.ok) {
+            ui.showToast(res.error, 'error');
+            return;
+          }
+          lastFormRouteKey = null;
+          ui.showToast(`Registered ${res.vehicle.regNo} into fleet.`, 'success');
+          navigate(`/fleet/${encodeURIComponent(res.vehicle.id)}`);
+        } else {
+          const res = store.updateVehicle(vid, payload);
+          if (!res.ok) {
+            ui.showToast(res.error, 'error');
+            return;
+          }
+          lastFormRouteKey = null;
+          ui.showToast(`Saved changes for ${res.vehicle.regNo}.`, 'success');
+          navigate(`/fleet/${encodeURIComponent(vid)}`);
+        }
+        return;
+      }
+
+      // Mileage Comparison Update
+      if (e.target.id === 'mileage-analysis-form') {
+        const vid = e.target.dataset.vehicleId;
+        const res = store.updateMileageAnalysis(vid, {
+          originalMileage: Number(document.getElementById('mil-orig').value),
+          currentMileage: Number(document.getElementById('mil-curr').value),
+          mileageThresholdPct: Number(document.getElementById('mil-threshold').value)
+        });
+        if (!res.ok) {
+          ui.showToast(res.error, 'error');
+          return;
+        }
+        if (res.mileage.isPoorPerforming) {
+          ui.showToast(`FLAGGED: ${res.vehicle.regNo} marked Poor Performing / High Fuel (-${res.mileage.dropPct}%).`, 'error');
+        } else {
+          ui.showToast(`Updated mileage comparison for ${res.vehicle.regNo}.`, 'success');
+        }
+        return;
+      }
+
+      // Maintenance & Bill Upload Submit
+      if (e.target.id === 'analytics-job-form') {
+        const vid = e.target.dataset.vehicleId;
+        const jcInput = document.getElementById('ana-job-card-file');
+        const billInput = document.getElementById('ana-bill-file');
+        const jcFile = jcInput && jcInput.files ? jcInput.files[0] : null;
+        const billFile = billInput && billInput.files ? billInput.files[0] : null;
+
+        Promise.all([readAttachmentFile(jcFile), readAttachmentFile(billFile)])
+          .then(([jobCardObj, billObj]) => {
+            const res = store.logMaintenanceJob(vid, {
+              date: document.getElementById('ana-job-date').value,
+              workshop: document.getElementById('ana-job-workshop').value,
+              cost: Number(document.getElementById('ana-job-cost').value),
+              work: document.getElementById('ana-job-work').value,
+              markUnderMaintenance: document.getElementById('ana-mark-maint').checked,
+              jobCardFile: jobCardObj,
+              billFile: billObj
+            });
+            if (!res.ok) {
+              ui.showToast(res.error, 'error');
+              return;
+            }
+            ui.showToast(`Saved ${res.job.id} (₹${res.job.cost}).`, 'success');
+          })
+          .catch((err) => ui.showToast(err.message || 'Unable to attach file.', 'error'));
+        return;
+      }
+
+      // Profile Fuel Log Submit
+      if (e.target.id === 'fuel-log-form') {
+        const vid = e.target.dataset.vehicleId;
+        const res = store.logFuelEntry(vid, {
+          date: document.getElementById('fl-date').value,
+          liters: Number(document.getElementById('fl-liters').value),
+          odometer: Number(document.getElementById('fl-odo').value),
+          slipNo: document.getElementById('fl-slip').value,
+          notes: document.getElementById('fl-notes').value
+        });
+        if (!res.ok) {
+          ui.showToast(res.error, 'error');
+          return;
+        }
+        ui.showToast(
+          res.entry.reconciliationStatus === 'Discrepancy'
+            ? `DISCREPANCY FLAGGED for ${res.vehicle.regNo}: ${res.entry.reason}`
+            : `Reconciled ${res.entry.liters} L for ${res.vehicle.regNo}.`,
+          res.entry.reconciliationStatus === 'Discrepancy' ? 'error' : 'success'
+        );
+        return;
+      }
+
+      // Dedicated Fuel Page Submit
+      if (e.target.id === 'fleet-fuel-form') {
+        const vid = document.getElementById('ffl-vehicle').value;
+        pages.pageState.fuelSelectedVehicleId = vid;
+        const res = store.logFuelEntry(vid, {
+          date: document.getElementById('ffl-date').value,
+          liters: Number(document.getElementById('ffl-liters').value),
+          odometer: Number(document.getElementById('ffl-odo').value)
+        });
+        if (!res.ok) {
+          ui.showToast(res.error, 'error');
+          return;
+        }
+        ui.showToast(
+          res.entry.reconciliationStatus === 'Discrepancy'
+            ? `DISCREPANCY FLAGGED for ${res.vehicle.regNo}: ${res.entry.reason}`
+            : `Reconciled ${res.entry.liters} L for ${res.vehicle.regNo}.`,
+          res.entry.reconciliationStatus === 'Discrepancy' ? 'error' : 'success'
+        );
+        return;
+      }
+
+      // GPS Webhook Simulator Submit
+      if (e.target.id === 'gps-webhook-test-form') {
+        const provider = document.getElementById('wh-provider').value;
+        const apiKey = document.getElementById('wh-apikey').value;
+        const rawText = document.getElementById('wh-payload').value;
+        try {
+          const parsed = JSON.parse(rawText);
+          const res = gpsService.ingestWebhookPayload(store.state.vehicles, parsed, { provider, apiKey });
+          if (!res.ok) {
+            ui.showToast(`HTTP ${res.status}: ${res.error}`, 'error');
+            return;
+          }
+          gpsMap.gpsUIState.selectedVehicleId = res.data.vehicleId;
+          gpsMap.renderGpsPage();
+          ui.showToast(`HTTP 200 OK: Webhook ingested for ${res.data.regNo}`, 'success');
+        } catch (_err) {
+          ui.showToast('Invalid JSON syntax in webhook payload.', 'error');
+        }
+      }
+    });
+
+    // GPS Pan & Wheel Zoom
+    pageContent.addEventListener('mousedown', (e) => {
+      if (currentRoute !== '/gps') return;
+      const vp = e.target.closest('#gps-map-viewport');
+      if (!vp || e.target.closest('.gps-marker, .gps-popup-card, .gps-zoom-controls')) return;
+      gpsMap.gpsUIState.isDragging = true;
+      gpsMap.gpsUIState.dragStartX = e.clientX - gpsMap.gpsUIState.panX;
+      gpsMap.gpsUIState.dragStartY = e.clientY - gpsMap.gpsUIState.panY;
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!gpsMap.gpsUIState.isDragging || currentRoute !== '/gps') return;
+      gpsMap.gpsUIState.panX = e.clientX - gpsMap.gpsUIState.dragStartX;
+      gpsMap.gpsUIState.panY = e.clientY - gpsMap.gpsUIState.dragStartY;
+      const canvas = document.getElementById('gps-map-canvas');
+      if (canvas) {
+        canvas.style.transform = `translate(${gpsMap.gpsUIState.panX}px, ${gpsMap.gpsUIState.panY}px) scale(${gpsMap.gpsUIState.zoom})`;
+      }
+    });
+
+    window.addEventListener('mouseup', () => {
+      gpsMap.gpsUIState.isDragging = false;
+    });
+
+    pageContent.addEventListener(
+      'wheel',
+      (e) => {
+        if (currentRoute !== '/gps' || !e.target.closest('#gps-map-viewport')) return;
+        e.preventDefault();
+        const delta = e.deltaY < 0 ? 0.15 : -0.15;
+        gpsMap.gpsUIState.zoom = Math.max(0.8, Math.min(2.6, Number((gpsMap.gpsUIState.zoom + delta).toFixed(2))));
+        const canvas = document.getElementById('gps-map-canvas');
+        if (canvas) {
+          canvas.style.transform = `translate(${gpsMap.gpsUIState.panX}px, ${gpsMap.gpsUIState.panY}px) scale(${gpsMap.gpsUIState.zoom})`;
+        }
+      },
+      { passive: false }
+    );
+  }
+
+  function setupModalHandlers() {
+    const modalRoot = document.getElementById('modal-root');
+    document.getElementById('modal-close-btn').addEventListener('click', ui.closeModal);
+
+    modalRoot.addEventListener('click', (e) => {
+      if (e.target === modalRoot || e.target.id === 'cancel-modal-btn') {
+        ui.closeModal();
+      }
+    });
+
+    modalRoot.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (e.target.id === 'ops-update-form') {
+        const vid = e.target.dataset.vehicleId;
+        const res = store.updateOperationalDetails(vid, {
+          status: document.getElementById('ops-status').value,
+          odometer: Number(document.getElementById('ops-odometer').value),
+          documents: {
+            serviceExpiry: document.getElementById('ops-svc').value,
+            insuranceExpiry: document.getElementById('ops-ins').value,
+            pucExpiry: document.getElementById('ops-puc').value,
+            fitnessExpiry: document.getElementById('ops-fit').value,
+            rcExpiry: document.getElementById('ops-rc').value
+          }
+        });
+        if (!res.ok) {
+          ui.showToast(res.error, 'error');
+          return;
+        }
+        ui.closeModal();
+        ui.showToast(`Updated status & compliance dates for ${res.vehicle.regNo}.`, 'success');
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !modalRoot.classList.contains('hidden')) {
+        ui.closeModal();
+      }
+    });
+  }
+
+  function startGpsStreamLoop() {
+    if (gpsStreamTimer) clearInterval(gpsStreamTimer);
+    gpsStreamTimer = setInterval(() => {
+      if (!store.state.currentUser || currentRoute !== '/gps') return;
+      if (!gpsMap.gpsUIState.liveStream || gpsMap.gpsUIState.subTab !== 'map') return;
+      if (gpsMap.gpsUIState.isDragging) return;
+      const searchEl = document.getElementById('gps-search-input');
+      if (searchEl && document.activeElement === searchEl) return;
+
+      gpsService.stepLiveTelemetry(store.state.vehicles);
+      gpsMap.renderGpsPage();
+    }, 3000);
+  }
+
+  function bootstrap() {
+    setupLoginHandlers();
+    setupShellHandlers();
+    setupPageContentHandlers();
+    setupModalHandlers();
+    startGpsStreamLoop();
+    store.subscribe(() => renderCurrentRoute());
+    renderCurrentRoute();
+    store.initSupabaseConnection();
+  }
+
+  document.addEventListener('DOMContentLoaded', bootstrap);
+})(window);

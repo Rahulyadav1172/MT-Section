@@ -1,0 +1,544 @@
+-- ============================================================================
+-- Ayodhya Police Motor Transport (MT) Branch - Digital Fleet Management System
+-- Portal: mt.ayodhyapolice.in
+-- Complete Supabase PostgreSQL Schema, RLS Policies, Triggers, Storage & Seed
+-- Run directly in Supabase SQL Editor
+-- ============================================================================
+
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+-- ============================================================================
+-- 1. TABLES
+-- ============================================================================
+
+-- 1.1 Role-Based Access Control (Maps Supabase Auth users to Police MT Roles)
+CREATE TABLE IF NOT EXISTS public.user_roles (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID UNIQUE REFERENCES auth.users(id) ON DELETE CASCADE,
+  email TEXT UNIQUE NOT NULL,
+  username TEXT UNIQUE NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('super_admin', 'admin')),
+  role_title TEXT NOT NULL,
+  officer_name TEXT NOT NULL,
+  badge_id TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 1.2 Master Fleet Registry (222+ Police Vehicles)
+CREATE TABLE IF NOT EXISTS public.vehicles (
+  id TEXT PRIMARY KEY,
+  reg_no TEXT UNIQUE NOT NULL,
+  call_sign TEXT NOT NULL,
+  department TEXT NOT NULL CHECK (department IN ('Civil Police', 'Traffic Police', 'UP 112 (PRV)')),
+  vehicle_type TEXT NOT NULL CHECK (vehicle_type IN ('Heavy', 'Medium', 'Light (Small)', 'Two-Wheeler (Motorcycle)')),
+  make TEXT NOT NULL,
+  model TEXT NOT NULL,
+  full_name TEXT NOT NULL,
+  manufacturing_year INTEGER NOT NULL CHECK (manufacturing_year BETWEEN 2000 AND 2035),
+  fuel_type TEXT NOT NULL DEFAULT 'Diesel',
+  engine_cc TEXT DEFAULT '1999 cc',
+  seating TEXT DEFAULT '5',
+  allocation_unit TEXT NOT NULL,
+  driver_name TEXT NOT NULL,
+  driver_pno TEXT NOT NULL,
+  driver_mobile TEXT NOT NULL DEFAULT '+91 94544 00000',
+  status TEXT NOT NULL DEFAULT 'Active' CHECK (status IN ('Active', 'Under Maintenance', 'Reserve')),
+  odometer INTEGER NOT NULL DEFAULT 0 CHECK (odometer >= 0),
+  original_mileage NUMERIC(5,2) NOT NULL DEFAULT 14.0,
+  current_mileage NUMERIC(5,2) NOT NULL DEFAULT 13.0,
+  mileage_threshold_pct NUMERIC(5,2) NOT NULL DEFAULT 20.0,
+  is_poor_performing BOOLEAN GENERATED ALWAYS AS (
+    CASE
+      WHEN original_mileage > 0
+       AND ((original_mileage - current_mileage) / original_mileage) * 100 >= mileage_threshold_pct
+      THEN TRUE
+      ELSE FALSE
+    END
+  ) STORED,
+  chassis_no TEXT NOT NULL,
+  photos JSONB NOT NULL DEFAULT '{"engine": null, "interior": null, "exterior": null}'::jsonb,
+  service_expiry DATE NOT NULL,
+  rc_expiry DATE NOT NULL,
+  insurance_expiry DATE NOT NULL,
+  fitness_expiry DATE NOT NULL,
+  puc_expiry DATE NOT NULL,
+  gps_lat NUMERIC(9,6) DEFAULT 26.774500,
+  gps_lng NUMERIC(9,6) DEFAULT 82.142200,
+  gps_speed_kmh INTEGER DEFAULT 0,
+  gps_status TEXT DEFAULT 'Stopped' CHECK (gps_status IN ('Moving', 'Idle', 'Stopped')),
+  created_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_vehicles_dept_type ON public.vehicles (department, vehicle_type);
+CREATE INDEX IF NOT EXISTS idx_vehicles_status ON public.vehicles (status);
+CREATE INDEX IF NOT EXISTS idx_vehicles_poor_perf ON public.vehicles (is_poor_performing);
+
+-- 1.3 Maintenance, Repair & 3-5 Year Expense Logs (with Digital Job Card / Bill URLs)
+CREATE TABLE IF NOT EXISTS public.maintenance_logs (
+  id TEXT PRIMARY KEY,
+  vehicle_id TEXT NOT NULL REFERENCES public.vehicles(id) ON DELETE CASCADE,
+  service_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  workshop TEXT NOT NULL,
+  work_description TEXT NOT NULL,
+  cost NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (cost >= 0),
+  state TEXT NOT NULL DEFAULT 'Completed' CHECK (state IN ('Completed', 'In Progress')),
+  job_card_url TEXT,
+  job_card_name TEXT,
+  bill_url TEXT,
+  bill_name TEXT,
+  logged_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_maint_vehicle_date ON public.maintenance_logs (vehicle_id, service_date DESC);
+
+-- 1.4 Fuel & Logbook Reconciliation Logs
+CREATE TABLE IF NOT EXISTS public.fuel_logs (
+  id TEXT PRIMARY KEY,
+  vehicle_id TEXT NOT NULL REFERENCES public.vehicles(id) ON DELETE CASCADE,
+  issue_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  slip_no TEXT NOT NULL,
+  liters_issued NUMERIC(8,2) NOT NULL CHECK (liters_issued > 0),
+  prev_odometer INTEGER NOT NULL CHECK (prev_odometer >= 0),
+  new_odometer INTEGER NOT NULL CHECK (new_odometer >= 0),
+  distance_km INTEGER NOT NULL,
+  actual_efficiency NUMERIC(6,2) NOT NULL DEFAULT 0,
+  expected_liters NUMERIC(8,2) NOT NULL DEFAULT 0,
+  variance_liters NUMERIC(8,2) NOT NULL DEFAULT 0,
+  variance_pct NUMERIC(6,2) NOT NULL DEFAULT 0,
+  reconciliation_status TEXT NOT NULL CHECK (reconciliation_status IN ('Verified', 'Minor Variance', 'Discrepancy')),
+  reason TEXT,
+  notes TEXT,
+  logged_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_fuel_vehicle_date ON public.fuel_logs (vehicle_id, issue_date DESC);
+CREATE INDEX IF NOT EXISTS idx_fuel_status ON public.fuel_logs (reconciliation_status);
+
+-- 1.5 Automated Compliance Reminders (Servicing, Insurance, PUC, Fitness, RC)
+CREATE TABLE IF NOT EXISTS public.compliance_alerts (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  vehicle_id TEXT NOT NULL REFERENCES public.vehicles(id) ON DELETE CASCADE,
+  alert_type TEXT NOT NULL CHECK (alert_type IN ('Servicing', 'Insurance', 'PUC', 'Fitness', 'RC')),
+  expiry_date DATE NOT NULL,
+  days_remaining INTEGER NOT NULL,
+  tier TEXT NOT NULL CHECK (tier IN ('expired', '7d', '15d', '30d', 'valid')),
+  resolved BOOLEAN NOT NULL DEFAULT FALSE,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (vehicle_id, alert_type)
+);
+
+CREATE INDEX IF NOT EXISTS idx_compliance_tier ON public.compliance_alerts (tier, days_remaining);
+
+-- 1.6 Governance Audit Logs
+CREATE TABLE IF NOT EXISTS public.audit_logs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  actor TEXT NOT NULL,
+  action TEXT NOT NULL,
+  details TEXT NOT NULL,
+  user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- ============================================================================
+-- 2. HELPER FUNCTIONS & TRIGGERS
+-- ============================================================================
+
+CREATE OR REPLACE FUNCTION public.get_my_role()
+RETURNS TEXT
+LANGUAGE SQL
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT role FROM public.user_roles WHERE user_id = auth.uid() LIMIT 1;
+$$;
+
+CREATE OR REPLACE FUNCTION public.touch_updated_at()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  NEW.updated_at = NOW();
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_vehicles_updated_at ON public.vehicles;
+CREATE TRIGGER trg_vehicles_updated_at
+  BEFORE UPDATE ON public.vehicles
+  FOR EACH ROW EXECUTE FUNCTION public.touch_updated_at();
+
+-- Automatically sync 30 / 15 / 7-day compliance_alerts whenever a vehicle changes
+CREATE OR REPLACE FUNCTION public.sync_vehicle_compliance_alerts()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  rec RECORD;
+  d_left INTEGER;
+  t_tier TEXT;
+BEGIN
+  FOR rec IN
+    SELECT 'Servicing' AS a_type, NEW.service_expiry AS a_date UNION ALL
+    SELECT 'Insurance', NEW.insurance_expiry UNION ALL
+    SELECT 'PUC', NEW.puc_expiry UNION ALL
+    SELECT 'Fitness', NEW.fitness_expiry UNION ALL
+    SELECT 'RC', NEW.rc_expiry
+  LOOP
+    d_left := (rec.a_date - CURRENT_DATE);
+    IF d_left < 0 THEN t_tier := 'expired';
+    ELSIF d_left <= 7 THEN t_tier := '7d';
+    ELSIF d_left <= 15 THEN t_tier := '15d';
+    ELSIF d_left <= 30 THEN t_tier := '30d';
+    ELSE t_tier := 'valid';
+    END IF;
+
+    INSERT INTO public.compliance_alerts (vehicle_id, alert_type, expiry_date, days_remaining, tier, resolved, updated_at)
+    VALUES (NEW.id, rec.a_type, rec.a_date, d_left, t_tier, (t_tier = 'valid'), NOW())
+    ON CONFLICT (vehicle_id, alert_type)
+    DO UPDATE SET
+      expiry_date = EXCLUDED.expiry_date,
+      days_remaining = EXCLUDED.days_remaining,
+      tier = EXCLUDED.tier,
+      resolved = EXCLUDED.resolved,
+      updated_at = NOW();
+  END LOOP;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_sync_compliance ON public.vehicles;
+CREATE TRIGGER trg_sync_compliance
+  AFTER INSERT OR UPDATE OF service_expiry, insurance_expiry, puc_expiry, fitness_expiry, rc_expiry
+  ON public.vehicles
+  FOR EACH ROW EXECUTE FUNCTION public.sync_vehicle_compliance_alerts();
+
+-- ============================================================================
+-- 3. ROW LEVEL SECURITY (RLS) POLICIES
+-- ============================================================================
+
+ALTER TABLE public.user_roles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.vehicles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.maintenance_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.fuel_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.compliance_alerts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
+
+-- user_roles policies
+DROP POLICY IF EXISTS "Users read own role or Super Admin reads all" ON public.user_roles;
+CREATE POLICY "Users read own role or Super Admin reads all" ON public.user_roles
+  FOR SELECT TO authenticated
+  USING (user_id = auth.uid() OR public.get_my_role() = 'super_admin');
+
+DROP POLICY IF EXISTS "Super Admin manages user roles" ON public.user_roles;
+CREATE POLICY "Super Admin manages user roles" ON public.user_roles
+  FOR ALL TO authenticated
+  USING (public.get_my_role() = 'super_admin')
+  WITH CHECK (public.get_my_role() = 'super_admin');
+
+-- vehicles policies
+DROP POLICY IF EXISTS "Authenticated MT users read vehicles" ON public.vehicles;
+CREATE POLICY "Authenticated MT users read vehicles" ON public.vehicles
+  FOR SELECT TO authenticated
+  USING (public.get_my_role() IN ('super_admin', 'admin'));
+
+DROP POLICY IF EXISTS "Super Admin and Admin insert vehicles" ON public.vehicles;
+CREATE POLICY "Super Admin and Admin insert vehicles" ON public.vehicles
+  FOR INSERT TO authenticated
+  WITH CHECK (public.get_my_role() IN ('super_admin', 'admin'));
+
+DROP POLICY IF EXISTS "Super Admin and Admin update vehicles" ON public.vehicles;
+CREATE POLICY "Super Admin and Admin update vehicles" ON public.vehicles
+  FOR UPDATE TO authenticated
+  USING (public.get_my_role() IN ('super_admin', 'admin'))
+  WITH CHECK (public.get_my_role() IN ('super_admin', 'admin'));
+
+DROP POLICY IF EXISTS "Only Super Admin deletes vehicles" ON public.vehicles;
+CREATE POLICY "Only Super Admin deletes vehicles" ON public.vehicles
+  FOR DELETE TO authenticated
+  USING (public.get_my_role() = 'super_admin');
+
+-- maintenance_logs policies
+DROP POLICY IF EXISTS "Authenticated MT users read maintenance" ON public.maintenance_logs;
+CREATE POLICY "Authenticated MT users read maintenance" ON public.maintenance_logs
+  FOR SELECT TO authenticated
+  USING (public.get_my_role() IN ('super_admin', 'admin'));
+
+DROP POLICY IF EXISTS "Super Admin and Admin insert maintenance" ON public.maintenance_logs;
+CREATE POLICY "Super Admin and Admin insert maintenance" ON public.maintenance_logs
+  FOR INSERT TO authenticated
+  WITH CHECK (public.get_my_role() IN ('super_admin', 'admin'));
+
+DROP POLICY IF EXISTS "Super Admin and Admin update maintenance" ON public.maintenance_logs;
+CREATE POLICY "Super Admin and Admin update maintenance" ON public.maintenance_logs
+  FOR UPDATE TO authenticated
+  USING (public.get_my_role() IN ('super_admin', 'admin'));
+
+DROP POLICY IF EXISTS "Only Super Admin deletes maintenance" ON public.maintenance_logs;
+CREATE POLICY "Only Super Admin deletes maintenance" ON public.maintenance_logs
+  FOR DELETE TO authenticated
+  USING (public.get_my_role() = 'super_admin');
+
+-- fuel_logs policies
+DROP POLICY IF EXISTS "Authenticated MT users read fuel" ON public.fuel_logs;
+CREATE POLICY "Authenticated MT users read fuel" ON public.fuel_logs
+  FOR SELECT TO authenticated
+  USING (public.get_my_role() IN ('super_admin', 'admin'));
+
+DROP POLICY IF EXISTS "Super Admin and Admin insert fuel" ON public.fuel_logs;
+CREATE POLICY "Super Admin and Admin insert fuel" ON public.fuel_logs
+  FOR INSERT TO authenticated
+  WITH CHECK (public.get_my_role() IN ('super_admin', 'admin'));
+
+DROP POLICY IF EXISTS "Only Super Admin deletes fuel" ON public.fuel_logs;
+CREATE POLICY "Only Super Admin deletes fuel" ON public.fuel_logs
+  FOR DELETE TO authenticated
+  USING (public.get_my_role() = 'super_admin');
+
+-- compliance_alerts policies
+DROP POLICY IF EXISTS "Authenticated MT users read compliance" ON public.compliance_alerts;
+CREATE POLICY "Authenticated MT users read compliance" ON public.compliance_alerts
+  FOR SELECT TO authenticated
+  USING (public.get_my_role() IN ('super_admin', 'admin'));
+
+DROP POLICY IF EXISTS "Super Admin and Admin update compliance" ON public.compliance_alerts;
+CREATE POLICY "Super Admin and Admin update compliance" ON public.compliance_alerts
+  FOR UPDATE TO authenticated
+  USING (public.get_my_role() IN ('super_admin', 'admin'));
+
+-- audit_logs policies
+DROP POLICY IF EXISTS "Only Super Admin reads audit logs" ON public.audit_logs;
+CREATE POLICY "Only Super Admin reads audit logs" ON public.audit_logs
+  FOR SELECT TO authenticated
+  USING (public.get_my_role() = 'super_admin');
+
+DROP POLICY IF EXISTS "Authenticated MT users insert audit logs" ON public.audit_logs;
+CREATE POLICY "Authenticated MT users insert audit logs" ON public.audit_logs
+  FOR INSERT TO authenticated
+  WITH CHECK (public.get_my_role() IN ('super_admin', 'admin'));
+
+-- ============================================================================
+-- 4. SUPABASE STORAGE BUCKETS & POLICIES (vehicle-photos & repair-bills)
+-- ============================================================================
+
+INSERT INTO storage.buckets (id, name, public)
+VALUES
+  ('vehicle-photos', 'vehicle-photos', TRUE),
+  ('repair-bills', 'repair-bills', TRUE)
+ON CONFLICT (id) DO NOTHING;
+
+DROP POLICY IF EXISTS "Public read vehicle-photos and repair-bills" ON storage.objects;
+CREATE POLICY "Public read vehicle-photos and repair-bills" ON storage.objects
+  FOR SELECT
+  USING (bucket_id IN ('vehicle-photos', 'repair-bills'));
+
+DROP POLICY IF EXISTS "Authenticated MT upload vehicle-photos and repair-bills" ON storage.objects;
+CREATE POLICY "Authenticated MT upload vehicle-photos and repair-bills" ON storage.objects
+  FOR INSERT TO authenticated
+  WITH CHECK (
+    bucket_id IN ('vehicle-photos', 'repair-bills')
+    AND public.get_my_role() IN ('super_admin', 'admin')
+  );
+
+DROP POLICY IF EXISTS "Authenticated MT update vehicle-photos and repair-bills" ON storage.objects;
+CREATE POLICY "Authenticated MT update vehicle-photos and repair-bills" ON storage.objects
+  FOR UPDATE TO authenticated
+  USING (
+    bucket_id IN ('vehicle-photos', 'repair-bills')
+    AND public.get_my_role() IN ('super_admin', 'admin')
+  );
+
+DROP POLICY IF EXISTS "Super Admin and Admin delete storage objects" ON storage.objects;
+CREATE POLICY "Super Admin and Admin delete storage objects" ON storage.objects
+  FOR DELETE TO authenticated
+  USING (
+    bucket_id IN ('vehicle-photos', 'repair-bills')
+    AND public.get_my_role() IN ('super_admin', 'admin')
+  );
+
+-- ============================================================================
+-- 5. SEED 222 AYODHYA POLICE VEHICLES + MULTI-YEAR LOGS (IDEMPOTENT)
+-- ============================================================================
+
+DO $$
+DECLARE
+  blueprint RECORD;
+  i INTEGER;
+  s_idx INTEGER := 0;
+  v_id TEXT;
+  v_reg TEXT;
+  v_call TEXT;
+  v_make TEXT;
+  v_model TEXT;
+  v_fuel TEXT;
+  v_unit TEXT;
+  v_driver TEXT;
+  v_pno TEXT;
+  v_mob TEXT;
+  v_status TEXT;
+  v_year INTEGER;
+  v_odo INTEGER;
+  v_orig_m NUMERIC(5,2);
+  v_curr_m NUMERIC(5,2);
+  v_svc DATE;
+  v_rc DATE;
+  v_ins DATE;
+  v_fit DATE;
+  v_puc DATE;
+  yr INTEGER;
+  c_cost NUMERIC(12,2);
+  drivers TEXT[] := ARRAY[
+    'HC Rajendra Singh', 'Const. Amit Tiwari', 'HC Pradeep Kumar Yadav', 'Const. Vineet Verma',
+    'HC Dinesh Pandey', 'Const. Saurabh Mishra', 'HC Manoj Chauhan', 'Const. Deepak Nishad',
+    'HC Rajesh Maurya', 'Const. Ashish Shukla', 'HC Santosh Dubey', 'Const. Rohit Yadav'
+  ];
+  civil_units TEXT[] := ARRAY[
+    'PS Kotwali Nagar', 'PS Ram Janmabhoomi', 'PS Ayodhya Cantt', 'PS Kotwali Ayodhya',
+    'PS Bikapur', 'PS Rudauli', 'PS Milkipur', 'PS Sohawal',
+    'Chowki Naya Ghat', 'Chowki Hanumangarhi', 'SSP Ayodhya Escort', 'Police Lines MT Reserve'
+  ];
+  traffic_units TEXT[] := ARRAY[
+    'Traffic Lines Ayodhya', 'Chowki Naya Ghat Traffic', 'Chowki Tedhi Bazar Post',
+    'NH-27 Highway Interceptor', 'Devkali Bypass Post', 'Sahadatganj Traffic Zone'
+  ];
+  prv_units TEXT[] := ARRAY[
+    'PRV Zone 1 - Ayodhya Dham', 'PRV Zone 2 - Cantt & Civil Lines', 'PRV Zone 3 - Bikapur Corridor',
+    'PRV Zone 4 - Rudauli NH-27', 'PRV Zone 5 - Milkipur Sector', 'PRV Zone 6 - Sohawal & Darshan Nagar'
+  ];
+BEGIN
+  IF (SELECT COUNT(*) FROM public.vehicles) > 0 THEN
+    RETURN;
+  END IF;
+
+  FOR blueprint IN
+    SELECT * FROM (VALUES
+      ('Civil Police', 'Heavy', 16),
+      ('Civil Police', 'Medium', 38),
+      ('Civil Police', 'Light (Small)', 14),
+      ('Civil Police', 'Two-Wheeler (Motorcycle)', 42),
+      ('Traffic Police', 'Heavy', 4),
+      ('Traffic Police', 'Medium', 10),
+      ('Traffic Police', 'Light (Small)', 6),
+      ('Traffic Police', 'Two-Wheeler (Motorcycle)', 16),
+      ('UP 112 (PRV)', 'Heavy', 2),
+      ('UP 112 (PRV)', 'Medium', 44),
+      ('UP 112 (PRV)', 'Light (Small)', 4),
+      ('UP 112 (PRV)', 'Two-Wheeler (Motorcycle)', 26)
+    ) AS b(dept, vtype, cnt)
+  LOOP
+    FOR i IN 1..blueprint.cnt LOOP
+      s_idx := s_idx + 1;
+      v_id := 'VEH-' || LPAD(s_idx::TEXT, 3, '0');
+
+      IF blueprint.dept = 'UP 112 (PRV)' THEN
+        v_reg := (CASE WHEN s_idx % 3 = 0 THEN 'UP-32-BG-' ELSE 'UP-42-AG-' END) || LPAD((1100 + s_idx * 7)::TEXT, 4, '0');
+        v_call := 'PRV-' || LPAD((900 + i)::TEXT, 4, '0');
+        v_unit := prv_units[1 + ((i + s_idx) % array_length(prv_units, 1))];
+      ELSIF blueprint.dept = 'Traffic Police' THEN
+        v_reg := 'UP-42-TG-' || LPAD((300 + s_idx * 3)::TEXT, 4, '0');
+        v_call := 'TRF-' || LPAD((40 + i)::TEXT, 3, '0');
+        v_unit := traffic_units[1 + ((i + s_idx) % array_length(traffic_units, 1))];
+      ELSE
+        v_reg := (CASE WHEN s_idx % 4 = 0 THEN 'UP-42-AG-' ELSE 'UP-42-G-' END) || LPAD((100 + s_idx * 9)::TEXT, 4, '0');
+        v_call := 'AYD-MT-' || LPAD(s_idx::TEXT, 3, '0');
+        v_unit := civil_units[1 + ((i + s_idx) % array_length(civil_units, 1))];
+      END IF;
+
+      IF blueprint.vtype = 'Heavy' THEN
+        v_make := CASE WHEN s_idx % 2 = 0 THEN 'Tata' ELSE 'Ashok Leyland' END;
+        v_model := CASE WHEN blueprint.dept = 'Traffic Police' THEN 'Hydraulic Recovery Crane' WHEN blueprint.dept = 'UP 112 (PRV)' THEN 'Mobile Command Van' ELSE 'LPO Troop Carrier' END;
+        v_fuel := 'Diesel';
+        v_orig_m := 5.2;
+      ELSIF blueprint.vtype = 'Medium' THEN
+        v_make := CASE WHEN s_idx % 3 = 0 THEN 'Toyota' ELSE 'Mahindra' END;
+        v_model := CASE WHEN blueprint.dept = 'UP 112 (PRV)' THEN 'Scorpio UP-112 PRV' WHEN s_idx % 2 = 0 THEN 'Bolero B6 Patrol' ELSE 'Scorpio-N Escort SUV' END;
+        v_fuel := 'Diesel';
+        v_orig_m := 13.5;
+      ELSIF blueprint.vtype = 'Light (Small)' THEN
+        v_make := 'Maruti Suzuki';
+        v_model := CASE WHEN s_idx % 2 = 0 THEN 'Swift Dzire Staff Car' ELSE 'Eeco Utility Van' END;
+        v_fuel := 'Petrol';
+        v_orig_m := 18.2;
+      ELSE
+        v_make := CASE WHEN s_idx % 2 = 0 THEN 'TVS' ELSE 'Bajaj' END;
+        v_model := CASE WHEN blueprint.dept = 'UP 112 (PRV)' THEN 'Apache RTR 160 PRV-2W' ELSE 'Pulsar 150 Beat Patrol' END;
+        v_fuel := 'Petrol';
+        v_orig_m := 48.0;
+      END IF;
+
+      v_status := CASE WHEN s_idx % 9 = 0 THEN 'Under Maintenance' WHEN s_idx % 16 = 0 THEN 'Reserve' ELSE 'Active' END;
+      v_year := 2018 + ((s_idx * 3) % 8);
+      v_odo := 24000 + ((s_idx * 1789) % 85000);
+      v_curr_m := ROUND((v_orig_m * (CASE WHEN s_idx % 12 = 0 THEN 0.72 ELSE 0.91 END))::numeric, 1);
+      v_driver := drivers[1 + (s_idx % array_length(drivers, 1))];
+      v_pno := '1' || LPAD((100000 + ((s_idx * 7919) % 880000))::TEXT, 6, '0');
+      v_mob := '+91 94544 ' || LPAD((10000 + ((s_idx * 3571) % 89999))::TEXT, 5, '0');
+
+      v_rc := CURRENT_DATE + (420 + (s_idx * 19) % 700);
+      v_ins := CURRENT_DATE + (CASE WHEN s_idx % 37 = 0 AND s_idx % 2 = 0 THEN -5 WHEN s_idx % 29 = 0 THEN 4 WHEN s_idx % 19 = 0 THEN 22 ELSE 120 + (s_idx % 180) END);
+      v_fit := CURRENT_DATE + (CASE WHEN s_idx % 23 = 0 AND s_idx % 2 = 0 THEN 11 ELSE 140 + (s_idx % 200) END);
+      v_puc := CURRENT_DATE + (CASE WHEN s_idx % 29 = 0 AND s_idx % 3 = 1 THEN 5 WHEN s_idx % 19 = 0 AND s_idx % 2 = 0 THEN 20 ELSE 85 + (s_idx % 120) END);
+      v_svc := CURRENT_DATE + (CASE WHEN s_idx % 37 = 0 AND s_idx % 2 = 1 THEN -3 WHEN s_idx % 29 = 0 AND s_idx % 3 = 0 THEN 3 WHEN s_idx % 23 = 0 AND s_idx % 2 = 1 THEN 12 ELSE 60 + (s_idx % 90) END);
+
+      INSERT INTO public.vehicles (
+        id, reg_no, call_sign, department, vehicle_type, make, model, full_name,
+        manufacturing_year, fuel_type, allocation_unit, driver_name, driver_pno, driver_mobile,
+        status, odometer, original_mileage, current_mileage, mileage_threshold_pct,
+        chassis_no, service_expiry, rc_expiry, insurance_expiry, fitness_expiry, puc_expiry
+      ) VALUES (
+        v_id, v_reg, v_call, blueprint.dept, blueprint.vtype, v_make, v_model, v_make || ' ' || v_model,
+        v_year, v_fuel, v_unit, v_driver, v_pno, v_mob,
+        v_status, v_odo, v_orig_m, v_curr_m, 20.0,
+        'MA1AYD' || v_year || LPAD((s_idx * 13)::TEXT, 6, '0'),
+        v_svc, v_rc, v_ins, v_fit, v_puc
+      )
+      ON CONFLICT (reg_no) DO NOTHING;
+
+      -- Seed 3 years of historical maintenance logs per vehicle
+      FOR yr IN 0..2 LOOP
+        c_cost := CASE WHEN blueprint.vtype = 'Heavy' THEN 12500 WHEN blueprint.vtype = 'Medium' THEN 6800 WHEN blueprint.vtype = 'Light (Small)' THEN 4500 ELSE 1600 END + ((s_idx * 197 + yr * 950) % 4500);
+        INSERT INTO public.maintenance_logs (id, vehicle_id, service_date, workshop, work_description, cost, state)
+        VALUES (
+          'JC-' || (2100 + s_idx * 4 - yr),
+          v_id,
+          CURRENT_DATE - (yr * 365 + (s_idx % 40) + 5),
+          CASE WHEN (s_idx + yr) % 2 = 0 THEN 'Police Lines MT Workshop, Ayodhya' ELSE 'Authorized OEM Service Center, Faizabad Rd' END,
+          'Periodic preventive service, brake & suspension inspection',
+          c_cost,
+          CASE WHEN yr = 0 AND v_status = 'Under Maintenance' THEN 'In Progress' ELSE 'Completed' END
+        )
+        ON CONFLICT (id) DO NOTHING;
+      END LOOP;
+
+      -- Seed 1 recent fuel logbook entry per vehicle
+      INSERT INTO public.fuel_logs (
+        id, vehicle_id, issue_date, slip_no, liters_issued, prev_odometer, new_odometer,
+        distance_km, actual_efficiency, expected_liters, variance_liters, variance_pct,
+        reconciliation_status, reason, notes
+      ) VALUES (
+        'FL-' || (3000 + s_idx),
+        v_id,
+        CURRENT_DATE - (2 + (s_idx % 5)),
+        'SLIP-' || (4200 + s_idx),
+        35.0,
+        GREATEST(0, v_odo - (CASE WHEN s_idx % 18 = 0 THEN 210 ELSE 420 END)),
+        v_odo,
+        CASE WHEN s_idx % 18 = 0 THEN 210 ELSE 420 END,
+        ROUND(((CASE WHEN s_idx % 18 = 0 THEN 210 ELSE 420 END) / 35.0)::numeric, 2),
+        ROUND(((CASE WHEN s_idx % 18 = 0 THEN 210 ELSE 420 END) / GREATEST(0.5, v_curr_m))::numeric, 1),
+        CASE WHEN s_idx % 18 = 0 THEN 16.5 ELSE 1.2 END,
+        CASE WHEN s_idx % 18 = 0 THEN 42.0 ELSE 3.5 END,
+        CASE WHEN s_idx % 18 = 0 THEN 'Discrepancy' ELSE 'Verified' END,
+        CASE WHEN s_idx % 18 = 0 THEN 'Excess fuel issued vs logged patrol km - flagged for MTO verification' ELSE 'Fuel issued aligns with distance traveled.' END,
+        'Police Lines Fuel Issue'
+      )
+      ON CONFLICT (id) DO NOTHING;
+    END LOOP;
+  END LOOP;
+END $$;

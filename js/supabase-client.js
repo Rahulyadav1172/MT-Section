@@ -1,0 +1,444 @@
+/* ==========================================================================
+   Ayodhya Police MT Branch - Supabase Backend Client (Auth, Postgres, Storage)
+   Reads NEXT_PUBLIC_SUPABASE_URL & NEXT_PUBLIC_SUPABASE_ANON_KEY from __ENV__
+   ========================================================================== */
+
+(function (global) {
+  'use strict';
+
+  const AUTH_STORAGE_KEY = 'ayodhya_mt_sb_session_v1';
+
+  function getConfig() {
+    const env = global.__ENV__ || {};
+    return {
+      url: String(env.NEXT_PUBLIC_SUPABASE_URL || '').replace(/\/+$/, ''),
+      key: String(env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '').trim()
+    };
+  }
+
+  let authSession = null;
+
+  function loadStoredSession() {
+    try {
+      const raw = localStorage.getItem(AUTH_STORAGE_KEY);
+      if (raw) {
+        authSession = JSON.parse(raw);
+      }
+    } catch (_e) {
+      authSession = null;
+    }
+  }
+
+  function saveStoredSession(session) {
+    authSession = session;
+    try {
+      if (session) {
+        localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
+      } else {
+        localStorage.removeItem(AUTH_STORAGE_KEY);
+      }
+    } catch (_e) {}
+  }
+
+  function buildHeaders(extra = {}) {
+    const { key } = getConfig();
+    const headers = {
+      apikey: key,
+      ...extra
+    };
+    if (authSession && authSession.access_token) {
+      headers.Authorization = `Bearer ${authSession.access_token}`;
+    } else if (key.startsWith('eyJ')) {
+      headers.Authorization = `Bearer ${key}`;
+    }
+    return headers;
+  }
+
+  async function requestJSON(path, options = {}) {
+    const { url } = getConfig();
+    if (!url) throw new Error('Supabase URL not configured.');
+
+    const res = await fetch(`${url}${path}`, {
+      ...options,
+      headers: buildHeaders({
+        'Content-Type': 'application/json',
+        ...(options.headers || {})
+      })
+    });
+
+    const text = await res.text();
+    let data = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch (_e) {
+      data = text;
+    }
+
+    if (!res.ok) {
+      const msg = (data && (data.msg || data.message || data.error_description || data.error)) || `HTTP ${res.status}`;
+      const err = new Error(msg);
+      err.status = res.status;
+      err.payload = data;
+      throw err;
+    }
+    return data;
+  }
+
+  // ==================== SUPABASE AUTH ====================
+  async function signInWithPassword(email, password) {
+    const data = await requestJSON('/auth/v1/token?grant_type=password', {
+      method: 'POST',
+      body: JSON.stringify({ email: email.trim(), password })
+    });
+    saveStoredSession({
+      access_token: data.access_token,
+      refresh_token: data.refresh_token,
+      expires_at: Date.now() + (data.expires_in || 3600) * 1000,
+      user: data.user
+    });
+    return data;
+  }
+
+  async function signOut() {
+    try {
+      if (authSession && authSession.access_token) {
+        await requestJSON('/auth/v1/logout', { method: 'POST' });
+      }
+    } catch (_e) {
+      // Ignore logout network errors
+    } finally {
+      saveStoredSession(null);
+    }
+  }
+
+  async function fetchMyUserRole(userId) {
+    const rows = await requestJSON(
+      `/rest/v1/user_roles?user_id=eq.${encodeURIComponent(userId)}&select=*&limit=1`
+    );
+    return Array.isArray(rows) && rows[0] ? rows[0] : null;
+  }
+
+  // ==================== ROW MAPPERS ====================
+  function dbRowToVehicle(row, maintList = [], fuelList = []) {
+    return {
+      id: row.id,
+      regNo: row.reg_no,
+      callSign: row.call_sign,
+      department: row.department,
+      vehicleType: row.vehicle_type,
+      make: row.make,
+      model: row.model,
+      fullName: row.full_name,
+      year: Number(row.manufacturing_year),
+      fuelType: row.fuel_type,
+      engineCC: row.engine_cc || '1999 cc',
+      seating: row.seating || '5',
+      unit: row.allocation_unit,
+      driverName: row.driver_name,
+      driverPNO: row.driver_pno,
+      driverMobile: row.driver_mobile,
+      status: row.status,
+      odometer: Number(row.odometer) || 0,
+      originalMileage: Number(row.original_mileage) || 14,
+      currentMileage: Number(row.current_mileage) || 13,
+      mileageThresholdPct: Number(row.mileage_threshold_pct) || 20,
+      chassisNo: row.chassis_no,
+      photos: row.photos || { engine: null, interior: null, exterior: null },
+      documents: {
+        serviceExpiry: row.service_expiry,
+        rcExpiry: row.rc_expiry,
+        insuranceExpiry: row.insurance_expiry,
+        fitnessExpiry: row.fitness_expiry,
+        pucExpiry: row.puc_expiry
+      },
+      maintenanceHistory: maintList.map((m) => ({
+        id: m.id,
+        date: m.service_date,
+        workshop: m.workshop,
+        work: m.work_description,
+        cost: Number(m.cost) || 0,
+        state: m.state,
+        jobCardFile: m.job_card_url
+          ? { name: m.job_card_name || 'job-card', type: m.job_card_name && m.job_card_name.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg', dataUrl: m.job_card_url }
+          : null,
+        billFile: m.bill_url
+          ? { name: m.bill_name || 'repair-bill', type: m.bill_name && m.bill_name.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg', dataUrl: m.bill_url }
+          : null
+      })),
+      fuelLogs: fuelList.map((f) => ({
+        id: f.id,
+        date: f.issue_date,
+        slipNo: f.slip_no,
+        liters: Number(f.liters_issued) || 0,
+        prevOdometer: Number(f.prev_odometer) || 0,
+        odometer: Number(f.new_odometer) || 0,
+        distance: Number(f.distance_km) || 0,
+        efficiency: Number(f.actual_efficiency) || 0,
+        expectedLiters: Number(f.expected_liters) || 0,
+        varianceLiters: Number(f.variance_liters) || 0,
+        variancePct: Number(f.variance_pct) || 0,
+        reconciliationStatus: f.reconciliation_status,
+        reason: f.reason || '',
+        notes: f.notes || ''
+      })),
+      lastUpdated: (row.updated_at || new Date().toISOString()).slice(0, 10)
+    };
+  }
+
+  function vehicleToDbPayload(v) {
+    return {
+      id: v.id,
+      reg_no: v.regNo,
+      call_sign: v.callSign,
+      department: v.department,
+      vehicle_type: v.vehicleType,
+      make: v.make,
+      model: v.model,
+      full_name: v.fullName,
+      manufacturing_year: Number(v.year),
+      fuel_type: v.fuelType,
+      engine_cc: v.engineCC || '1999 cc',
+      seating: v.seating || '5',
+      allocation_unit: v.unit,
+      driver_name: v.driverName,
+      driver_pno: v.driverPNO,
+      driver_mobile: v.driverMobile || '+91 94544 00000',
+      status: v.status,
+      odometer: Number(v.odometer) || 0,
+      original_mileage: Number(v.originalMileage) || 14,
+      current_mileage: Number(v.currentMileage) || 13,
+      mileage_threshold_pct: Number(v.mileageThresholdPct) || 20,
+      chassis_no: v.chassisNo,
+      photos: v.photos || { engine: null, interior: null, exterior: null },
+      service_expiry: v.documents.serviceExpiry,
+      rc_expiry: v.documents.rcExpiry,
+      insurance_expiry: v.documents.insuranceExpiry,
+      fitness_expiry: v.documents.fitnessExpiry,
+      puc_expiry: v.documents.pucExpiry
+    };
+  }
+
+  // ==================== POSTGRESQL CRUD ====================
+  async function checkSchemaHealth() {
+    try {
+      await requestJSON('/rest/v1/vehicles?select=id&limit=1');
+      return { reachable: true, schemaReady: true };
+    } catch (err) {
+      if (err.status === 401 || err.status === 403) {
+        // RLS active or auth required means table exists!
+        return { reachable: true, schemaReady: true, authRequired: true };
+      }
+      if (err.status === 404 || (err.message && err.message.includes('does not exist'))) {
+        return { reachable: true, schemaReady: false, error: err.message };
+      }
+      return { reachable: false, schemaReady: false, error: err.message };
+    }
+  }
+
+  async function fetchFleetBundle({ department = 'all', vehicleType = 'all', status = 'all' } = {}) {
+    const filters = ['select=*', 'order=reg_no.asc'];
+    if (department !== 'all') filters.push(`department=eq.${encodeURIComponent(department)}`);
+    if (vehicleType !== 'all') filters.push(`vehicle_type=eq.${encodeURIComponent(vehicleType)}`);
+    if (status !== 'all') filters.push(`status=eq.${encodeURIComponent(status)}`);
+
+    const [vehiclesRows, maintRows, fuelRows, complianceRows, auditRows] = await Promise.all([
+      requestJSON(`/rest/v1/vehicles?${filters.join('&')}`),
+      requestJSON('/rest/v1/maintenance_logs?select=*&order=service_date.desc'),
+      requestJSON('/rest/v1/fuel_logs?select=*&order=issue_date.desc'),
+      requestJSON('/rest/v1/compliance_alerts?select=*&order=days_remaining.asc').catch(() => []),
+      requestJSON('/rest/v1/audit_logs?select=*&order=created_at.desc&limit=50').catch(() => [])
+    ]);
+
+    const maintByVeh = {};
+    (maintRows || []).forEach((m) => {
+      if (!maintByVeh[m.vehicle_id]) maintByVeh[m.vehicle_id] = [];
+      maintByVeh[m.vehicle_id].push(m);
+    });
+
+    const fuelByVeh = {};
+    (fuelRows || []).forEach((f) => {
+      if (!fuelByVeh[f.vehicle_id]) fuelByVeh[f.vehicle_id] = [];
+      fuelByVeh[f.vehicle_id].push(f);
+    });
+
+    const vehicles = (vehiclesRows || []).map((r) => dbRowToVehicle(r, maintByVeh[r.id] || [], fuelByVeh[r.id] || []));
+    const auditLogs = (auditRows || []).map((a) => ({
+      id: a.id,
+      timestamp: (a.created_at || '').replace('T', ' ').slice(0, 16),
+      actor: a.actor,
+      action: a.action,
+      details: a.details
+    }));
+
+    return { vehicles, complianceAlerts: complianceRows || [], auditLogs };
+  }
+
+  async function insertVehicle(vehicle) {
+    const payload = vehicleToDbPayload(vehicle);
+    if (authSession && authSession.user) payload.created_by = authSession.user.id;
+    const res = await requestJSON('/rest/v1/vehicles', {
+      method: 'POST',
+      headers: { Prefer: 'return=representation' },
+      body: JSON.stringify(payload)
+    });
+    return Array.isArray(res) && res[0] ? dbRowToVehicle(res[0], [], []) : vehicle;
+  }
+
+  async function updateVehicle(vehicleId, patchObj) {
+    await requestJSON(`/rest/v1/vehicles?id=eq.${encodeURIComponent(vehicleId)}`, {
+      method: 'PATCH',
+      headers: { Prefer: 'return=representation' },
+      body: JSON.stringify(patchObj)
+    });
+  }
+
+  async function deleteVehicle(vehicleId) {
+    await requestJSON(`/rest/v1/vehicles?id=eq.${encodeURIComponent(vehicleId)}`, {
+      method: 'DELETE'
+    });
+  }
+
+  async function insertMaintenanceLog(vehicleId, job) {
+    const payload = {
+      id: job.id,
+      vehicle_id: vehicleId,
+      service_date: job.date,
+      workshop: job.workshop,
+      work_description: job.work,
+      cost: job.cost,
+      state: job.state,
+      job_card_url: job.jobCardFile ? job.jobCardFile.dataUrl : null,
+      job_card_name: job.jobCardFile ? job.jobCardFile.name : null,
+      bill_url: job.billFile ? job.billFile.dataUrl : null,
+      bill_name: job.billFile ? job.billFile.name : null,
+      logged_by: authSession && authSession.user ? authSession.user.id : null
+    };
+    await requestJSON('/rest/v1/maintenance_logs', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+  }
+
+  async function insertFuelLog(vehicleId, entry) {
+    const payload = {
+      id: entry.id,
+      vehicle_id: vehicleId,
+      issue_date: entry.date,
+      slip_no: entry.slipNo,
+      liters_issued: entry.liters,
+      prev_odometer: entry.prevOdometer,
+      new_odometer: entry.odometer,
+      distance_km: entry.distance,
+      actual_efficiency: entry.efficiency,
+      expected_liters: entry.expectedLiters,
+      variance_liters: entry.varianceLiters,
+      variance_pct: entry.variancePct,
+      reconciliation_status: entry.reconciliationStatus,
+      reason: entry.reason,
+      notes: entry.notes,
+      logged_by: authSession && authSession.user ? authSession.user.id : null
+    };
+    await requestJSON('/rest/v1/fuel_logs', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+  }
+
+  async function insertAuditLog(actor, action, details) {
+    try {
+      await requestJSON('/rest/v1/audit_logs', {
+        method: 'POST',
+        body: JSON.stringify({
+          actor,
+          action,
+          details,
+          user_id: authSession && authSession.user ? authSession.user.id : null
+        })
+      });
+    } catch (_e) {
+      // Non-blocking audit insert
+    }
+  }
+
+  // ==================== SUPABASE STORAGE BUCKETS ====================
+  function dataUrlToBlob(dataUrl) {
+    const parts = String(dataUrl || '').split(',');
+    const mimeMatch = (parts[0] || '').match(/:(.*?);/);
+    const mime = mimeMatch ? mimeMatch[1] : 'application/octet-stream';
+    const bin = atob(parts[1] || '');
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return new Blob([arr], { type: mime });
+  }
+
+  async function uploadToBucket(bucketName, objectPath, blobOrDataUrl) {
+    const { url } = getConfig();
+    const blob = typeof blobOrDataUrl === 'string' ? dataUrlToBlob(blobOrDataUrl) : blobOrDataUrl;
+    const cleanPath = objectPath.replace(/^\/+/, '');
+
+    const res = await fetch(`${url}/storage/v1/object/${bucketName}/${cleanPath}`, {
+      method: 'POST',
+      headers: buildHeaders({
+        'Content-Type': blob.type || 'application/octet-stream',
+        'x-upsert': 'true'
+      }),
+      body: blob
+    });
+
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`Storage upload failed (${res.status}): ${errText}`);
+    }
+
+    return `${url}/storage/v1/object/public/${bucketName}/${cleanPath}`;
+  }
+
+  async function uploadVehiclePhoto(vehicleId, category, photoObj) {
+    if (!photoObj || !photoObj.dataUrl || !photoObj.dataUrl.startsWith('data:')) {
+      return photoObj;
+    }
+    const safeName = (photoObj.fileName || `${category}.jpg`).replace(/[^a-zA-Z0-9._-]/g, '_');
+    const path = `${vehicleId}/${category}_${Date.now()}_${safeName}`;
+    const publicUrl = await uploadToBucket('vehicle-photos', path, photoObj.dataUrl);
+    return {
+      ...photoObj,
+      dataUrl: publicUrl,
+      storagePath: path
+    };
+  }
+
+  async function uploadRepairBill(vehicleId, jobId, kind, fileObj) {
+    if (!fileObj || !fileObj.dataUrl || !fileObj.dataUrl.startsWith('data:')) {
+      return fileObj;
+    }
+    const safeName = (fileObj.name || `${kind}.pdf`).replace(/[^a-zA-Z0-9._-]/g, '_');
+    const path = `${vehicleId}/${jobId}_${kind}_${safeName}`;
+    const publicUrl = await uploadToBucket('repair-bills', path, fileObj.dataUrl);
+    return {
+      ...fileObj,
+      dataUrl: publicUrl,
+      storagePath: path
+    };
+  }
+
+  loadStoredSession();
+
+  global.MTSupabase = {
+    getConfig,
+    getSession: () => authSession,
+    signInWithPassword,
+    signOut,
+    fetchMyUserRole,
+    checkSchemaHealth,
+    fetchFleetBundle,
+    insertVehicle,
+    updateVehicle,
+    deleteVehicle,
+    insertMaintenanceLog,
+    insertFuelLog,
+    insertAuditLog,
+    uploadVehiclePhoto,
+    uploadRepairBill,
+    vehicleToDbPayload
+  };
+})(window);

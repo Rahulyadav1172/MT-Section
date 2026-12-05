@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ayodhya Police MT Branch — Digital Fleet Management System (mt.ayodhyapolice.in)</title>
+  <link rel="stylesheet" href="styles/theme.css" />
+</head>
+<body>
+  <!-- ==================== MINIMAL CENTERED LOGIN VIEW ==================== -->
+  <div id="login-view" class="login-shell">
+    <main class="login-main-centered">
+      <div class="login-card-minimal">
+        <div class="login-card-emblem">
+          <div class="police-crest" aria-hidden="true">
+            <svg viewBox="0 0 64 64" width="60" height="60">
+              <defs>
+                <linearGradient id="crestGold" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#F3D37A" />
+                  <stop offset="100%" stop-color="#B8891E" />
+                </linearGradient>
+              </defs>
+              <path d="M32 4 L56 12 V30 C56 45.5 45.2 56.2 32 60 C18.8 56.2 8 45.5 8 30 V12 Z" fill="#0B1F3A" stroke="url(#crestGold)" stroke-width="2.5"/>
+              <path d="M32 9 L51 15.5 V29.5 C51 42 42.3 50.8 32 54.4 C21.7 50.8 13 42 13 29.5 V15.5 Z" fill="none" stroke="#C81E1E" stroke-width="1.4" opacity="0.9"/>
+              <circle cx="32" cy="27" r="9.5" fill="none" stroke="url(#crestGold)" stroke-width="1.8"/>
+              <circle cx="32" cy="27" r="2.2" fill="url(#crestGold)"/>
+              <path d="M32 17.5 V36.5 M22.5 27 H41.5 M25.3 20.3 L38.7 33.7 M38.7 20.3 L25.3 33.7" stroke="url(#crestGold)" stroke-width="1.2"/>
+              <path d="M21 42 H43" stroke="url(#crestGold)" stroke-width="1.6" stroke-linecap="round"/>
+              <text x="32" y="49.5" text-anchor="middle" fill="#F3D37A" font-size="6.5" font-weight="700" font-family="Segoe UI, sans-serif" letter-spacing="0.8">UPP • MT</text>
+            </svg>
+          </div>
+          <p class="login-emblem-eyebrow">UTTAR PRADESH POLICE • AYODHYA</p>
+          <h1>Motor Transport (MT) Branch</h1>
+          <p class="login-emblem-sub">Digital Fleet Management System</p>
+        </div>
+
+        <form id="login-form" novalidate>
+          <div class="form-group">
+            <label for="login-username">Officer ID / Email</label>
+            <input type="text" id="login-username" autocomplete="username" placeholder="Enter Officer ID or Email" required />
+          </div>
+
+          <div class="form-group">
+            <label for="login-password">Password</label>
+            <div class="password-input-wrap">
+              <input type="password" id="login-password" autocomplete="current-password" placeholder="Enter Password" required />
+              <button type="button" id="toggle-password-btn" class="icon-btn-inline" aria-label="Show password">Show</button>
+            </div>
+          </div>
+
+          <div id="login-error" class="form-error hidden" role="alert"></div>
+
+          <button type="submit" id="login-submit-btn" class="btn btn-primary btn-block btn-lg">
+            Sign In
+          </button>
+        </form>
+      </div>
+    </main>
+
+    <footer class="login-footer">
+      &copy; 2026 Ayodhya Police. All Rights Reserved.
+    </footer>
+  </div>
+
+  <!-- ==================== MULTI-PAGE ADMIN PORTAL SHELL ==================== -->
+  <div id="app-view" class="portal-shell hidden">
+    <!-- Fixed Dark Navy Left Sidebar (#0F172A) -->
+    <aside id="app-sidebar" class="portal-sidebar" aria-label="Primary Sidebar Navigation">
+      <div class="sidebar-brand">
+        <div class="sidebar-crest" aria-hidden="true">
+          <svg viewBox="0 0 64 64" width="38" height="38">
+            <path d="M32 4 L56 12 V30 C56 45.5 45.2 56.2 32 60 C18.8 56.2 8 45.5 8 30 V12 Z" fill="#0B1F3A" stroke="#D4AF37" stroke-width="2.5"/>
+            <path d="M32 10 L50 16 V29.5 C50 41.5 41.8 50 32 53.5 C22.2 50 14 41.5 14 29.5 V16 Z" fill="none" stroke="#C81E1E" stroke-width="1.5"/>
+            <circle cx="32" cy="27" r="8.5" fill="none" stroke="#D4AF37" stroke-width="1.8"/>
+            <circle cx="32" cy="27" r="2" fill="#D4AF37"/>
+            <text x="32" y="48.5" text-anchor="middle" fill="#F3D37A" font-size="7" font-weight="700" font-family="Segoe UI, sans-serif">MT</text>
+          </svg>
+        </div>
+        <div class="sidebar-brand-text">
+          <strong>Ayodhya Police</strong>
+          <span>MT Branch • Fleet Portal</span>
+        </div>
+        <button type="button" id="close-sidebar-mobile" class="sidebar-mobile-close" aria-label="Close navigation">&times;</button>
+      </div>
+
+      <nav class="sidebar-nav" id="sidebar-nav">
+        <a href="#/dashboard" class="sidebar-link" data-route="/dashboard">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+          <span>Dashboard</span>
+        </a>
+        <a href="#/fleet" class="sidebar-link" data-route="/fleet">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 17H3a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h11l4 4h3a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2h-1"/><circle cx="7.5" cy="17.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>
+          <span>Fleet Directory</span>
+        </a>
+        <a href="#/fleet/add" class="sidebar-link" data-route="/fleet/add">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+          <span>Add New Vehicle</span>
+        </a>
+        <a href="#/maintenance" class="sidebar-link" data-route="/maintenance">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+          <span>Maintenance &amp; Repairs</span>
+        </a>
+        <a href="#/fuel" class="sidebar-link" data-route="/fuel">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 22V6a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v16"/><path d="M14 10h2a2 2 0 0 1 2 2v5a2 2 0 0 0 4 0v-6.5l-2.5-2.5"/><path d="M6 9h5"/><path d="M2 22h13"/></svg>
+          <span>Fuel &amp; Logbook</span>
+        </a>
+        <a href="#/alerts" class="sidebar-link" data-route="/alerts">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span>Compliance &amp; Alerts</span>
+          <span id="sidebar-alert-badge" class="sidebar-red-badge">0</span>
+        </a>
+        <a href="#/gps" class="sidebar-link" data-route="/gps">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+          <span>Live GPS Tracking</span>
+        </a>
+        <a href="#/reports" class="sidebar-link" data-route="/reports">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          <span>Reports &amp; Exports</span>
+        </a>
+        <a href="#/admin" id="sidebar-admin-link" class="sidebar-link hidden" data-route="/admin">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <span>User &amp; Audit Mgmt</span>
+        </a>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div id="sidebar-db-status" class="sidebar-db-pill">Local Demo Mode</div>
+        <div class="sidebar-domain">mt.ayodhyapolice.in</div>
+      </div>
+    </aside>
+
+    <div id="sidebar-mobile-backdrop" class="sidebar-backdrop hidden"></div>
+
+    <!-- Main Content Column -->
+    <div class="portal-main-wrap">
+      <!-- Minimal Top Header: Page Title (Left) + Officer Name/Role Badge & Logout (Right) -->
+      <header class="portal-topbar">
+        <div class="topbar-left">
+          <button type="button" id="open-sidebar-mobile" class="topbar-menu-btn" aria-label="Open navigation">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <h1 id="header-page-title" class="topbar-title">Dashboard</h1>
+        </div>
+
+        <div class="topbar-right">
+          <div class="topbar-user-chip">
+            <span id="user-avatar-initials" class="user-avatar-sm">SA</span>
+            <div class="topbar-user-text">
+              <span id="user-name-label" class="topbar-user-name">SSP Ayodhya</span>
+              <span id="user-role-label" class="topbar-role-badge">Super Admin</span>
+            </div>
+          </div>
+          <button type="button" id="logout-btn" class="btn btn-outline btn-sm">Logout</button>
+        </div>
+      </header>
+
+      <!-- Active Dedicated Page Canvas (Strict 1-Page-at-a-Time View) -->
+      <main id="page-content" class="portal-page-content" tabindex="-1">
+        <!-- Rendered dynamically by js/pages.js -->
+      </main>
+
+      <footer class="portal-footer">
+        &copy; 2026 Ayodhya Police. All Rights Reserved.
+      </footer>
+    </div>
+  </div>
+
+  <!-- ==================== LIGHTBOX / QUICK RENEWAL MODAL ==================== -->
+  <div id="modal-root" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-dialog" id="modal-dialog-box">
+      <div class="modal-header">
+        <div>
+          <span id="modal-eyebrow" class="modal-eyebrow"></span>
+          <h2 id="modal-title">Details</h2>
+        </div>
+        <button type="button" id="modal-close-btn" class="modal-close-btn" aria-label="Close modal">&times;</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div id="toast-container" class="toast-stack" aria-live="polite"></div>
+
+  <!-- Ordered Classic Scripts (Compatible with both file:// and http(s)://) -->
+  <script defer src="js/env.js"></script>
+  <script defer src="js/supabase-client.js"></script>
+  <script defer src="js/data.js"></script>
+  <script defer src="js/illustrations.js"></script>
+  <script defer src="js/reports.js"></script>
+  <script defer src="js/store.js"></script>
+  <script defer src="js/gps-service.js"></script>
+  <script defer src="js/gps-map.js"></script>
+  <script defer src="js/ui.js"></script>
+  <script defer src="js/pages.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>

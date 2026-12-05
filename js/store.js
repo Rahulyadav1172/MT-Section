@@ -1,0 +1,1007 @@
+/* ==========================================================================
+   Ayodhya Police MT Branch - State Store, RBAC & Filtering Engine
+   ========================================================================== */
+
+(function (global) {
+  'use strict';
+
+  const STORAGE_KEY = 'ayodhya_mt_fleet_v1';
+  const SESSION_KEY = 'ayodhya_mt_session_v1';
+
+  const { DEPARTMENTS, VEHICLE_TYPES, ROLES, normalizeRoleId, createInitialDataset, evaluateVehicleDocs, evaluateMileage, evaluateFuelEntry } = global.MTData;
+  const sb = global.MTSupabase;
+
+  const state = {
+    currentUser: null, // role object
+    backendMode: 'local', // 'local' | 'supabase'
+    supabaseHealth: { reachable: false, schemaReady: false, checked: false },
+    vehicles: [],
+    auditLogs: [],
+    filters: {
+      department: 'all',
+      vehicleType: 'all',
+      status: 'all',
+      docHealth: 'all',
+      fuelType: 'all',
+      fuelPerf: 'all',
+      search: ''
+    },
+    reminderTier: 'all', // 'all' | 'expired' | '7d' | '15d' | '30d'
+    reminderType: 'all', // 'all' | 'serviceExpiry' | 'insuranceExpiry' | 'pucExpiry' | 'fitnessExpiry'
+    showReminderCenter: true,
+    sortBy: 'reg_asc',
+    viewMode: 'grid', // 'grid' | 'table'
+    perPage: 24,
+    page: 1,
+    showMatrix: true
+  };
+
+  const listeners = new Set();
+
+  function subscribe(fn) {
+    listeners.add(fn);
+    return () => listeners.delete(fn);
+  }
+
+  function notify() {
+    listeners.forEach((fn) => fn(state));
+  }
+
+  function loadPersistedData() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed.vehicles) && parsed.vehicles.length > 0) {
+          state.vehicles = parsed.vehicles.map((v, idx) => {
+            const origM = v.originalMileage || (v.vehicleType === 'Two-Wheeler (Motorcycle)' ? 45 : v.vehicleType === 'Heavy' ? 5.2 : 13.5);
+            const currM = v.currentMileage || Number((origM * (idx % 12 === 11 ? 0.72 : 0.92)).toFixed(1));
+            const docs = v.documents || {};
+            const defaultSvc = new Date(Date.now() + ((idx % 40) - 3) * 86400000).toISOString().slice(0, 10);
+            return {
+              ...v,
+              driverMobile:
+                v.driverMobile ||
+                '+91 94544 ' + String(10000 + (((idx + 1) * 3571) % 89999)).padStart(5, '0'),
+              photos: v.photos || { engine: null, interior: null, exterior: null },
+              documents: {
+                serviceExpiry: docs.serviceExpiry || defaultSvc,
+                rcExpiry: docs.rcExpiry,
+                insuranceExpiry: docs.insuranceExpiry,
+                fitnessExpiry: docs.fitnessExpiry,
+                pucExpiry: docs.pucExpiry
+              },
+              fuelLogs: Array.isArray(v.fuelLogs) ? v.fuelLogs : [],
+              originalMileage: origM,
+              currentMileage: currM,
+              mileageThresholdPct: v.mileageThresholdPct || 20
+            };
+          });
+          state.auditLogs = Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [];
+        } else {
+          seedFresh();
+        }
+      } else {
+        seedFresh();
+      }
+    } catch (_err) {
+      seedFresh();
+    }
+
+    try {
+      const sess = localStorage.getItem(SESSION_KEY);
+      if (sess) {
+        const parsedSess = JSON.parse(sess);
+        const roleId = normalizeRoleId(parsedSess.roleId);
+        if (roleId && ROLES[roleId]) {
+          state.currentUser = parsedSess.customOfficer
+            ? { ...ROLES[roleId], ...parsedSess.customOfficer }
+            : ROLES[roleId];
+          if (parsedSess.backendMode === 'supabase' && sb && sb.getSession()) {
+            state.backendMode = 'supabase';
+          }
+        }
+      }
+    } catch (_err) {
+      state.currentUser = null;
+    }
+  }
+
+  async function initSupabaseConnection() {
+    if (!sb) return;
+    const health = await sb.checkSchemaHealth();
+    state.supabaseHealth = { ...health, checked: true };
+    if (state.backendMode === 'supabase' && health.schemaReady && sb.getSession()) {
+      await syncFromSupabase();
+    } else {
+      notify();
+    }
+  }
+
+  async function syncFromSupabase(filters = {}) {
+    if (!sb || state.backendMode !== 'supabase') return { ok: false };
+    try {
+      const bundle = await sb.fetchFleetBundle(filters);
+      if (Array.isArray(bundle.vehicles)) {
+        state.vehicles = bundle.vehicles;
+        if (bundle.auditLogs && bundle.auditLogs.length > 0) {
+          state.auditLogs = bundle.auditLogs;
+        }
+        persistData();
+        notify();
+      }
+      return { ok: true, count: bundle.vehicles.length };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  }
+
+  async function loginWithSupabase(email, password) {
+    if (!sb) return { ok: false, error: 'Supabase client not loaded.' };
+    try {
+      const authData = await sb.signInWithPassword(email, password);
+      const userId = authData.user && authData.user.id;
+      const roleRow = userId ? await sb.fetchMyUserRole(userId) : null;
+      const metaRole = authData.user && authData.user.user_metadata ? authData.user.user_metadata.role : null;
+      const detectedRoleId = normalizeRoleId((roleRow && roleRow.role) || metaRole) || 'admin';
+      const baseRole = ROLES[detectedRoleId];
+      const userObj = {
+        ...baseRole,
+        officerName: (roleRow && roleRow.officer_name) || (authData.user && authData.user.user_metadata && authData.user.user_metadata.officer_name) || email,
+        badgeId: (roleRow && roleRow.badge_id) || 'SUPABASE-AUTH',
+        email
+      };
+
+      state.currentUser = userObj;
+      state.backendMode = 'supabase';
+      try {
+        localStorage.setItem(
+          SESSION_KEY,
+          JSON.stringify({
+            roleId: userObj.id,
+            backendMode: 'supabase',
+            customOfficer: { officerName: userObj.officerName, badgeId: userObj.badgeId, email }
+          })
+        );
+      } catch (_e) {}
+
+      await syncFromSupabase();
+      addAudit('Supabase Auth Sign-In', `Auto-detected role ${userObj.title} for ${userObj.officerName}.`);
+      notify();
+      return { ok: true, user: userObj };
+    } catch (err) {
+      return { ok: false, error: err.message || 'Supabase Auth sign-in failed.' };
+    }
+  }
+
+  function seedFresh() {
+    const seeded = createInitialDataset();
+    state.vehicles = seeded.vehicles;
+    state.auditLogs = seeded.auditLogs;
+    persistData();
+  }
+
+  function persistData() {
+    try {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          vehicles: state.vehicles,
+          auditLogs: state.auditLogs
+        })
+      );
+    } catch (_err) {
+      // Ignore quota errors cleanly
+    }
+  }
+
+  function resetDemoData() {
+    seedFresh();
+    resetFilters();
+    addAudit('System Reset', 'Restored official 222-vehicle Ayodhya Police MT baseline dataset.');
+    notify();
+  }
+
+  // ==================== AUTH & AUTO-ROLE DETECTION ====================
+  function login(usernameOrEmail, password) {
+    const ident = String(usernameOrEmail || '').trim().toLowerCase();
+    const matchedRole = Object.values(ROLES).find((r) => {
+      const aliases = [r.username, ...(r.aliases || [])].map((a) => a.toLowerCase());
+      return aliases.includes(ident) && password === r.password;
+    });
+
+    if (!matchedRole) {
+      return {
+        ok: false,
+        error: 'Invalid Officer ID / Email or Password. Please check your credentials and try again.'
+      };
+    }
+
+    state.currentUser = matchedRole;
+    try {
+      localStorage.setItem(SESSION_KEY, JSON.stringify({ roleId: matchedRole.id }));
+    } catch (_e) {}
+    addAudit('User Sign-In', `Auto-detected role ${matchedRole.title} for ${matchedRole.officerName}.`);
+    notify();
+    return { ok: true, user: matchedRole };
+  }
+
+  function switchRoleQuick(rawRoleId) {
+    const roleId = normalizeRoleId(rawRoleId);
+    const role = roleId ? ROLES[roleId] : null;
+    if (!role) return;
+    state.currentUser = role;
+    try {
+      localStorage.setItem(SESSION_KEY, JSON.stringify({ roleId: role.id }));
+    } catch (_e) {}
+    addAudit('Role Switch', `Switched active portal session to ${role.title}.`);
+    notify();
+  }
+
+  function logout() {
+    state.currentUser = null;
+    state.backendMode = 'local';
+    if (sb) sb.signOut();
+    try {
+      localStorage.removeItem(SESSION_KEY);
+    } catch (_e) {}
+    notify();
+  }
+
+  function can(permission) {
+    if (!state.currentUser) return false;
+    return Boolean(state.currentUser.permissions[permission]);
+  }
+
+  function addAudit(action, details) {
+    const actor = state.currentUser
+      ? `${state.currentUser.officerName} (${state.currentUser.shortLabel})`
+      : 'System';
+    const now = new Date();
+    const ts = `${now.toISOString().slice(0, 10)} ${now.toTimeString().slice(0, 5)}`;
+    state.auditLogs.unshift({
+      id: `AUD-${1000 + state.auditLogs.length + 1}`,
+      timestamp: ts,
+      actor,
+      action,
+      details
+    });
+    if (state.auditLogs.length > 100) state.auditLogs.length = 100;
+    persistData();
+    if (state.backendMode === 'supabase' && sb) {
+      sb.insertAuditLog(actor, action, details);
+    }
+  }
+
+  // ==================== FILTERING & METRICS ====================
+  function setFilter(patch) {
+    Object.assign(state.filters, patch);
+    state.page = 1;
+    notify();
+  }
+
+  function resetFilters() {
+    state.filters = {
+      department: 'all',
+      vehicleType: 'all',
+      status: 'all',
+      docHealth: 'all',
+      fuelType: 'all',
+      fuelPerf: 'all',
+      search: ''
+    };
+    state.page = 1;
+    notify();
+  }
+
+  function setSortBy(sortBy) {
+    state.sortBy = sortBy;
+    state.page = 1;
+    notify();
+  }
+
+  function setViewMode(mode) {
+    state.viewMode = mode;
+    notify();
+  }
+
+  function setPerPage(perPage) {
+    state.perPage = Number(perPage) || 24;
+    state.page = 1;
+    notify();
+  }
+
+  function setPage(page) {
+    state.page = Math.max(1, Number(page) || 1);
+    notify();
+  }
+
+  function toggleMatrix() {
+    state.showMatrix = !state.showMatrix;
+    notify();
+  }
+
+  function setReminderFilter({ tier, docType }) {
+    if (tier !== undefined) state.reminderTier = tier;
+    if (docType !== undefined) state.reminderType = docType;
+    notify();
+  }
+
+  function toggleReminderCenter() {
+    state.showReminderCenter = !state.showReminderCenter;
+    notify();
+  }
+
+  function getComplianceReminders() {
+    const items = [];
+    const counts = {
+      all: 0,
+      expired: 0,
+      '7d': 0,
+      '15d': 0,
+      '30d': 0,
+      byType: {
+        serviceExpiry: 0,
+        insuranceExpiry: 0,
+        pucExpiry: 0,
+        fitnessExpiry: 0,
+        rcExpiry: 0
+      }
+    };
+
+    state.vehicles.forEach((v) => {
+      const evalDocs = evaluateVehicleDocs(v);
+      evalDocs.items.forEach((doc) => {
+        if (doc.tier === 'valid') return;
+        counts.all += 1;
+        if (doc.tier === 'expired') counts.expired += 1;
+        if (doc.daysLeft >= 0 && doc.daysLeft <= 7) counts['7d'] += 1;
+        if (doc.daysLeft >= 0 && doc.daysLeft <= 15) counts['15d'] += 1;
+        if (doc.daysLeft >= 0 && doc.daysLeft <= 30) counts['30d'] += 1;
+        if (counts.byType[doc.key] !== undefined) counts.byType[doc.key] += 1;
+
+        items.push({
+          vehicleId: v.id,
+          regNo: v.regNo,
+          fullName: v.fullName,
+          department: v.department,
+          unit: v.unit,
+          driverName: v.driverName,
+          docKey: doc.key,
+          docLabel: doc.label,
+          shortLabel: doc.shortLabel,
+          date: doc.date,
+          daysLeft: doc.daysLeft,
+          tier: doc.tier
+        });
+      });
+    });
+
+    items.sort((a, b) => a.daysLeft - b.daysLeft);
+    return { items, counts };
+  }
+
+  function getKPIs() {
+    const total = state.vehicles.length;
+    let active = 0;
+    let maintenance = 0;
+    let reserve = 0;
+    let docAlerts = 0;
+    let expiredDocs = 0;
+    let expiringDocs = 0;
+
+    state.vehicles.forEach((v) => {
+      if (v.status === 'Active') active += 1;
+      else if (v.status === 'Under Maintenance') maintenance += 1;
+      else reserve += 1;
+
+      const evalDocs = evaluateVehicleDocs(v);
+      if (evalDocs.hasAlert) docAlerts += 1;
+      if (evalDocs.overallHealth === 'expired') expiredDocs += 1;
+      else if (evalDocs.overallHealth === 'expiring') expiringDocs += 1;
+    });
+
+    return {
+      total,
+      active,
+      maintenance,
+      reserve,
+      docAlerts,
+      expiredDocs,
+      expiringDocs
+    };
+  }
+
+  function getDeptMatrix() {
+    const matrix = {};
+    DEPARTMENTS.forEach((dept) => {
+      matrix[dept] = { total: 0, active: 0, maintenance: 0, types: {} };
+      VEHICLE_TYPES.forEach((type) => {
+        matrix[dept].types[type] = 0;
+      });
+    });
+
+    state.vehicles.forEach((v) => {
+      if (!matrix[v.department]) return;
+      matrix[v.department].total += 1;
+      if (v.status === 'Active') matrix[v.department].active += 1;
+      if (v.status === 'Under Maintenance') matrix[v.department].maintenance += 1;
+      if (matrix[v.department].types[v.vehicleType] !== undefined) {
+        matrix[v.department].types[v.vehicleType] += 1;
+      }
+    });
+
+    return matrix;
+  }
+
+  function getFilteredVehicles() {
+    const f = state.filters;
+    const q = f.search.trim().toLowerCase();
+
+    const matched = state.vehicles.filter((v) => {
+      if (f.department !== 'all' && v.department !== f.department) return false;
+      if (f.vehicleType !== 'all' && v.vehicleType !== f.vehicleType) return false;
+      if (f.status !== 'all' && v.status !== f.status) return false;
+      if (f.fuelType !== 'all' && v.fuelType !== f.fuelType) return false;
+
+      if (f.docHealth !== 'all') {
+        const evalDocs = evaluateVehicleDocs(v);
+        if (f.docHealth === 'alert' && !evalDocs.hasAlert) return false;
+        if (f.docHealth === 'expired' && evalDocs.overallHealth !== 'expired') return false;
+        if (f.docHealth === 'expiring' && evalDocs.overallHealth !== 'expiring') return false;
+        if (f.docHealth === '7d' && evalDocs.within7Count === 0) return false;
+        if (f.docHealth === '15d' && evalDocs.within15Count === 0) return false;
+        if (f.docHealth === '30d' && evalDocs.within30Count === 0) return false;
+        if (f.docHealth === 'valid' && evalDocs.overallHealth !== 'valid') return false;
+      }
+
+      if (f.fuelPerf !== 'all') {
+        const mil = evaluateMileage(v);
+        if (f.fuelPerf === 'poor' && !mil.isPoorPerforming) return false;
+        if (f.fuelPerf === 'healthy' && mil.isPoorPerforming) return false;
+      }
+
+      if (q) {
+        const haystack = [
+          v.regNo,
+          v.callSign,
+          v.fullName,
+          v.department,
+          v.vehicleType,
+          v.unit,
+          v.driverName,
+          v.driverPNO,
+          v.driverMobile,
+          v.chassisNo
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+
+      return true;
+    });
+
+    const sorted = matched.slice();
+    sorted.sort((a, b) => {
+      if (state.sortBy === 'reg_asc') {
+        return a.regNo.localeCompare(b.regNo);
+      }
+      if (state.sortBy === 'alerts_first') {
+        return evaluateVehicleDocs(a).minDays - evaluateVehicleDocs(b).minDays;
+      }
+      if (state.sortBy === 'maintenance_first') {
+        const rank = (s) => (s === 'Under Maintenance' ? 0 : s === 'Reserve' ? 1 : 2);
+        return rank(a.status) - rank(b.status) || a.regNo.localeCompare(b.regNo);
+      }
+      if (state.sortBy === 'odometer_desc') {
+        return b.odometer - a.odometer;
+      }
+      if (state.sortBy === 'year_desc') {
+        return b.year - a.year || a.regNo.localeCompare(b.regNo);
+      }
+      return 0;
+    });
+
+    return sorted;
+  }
+
+  function getFacetCounts() {
+    const counts = {
+      departments: { all: state.vehicles.length },
+      vehicleTypes: { all: state.vehicles.length },
+      statuses: { all: state.vehicles.length, Active: 0, 'Under Maintenance': 0, Reserve: 0 },
+      docHealth: { all: state.vehicles.length, alert: 0, expired: 0, expiring: 0, valid: 0 },
+      fuelPerf: { all: state.vehicles.length, poor: 0, healthy: 0 },
+      fuels: {}
+    };
+
+    DEPARTMENTS.forEach((d) => (counts.departments[d] = 0));
+    VEHICLE_TYPES.forEach((t) => (counts.vehicleTypes[t] = 0));
+
+    state.vehicles.forEach((v) => {
+      if (counts.departments[v.department] !== undefined) counts.departments[v.department] += 1;
+      if (counts.vehicleTypes[v.vehicleType] !== undefined) counts.vehicleTypes[v.vehicleType] += 1;
+      if (counts.statuses[v.status] !== undefined) counts.statuses[v.status] += 1;
+
+      const evalDocs = evaluateVehicleDocs(v);
+      if (evalDocs.hasAlert) counts.docHealth.alert += 1;
+      counts.docHealth[evalDocs.overallHealth] += 1;
+
+      const mil = evaluateMileage(v);
+      if (mil.isPoorPerforming) counts.fuelPerf.poor += 1;
+      else counts.fuelPerf.healthy += 1;
+
+      counts.fuels[v.fuelType] = (counts.fuels[v.fuelType] || 0) + 1;
+    });
+
+    return counts;
+  }
+
+  // ==================== MUTATIONS (RBAC GUARDED) ====================
+  function getVehicleById(id) {
+    return state.vehicles.find((v) => v.id === id) || null;
+  }
+
+  function addVehicle(payload) {
+    if (!can('addVehicle')) {
+      return { ok: false, error: 'Permission denied: Your role cannot register new fleet vehicles.' };
+    }
+    const duplicate = state.vehicles.some(
+      (v) => v.regNo.toLowerCase() === payload.regNo.trim().toLowerCase()
+    );
+    if (duplicate) {
+      return { ok: false, error: `Registration number ${payload.regNo} already exists in the fleet.` };
+    }
+
+    const nextNum = state.vehicles.length + 1;
+    const todayISO = new Date().toISOString().slice(0, 10);
+    const newVehicle = {
+      id: `VEH-${String(nextNum).padStart(3, '0')}-${Date.now().toString().slice(-3)}`,
+      regNo: payload.regNo.trim().toUpperCase(),
+      callSign: payload.callSign.trim().toUpperCase() || `AYD-MT-${nextNum}`,
+      department: payload.department,
+      vehicleType: payload.vehicleType,
+      make: payload.make.trim(),
+      model: payload.model.trim(),
+      fullName: `${payload.make.trim()} ${payload.model.trim()}`,
+      year: Number(payload.year) || 2025,
+      fuelType: payload.fuelType || 'Diesel',
+      engineCC: payload.engineCC || '1999 cc',
+      seating: payload.seating || '5',
+      unit: payload.unit,
+      driverName: (payload.driverName || '').trim() || 'Police Lines Driver Pool',
+      driverPNO: (payload.driverPNO || '').trim() || '1900001',
+      driverMobile: (payload.driverMobile || '').trim() || '+91 94544 00000',
+      status: payload.status || 'Active',
+      odometer: Math.max(0, Number(payload.odometer) || 0),
+      originalMileage: Math.max(0.5, Number(payload.originalMileage) || (payload.vehicleType === 'Two-Wheeler (Motorcycle)' ? 45 : payload.vehicleType === 'Heavy' ? 5.2 : 14)),
+      currentMileage: Math.max(0.5, Number(payload.currentMileage) || Number(payload.originalMileage) || 14),
+      mileageThresholdPct: Math.max(1, Math.min(80, Number(payload.mileageThresholdPct) || 20)),
+      chassisNo: (payload.chassisNo || '').trim() || `MA1AYD2026${String(nextNum).padStart(6, '0')}`,
+      photos: payload.photos || { engine: null, interior: null, exterior: null },
+      documents: {
+        serviceExpiry: payload.serviceExpiry || payload.fitnessExpiry,
+        rcExpiry: payload.rcExpiry,
+        insuranceExpiry: payload.insuranceExpiry,
+        fitnessExpiry: payload.fitnessExpiry,
+        pucExpiry: payload.pucExpiry
+      },
+      maintenanceHistory: [],
+      fuelLogs: [],
+      lastUpdated: todayISO
+    };
+
+    state.vehicles.unshift(newVehicle);
+    addAudit('Added Vehicle', `Registered ${newVehicle.regNo} (${newVehicle.fullName}) under ${newVehicle.department} / ${newVehicle.vehicleType}.`);
+    persistData();
+    notify();
+
+    if (state.backendMode === 'supabase' && sb) {
+      (async () => {
+        try {
+          const uploadedPhotos = { ...newVehicle.photos };
+          for (const cat of ['engine', 'interior', 'exterior']) {
+            if (uploadedPhotos[cat]) {
+              uploadedPhotos[cat] = await sb.uploadVehiclePhoto(newVehicle.id, cat, uploadedPhotos[cat]);
+            }
+          }
+          newVehicle.photos = uploadedPhotos;
+          await sb.insertVehicle(newVehicle);
+          persistData();
+          notify();
+        } catch (err) {
+          console.warn('Supabase addVehicle sync error:', err);
+        }
+      })();
+    }
+
+    return { ok: true, vehicle: newVehicle };
+  }
+
+  function updateVehicle(id, updates) {
+    const v = getVehicleById(id);
+    if (!v) return { ok: false, error: 'Vehicle not found.' };
+
+    if (!can('editVehicle')) {
+      return { ok: false, error: 'Permission denied: Your role cannot edit master vehicle assignments.' };
+    }
+
+    Object.assign(v, updates);
+    if (updates.make || updates.model) {
+      v.fullName = `${v.make} ${v.model}`;
+    }
+    if (updates.odometer !== undefined) {
+      v.odometer = Math.max(0, Number(updates.odometer) || 0);
+    }
+    v.lastUpdated = new Date().toISOString().slice(0, 10);
+    addAudit('Updated Vehicle', `Updated digital profile for ${v.regNo} (${v.department} • ${v.unit}).`);
+    persistData();
+    notify();
+
+    if (state.backendMode === 'supabase' && sb) {
+      (async () => {
+        try {
+          for (const cat of ['engine', 'interior', 'exterior']) {
+            if (v.photos && v.photos[cat] && String(v.photos[cat].dataUrl || '').startsWith('data:')) {
+              v.photos[cat] = await sb.uploadVehiclePhoto(v.id, cat, v.photos[cat]);
+            }
+          }
+          await sb.updateVehicle(v.id, sb.vehicleToDbPayload(v));
+          persistData();
+          notify();
+        } catch (err) {
+          console.warn('Supabase updateVehicle sync error:', err);
+        }
+      })();
+    }
+
+    return { ok: true, vehicle: v };
+  }
+
+  function updateVehiclePhotos(id, photos) {
+    if (!can('logMaintenance') && !can('editVehicle')) {
+      return { ok: false, error: 'Permission denied: Your role cannot update inspection photos.' };
+    }
+    const v = getVehicleById(id);
+    if (!v) return { ok: false, error: 'Vehicle not found.' };
+
+    v.photos = Object.assign({ engine: null, interior: null, exterior: null }, v.photos || {}, photos);
+    v.lastUpdated = new Date().toISOString().slice(0, 10);
+    const count = ['engine', 'interior', 'exterior'].filter((k) => Boolean(v.photos[k])).length;
+    addAudit('Updated Condition Photos', `Updated Engine/Interior/Exterior inspection photos for ${v.regNo} (${count}/3 uploaded).`);
+    persistData();
+    notify();
+
+    if (state.backendMode === 'supabase' && sb) {
+      (async () => {
+        try {
+          for (const cat of ['engine', 'interior', 'exterior']) {
+            if (v.photos[cat] && String(v.photos[cat].dataUrl || '').startsWith('data:')) {
+              v.photos[cat] = await sb.uploadVehiclePhoto(v.id, cat, v.photos[cat]);
+            }
+          }
+          await sb.updateVehicle(v.id, { photos: v.photos });
+          persistData();
+          notify();
+        } catch (err) {
+          console.warn('Supabase uploadVehiclePhoto sync error:', err);
+        }
+      })();
+    }
+
+    return { ok: true, vehicle: v };
+  }
+
+  function updateOperationalDetails(id, { status, odometer, documents }) {
+    const v = getVehicleById(id);
+    if (!v) return { ok: false, error: 'Vehicle not found.' };
+
+    if (status && can('changeStatus')) {
+      v.status = status;
+    }
+    if (odometer !== undefined && !Number.isNaN(Number(odometer))) {
+      v.odometer = Math.max(0, Number(odometer));
+    }
+    if (documents && can('updateDocs')) {
+      v.documents = Object.assign({}, v.documents, documents);
+    }
+    v.lastUpdated = new Date().toISOString().slice(0, 10);
+    addAudit('Operational & Doc Update', `Updated status/odometer/documents for ${v.regNo} (Status: ${v.status}, Odo: ${v.odometer} km).`);
+    persistData();
+    notify();
+
+    if (state.backendMode === 'supabase' && sb) {
+      sb.updateVehicle(v.id, {
+        status: v.status,
+        odometer: v.odometer,
+        service_expiry: v.documents.serviceExpiry,
+        rc_expiry: v.documents.rcExpiry,
+        insurance_expiry: v.documents.insuranceExpiry,
+        fitness_expiry: v.documents.fitnessExpiry,
+        puc_expiry: v.documents.pucExpiry
+      }).catch((err) => console.warn('Supabase operational sync error:', err));
+    }
+
+    return { ok: true, vehicle: v };
+  }
+
+  function updateMileageAnalysis(id, { originalMileage, currentMileage, mileageThresholdPct }) {
+    if (!can('logMaintenance') && !can('editVehicle')) {
+      return { ok: false, error: 'Permission denied: Your role cannot update mileage analytics.' };
+    }
+    const v = getVehicleById(id);
+    if (!v) return { ok: false, error: 'Vehicle not found.' };
+
+    v.originalMileage = Math.max(0.5, Number(originalMileage) || v.originalMileage);
+    v.currentMileage = Math.max(0.1, Number(currentMileage) || v.currentMileage);
+    v.mileageThresholdPct = Math.max(1, Math.min(80, Number(mileageThresholdPct) || 20));
+    v.lastUpdated = new Date().toISOString().slice(0, 10);
+
+    const evalMil = evaluateMileage(v);
+    addAudit(
+      'Mileage Analysis Updated',
+      `Updated mileage for ${v.regNo}: Original ${v.originalMileage} vs Current ${v.currentMileage} ${evalMil.unitLabel} (Drop: ${evalMil.dropPct}%, Flagged: ${evalMil.isPoorPerforming ? 'YES - Poor Performing' : 'No'}).`
+    );
+    persistData();
+    notify();
+
+    if (state.backendMode === 'supabase' && sb) {
+      sb.updateVehicle(v.id, {
+        original_mileage: v.originalMileage,
+        current_mileage: v.currentMileage,
+        mileage_threshold_pct: v.mileageThresholdPct
+      }).catch((err) => console.warn('Supabase mileage sync error:', err));
+    }
+
+    return { ok: true, vehicle: v, mileage: evalMil };
+  }
+
+  function logFuelEntry(id, { date, liters, odometer, slipNo, notes }) {
+    if (!can('logMaintenance') && !can('editVehicle')) {
+      return { ok: false, error: 'Permission denied: Your role cannot enter fuel logbook records.' };
+    }
+    const v = getVehicleById(id);
+    if (!v) return { ok: false, error: 'Vehicle not found.' };
+
+    const fuel = Number(liters);
+    const newOdo = Number(odometer);
+    if (!Number.isFinite(fuel) || fuel <= 0) {
+      return { ok: false, error: 'Fuel issued (liters) must be greater than 0.' };
+    }
+    if (!Number.isFinite(newOdo) || newOdo < 0) {
+      return { ok: false, error: 'Please enter a valid odometer reading.' };
+    }
+
+    const prevOdo =
+      Array.isArray(v.fuelLogs) && v.fuelLogs.length > 0
+        ? Math.max(Number(v.odometer) || 0, Number(v.fuelLogs[0].odometer) || 0)
+        : Number(v.odometer) || 0;
+
+    const expectedKmpl = Number(v.currentMileage) || Number(v.originalMileage) || 12;
+    const analysis = evaluateFuelEntry({
+      prevOdometer: prevOdo,
+      newOdometer: newOdo,
+      liters: fuel,
+      expectedKmpl
+    });
+
+    const todayISO = new Date().toISOString().slice(0, 10);
+    const entry = {
+      id: `FL-${Math.floor(4000 + Math.random() * 5999)}`,
+      date: (date || todayISO).slice(0, 10),
+      slipNo: (slipNo || '').trim() || `SLIP-${Math.floor(5000 + Math.random() * 4999)}`,
+      liters: Number(fuel.toFixed(1)),
+      prevOdometer: prevOdo,
+      odometer: newOdo,
+      ...analysis,
+      notes: (notes || '').trim() || 'Police Lines Fuel Issue'
+    };
+
+    if (!Array.isArray(v.fuelLogs)) v.fuelLogs = [];
+    v.fuelLogs.unshift(entry);
+    if (newOdo > v.odometer) {
+      v.odometer = newOdo;
+    }
+    v.lastUpdated = todayISO;
+
+    addAudit(
+      entry.reconciliationStatus === 'Discrepancy' ? 'Fuel Discrepancy Flagged' : 'Fuel Log Reconciled',
+      `${v.regNo}: Issued ${entry.liters} L (${entry.prevOdometer} -> ${entry.odometer} km, ${entry.distance} km @ ${entry.efficiency} km/L) — ${entry.reconciliationStatus}.`
+    );
+    persistData();
+    notify();
+
+    if (state.backendMode === 'supabase' && sb) {
+      sb.insertFuelLog(v.id, entry)
+        .then(() => sb.updateVehicle(v.id, { odometer: v.odometer }))
+        .catch((err) => console.warn('Supabase fuel log sync error:', err));
+    }
+
+    return { ok: true, entry, vehicle: v };
+  }
+
+  function getFuelReconciliationSummary() {
+    let totalLogs = 0;
+    let verifiedCount = 0;
+    let minorCount = 0;
+    let discrepancyCount = 0;
+    let totalLiters = 0;
+    const flaggedEntries = [];
+
+    state.vehicles.forEach((v) => {
+      (v.fuelLogs || []).forEach((log) => {
+        totalLogs += 1;
+        totalLiters += Number(log.liters) || 0;
+        if (log.reconciliationStatus === 'Verified') verifiedCount += 1;
+        else if (log.reconciliationStatus === 'Minor Variance') minorCount += 1;
+        else {
+          discrepancyCount += 1;
+          flaggedEntries.push({ vehicle: v, log });
+        }
+      });
+    });
+
+    flaggedEntries.sort((a, b) => (b.log.date || '').localeCompare(a.log.date || ''));
+    return {
+      totalLogs,
+      verifiedCount,
+      minorCount,
+      discrepancyCount,
+      totalLiters: Number(totalLiters.toFixed(1)),
+      flaggedEntries
+    };
+  }
+
+  function logMaintenanceJob(id, { date, workshop, work, cost, markUnderMaintenance, jobCardFile, billFile }) {
+    if (!can('logMaintenance')) {
+      return { ok: false, error: 'Permission denied.' };
+    }
+    const v = getVehicleById(id);
+    if (!v) return { ok: false, error: 'Vehicle not found.' };
+
+    const todayISO = new Date().toISOString().slice(0, 10);
+    const entryDate = (date || todayISO).slice(0, 10);
+    const job = {
+      id: `JC-${Math.floor(3000 + Math.random() * 6999)}`,
+      date: entryDate,
+      workshop: workshop.trim() || 'Police Lines MT Workshop, Ayodhya',
+      work: work.trim(),
+      cost: Math.max(0, Number(cost) || 0),
+      state: markUnderMaintenance ? 'In Progress' : 'Completed',
+      jobCardFile: jobCardFile || null,
+      billFile: billFile || null
+    };
+
+    v.maintenanceHistory.unshift(job);
+    v.maintenanceHistory.sort((a, b) => b.date.localeCompare(a.date));
+    if (markUnderMaintenance) {
+      v.status = 'Under Maintenance';
+    } else if (v.status === 'Under Maintenance') {
+      v.status = 'Active';
+    }
+    v.lastUpdated = todayISO;
+
+    addAudit('Maintenance Job Card', `${job.id} (${job.date}) logged for ${v.regNo}: ₹${job.cost} at ${job.workshop}.`);
+    persistData();
+    notify();
+
+    if (state.backendMode === 'supabase' && sb) {
+      (async () => {
+        try {
+          if (job.jobCardFile) {
+            job.jobCardFile = await sb.uploadRepairBill(v.id, job.id, 'jobcard', job.jobCardFile);
+          }
+          if (job.billFile) {
+            job.billFile = await sb.uploadRepairBill(v.id, job.id, 'bill', job.billFile);
+          }
+          await sb.insertMaintenanceLog(v.id, job);
+          await sb.updateVehicle(v.id, { status: v.status });
+          persistData();
+          notify();
+        } catch (err) {
+          console.warn('Supabase maintenance log sync error:', err);
+        }
+      })();
+    }
+
+    return { ok: true, job, vehicle: v };
+  }
+
+  function deleteVehicle(id) {
+    if (!can('deleteVehicle')) {
+      return { ok: false, error: 'Restricted: Only Super Admin / SSP can condemn or remove a vehicle from master fleet.' };
+    }
+    const idx = state.vehicles.findIndex((v) => v.id === id);
+    if (idx === -1) return { ok: false, error: 'Vehicle not found.' };
+    const [removed] = state.vehicles.splice(idx, 1);
+    addAudit('Condemned / Removed', `Removed ${removed.regNo} (${removed.fullName}) from active district registry.`);
+    persistData();
+    notify();
+
+    if (state.backendMode === 'supabase' && sb) {
+      sb.deleteVehicle(removed.id).catch((err) => console.warn('Supabase deleteVehicle sync error:', err));
+    }
+
+    return { ok: true, removed };
+  }
+
+  function exportFilteredCSV() {
+    if (!can('exportData')) {
+      return { ok: false, error: 'Permission denied.' };
+    }
+    const rows = getFilteredVehicles();
+    global.MTReports.downloadFleetRtcCsv(rows);
+    addAudit('RTC/CSV Export', `Exported ${rows.length} fleet records to structured RTC/Excel CSV register.`);
+    return { ok: true, count: rows.length };
+  }
+
+  function exportFleetPDF() {
+    if (!can('exportData')) {
+      return { ok: false, error: 'Permission denied.' };
+    }
+    const rows = getFilteredVehicles();
+    global.MTReports.downloadFleetPdfReport(rows, getKPIs(), getDeptMatrix());
+    addAudit('Fleet PDF Export', `Generated official PDF Fleet Audit Report covering ${rows.length} vehicles.`);
+    return { ok: true, count: rows.length };
+  }
+
+  function exportVehiclePDF(id) {
+    const v = getVehicleById(id);
+    if (!v) return { ok: false, error: 'Vehicle not found.' };
+    global.MTReports.downloadVehiclePdfReport(v);
+    addAudit('Vehicle PDF Report', `Downloaded official Vehicle History & Maintenance PDF Report for ${v.regNo}.`);
+    return { ok: true, vehicle: v };
+  }
+
+  function exportVehicleCSV(id) {
+    const v = getVehicleById(id);
+    if (!v) return { ok: false, error: 'Vehicle not found.' };
+    global.MTReports.downloadVehicleRtcCsv(v);
+    addAudit('Vehicle RTC/CSV Export', `Downloaded structured RTC/Excel CSV record for ${v.regNo}.`);
+    return { ok: true, vehicle: v };
+  }
+
+  loadPersistedData();
+
+  global.MTStore = {
+    state,
+    subscribe,
+    login,
+    loginWithSupabase,
+    initSupabaseConnection,
+    syncFromSupabase,
+    switchRoleQuick,
+    logout,
+    can,
+    setFilter,
+    resetFilters,
+    setSortBy,
+    setViewMode,
+    setPerPage,
+    setPage,
+    toggleMatrix,
+    setReminderFilter,
+    toggleReminderCenter,
+    getComplianceReminders,
+    resetDemoData,
+    getKPIs,
+    getDeptMatrix,
+    getFilteredVehicles,
+    getFacetCounts,
+    getVehicleById,
+    addVehicle,
+    updateVehicle,
+    updateVehiclePhotos,
+    updateMileageAnalysis,
+    updateOperationalDetails,
+    logFuelEntry,
+    getFuelReconciliationSummary,
+    logMaintenanceJob,
+    deleteVehicle,
+    exportFilteredCSV,
+    exportFleetPDF,
+    exportVehiclePDF,
+    exportVehicleCSV
+  };
+})(window);
