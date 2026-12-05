@@ -55,7 +55,10 @@
   };
 
   function normalizeRoleId(rawRole) {
-    const val = String(rawRole || '').trim().toLowerCase();
+    const val = String(rawRole || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[\s-]+/g, '_');
     if (val === 'super_admin' || val === 'ssp' || val === 'superadmin') return 'super_admin';
     if (val === 'admin' || val === 'mto' || val === 'deo') return 'admin';
     return null;

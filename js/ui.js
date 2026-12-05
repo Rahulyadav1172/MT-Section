@@ -115,7 +115,12 @@
 
     const adminLink = document.getElementById('sidebar-admin-link');
     if (adminLink) {
-      adminLink.classList.toggle('hidden', !store.can('manageUsers'));
+      const isSuperAdmin =
+        store.can('manageUsers') ||
+        user.id === 'super_admin' ||
+        String(user.shortLabel || '').trim().toUpperCase() === 'SUPER ADMIN' ||
+        String(user.title || '').trim().toUpperCase() === 'SUPER ADMIN';
+      adminLink.classList.toggle('hidden', !isSuperAdmin);
     }
 
     document.querySelectorAll('.sidebar-link').forEach((link) => {

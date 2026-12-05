@@ -125,56 +125,67 @@
       }
     }
 
-    if (route === '/dashboard' || route === '/') {
-      title = 'Dashboard';
-      html = pages.renderDashboardPage();
-    } else if (route === '/fleet') {
-      title = 'Fleet Directory';
-      html = pages.renderFleetDirectoryPage();
-    } else if (route === '/fleet/add') {
-      title = 'Add New Vehicle';
-      if (lastFormRouteKey !== route) {
-        pages.initFormDraft(null);
-        lastFormRouteKey = route;
+    try {
+      if (route === '/dashboard' || route === '/') {
+        title = 'Dashboard';
+        html = pages.renderDashboardPage();
+      } else if (route === '/fleet') {
+        title = 'Fleet Directory';
+        html = pages.renderFleetDirectoryPage();
+      } else if (route === '/fleet/add') {
+        title = 'Add New Vehicle';
+        if (lastFormRouteKey !== route) {
+          pages.initFormDraft(null);
+          lastFormRouteKey = route;
+        }
+        html = pages.renderVehicleFormPage(null);
+      } else if (route.startsWith('/fleet/edit/')) {
+        const editId = decodeURIComponent(route.replace('/fleet/edit/', ''));
+        title = 'Edit Vehicle Profile';
+        if (lastFormRouteKey !== route) {
+          pages.initFormDraft(editId);
+          lastFormRouteKey = route;
+        }
+        html = pages.renderVehicleFormPage(editId);
+      } else if (route.startsWith('/fleet/')) {
+        const vid = decodeURIComponent(route.replace('/fleet/', ''));
+        const v = store.getVehicleById(vid);
+        title = v ? `Vehicle Profile — ${v.regNo}` : 'Vehicle Profile';
+        html = pages.renderVehicleProfilePage(vid);
+      } else if (route === '/maintenance') {
+        title = 'Maintenance & Repairs';
+        html = pages.renderMaintenancePage();
+      } else if (route === '/fuel') {
+        title = 'Fuel & Logbook';
+        html = pages.renderFuelPage();
+      } else if (route === '/alerts') {
+        title = 'Compliance & Alerts';
+        html = pages.renderAlertsPage();
+      } else if (route === '/gps') {
+        lastFormRouteKey = null;
+        title = 'Live GPS Tracking';
+        ui.renderShellChrome(route, title);
+        gpsMap.renderGpsPage();
+        return;
+      } else if (route === '/reports') {
+        title = 'Reports & Exports';
+        html = pages.renderReportsPage();
+      } else if (route === '/admin') {
+        title = 'User & Audit Management';
+        html = pages.renderAdminPage();
+      } else {
+        title = 'Dashboard';
+        html = pages.renderDashboardPage();
       }
-      html = pages.renderVehicleFormPage(null);
-    } else if (route.startsWith('/fleet/edit/')) {
-      const editId = decodeURIComponent(route.replace('/fleet/edit/', ''));
-      title = 'Edit Vehicle Profile';
-      if (lastFormRouteKey !== route) {
-        pages.initFormDraft(editId);
-        lastFormRouteKey = route;
-      }
-      html = pages.renderVehicleFormPage(editId);
-    } else if (route.startsWith('/fleet/')) {
-      const vid = decodeURIComponent(route.replace('/fleet/', ''));
-      const v = store.getVehicleById(vid);
-      title = v ? `Vehicle Profile — ${v.regNo}` : 'Vehicle Profile';
-      html = pages.renderVehicleProfilePage(vid);
-    } else if (route === '/maintenance') {
-      title = 'Maintenance & Repairs';
-      html = pages.renderMaintenancePage();
-    } else if (route === '/fuel') {
-      title = 'Fuel & Logbook';
-      html = pages.renderFuelPage();
-    } else if (route === '/alerts') {
-      title = 'Compliance & Alerts';
-      html = pages.renderAlertsPage();
-    } else if (route === '/gps') {
-      lastFormRouteKey = null;
-      title = 'Live GPS Tracking';
-      ui.renderShellChrome(route, title);
-      gpsMap.renderGpsPage();
-      return;
-    } else if (route === '/reports') {
-      title = 'Reports & Exports';
-      html = pages.renderReportsPage();
-    } else if (route === '/admin') {
-      title = 'User & Audit Management';
-      html = pages.renderAdminPage();
-    } else {
-      title = 'Dashboard';
-      html = pages.renderDashboardPage();
+    } catch (renderErr) {
+      console.error('Page render error:', renderErr);
+      html = `
+        <div class="page-card" style="padding:32px;text-align:center;">
+          <h2 style="color:#b91c1c;margin-top:0;">Unable to render view</h2>
+          <p style="color:#475569;font-size:0.86rem;">${ui.escapeHTML(renderErr && renderErr.message ? renderErr.message : 'An unexpected display error occurred.')}</p>
+          <a href="#/dashboard" class="btn btn-primary btn-sm">Reload Dashboard</a>
+        </div>
+      `;
     }
 
     if (route !== '/fleet/add' && !route.startsWith('/fleet/edit/')) {

@@ -49,15 +49,16 @@
   // ==================== PAGE 1: DASHBOARD (/dashboard) ====================
   function renderDashboardPage() {
     const syncStatus = store.state.syncStatus || {};
-    if (syncStatus.syncing && store.state.vehicles.length === 0) {
+    const vehicles = Array.isArray(store.state.vehicles) ? store.state.vehicles : [];
+    if (syncStatus.syncing && vehicles.length === 0) {
       return renderSyncSkeletonHTML('Loading Ayodhya District Police Fleet...', 'Syncing 222+ vehicle records, maintenance history, and compliance alerts from database.');
     }
     const kpis = store.getKPIs();
     const matrix = store.getDeptMatrix();
     const { items: alerts } = store.getComplianceReminders();
     const fuelSummary = store.getFuelReconciliationSummary();
-    const poorPerfCount = store.state.vehicles.filter((v) => evaluateMileage(v).isPoorPerforming).length;
-    const activePct = kpis.total ? Math.round((kpis.active / kpis.total) * 100) : 0;
+    const poorPerfCount = vehicles.filter((v) => evaluateMileage(v).isPoorPerforming).length;
+    const activePct = kpis.total > 0 ? Math.round((kpis.active / kpis.total) * 100) : 0;
 
     const deptColors = {
       'Civil Police': '#1b3b6f',
@@ -68,6 +69,17 @@
     const topAlerts = alerts.slice(0, 5);
 
     return `
+      ${
+        kpis.total === 0
+          ? `<div class="page-card" style="margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;background:#f8fafc;border-color:#cbd5e1;">
+              <div>
+                <strong style="color:#0b1f3a;font-size:0.95rem;">Fleet Registry Empty — Ready for Live Entry</strong>
+                <div style="font-size:0.8rem;color:#475569;margin-top:2px;">Add your first police vehicle to begin tracking mileage, fuel slips, maintenance bills, and compliance alerts.</div>
+              </div>
+              ${store.can('addVehicle') ? `<a href="#/fleet/add" class="btn btn-gold btn-sm">+ Add First Vehicle</a>` : ''}
+            </div>`
+          : ''
+      }
       <!-- Fleet Operational Health Strip (Fuel & Mileage Risks) -->
       ${
         poorPerfCount > 0 || fuelSummary.discrepancyCount > 0
@@ -180,7 +192,12 @@
           </div>
           ${
             topAlerts.length === 0
-              ? `<p style="font-size:0.86rem;color:#15803d;font-weight:600;">All fleet documents &amp; servicing dates are compliant.</p>`
+              ? kpis.total === 0
+                ? `<div style="padding:8px 0;">
+                    <p style="margin:0 0 10px;font-size:0.86rem;color:#475569;font-weight:600;">No alerts right now — add vehicles to start tracking.</p>
+                    ${store.can('addVehicle') ? `<a href="#/fleet/add" class="btn btn-gold btn-xs">+ Add First Vehicle</a>` : ''}
+                  </div>`
+                : `<p style="font-size:0.86rem;color:#15803d;font-weight:600;">All fleet documents &amp; servicing dates are compliant.</p>`
               : `<div class="timeline-list">
                   ${topAlerts
                     .map((it) => {
@@ -202,39 +219,6 @@
           }
         </section>
       </div>
-
-      <section class="page-card" style="margin-top:18px;">
-        <div class="page-card-head" style="margin-bottom:16px;">
-          <div style="display:flex;align-items:center;gap:10px;">
-            <img src="assets/up-police-logo.png" alt="Uttar Pradesh Police Emblem" class="up-police-logo up-police-logo-card" />
-            <div>
-              <h2 style="margin:0;">Department-Wise Quick Export</h2>
-              <p style="margin:2px 0 0;font-size:0.78rem;color:#475569;">Download dedicated PDF Audit Dossiers or RTC / Excel CSV registers per Police Wing.</p>
-            </div>
-          </div>
-        </div>
-        ${
-          store.can('exportData')
-            ? `<div class="dept-export-grid">
-                ${DEPARTMENTS.map((dept) => {
-                  const deptCount = vehicles.filter((v) => v.department === dept).length;
-                  return `
-                  <div class="dept-export-card">
-                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-                      <span class="dept-pill ${deptClass(dept)}">${escapeHTML(dept)}</span>
-                      <strong style="font-size:0.86rem;color:#0b1f3a;">${deptCount} Vehicles</strong>
-                    </div>
-                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px;">
-                      <button type="button" class="btn btn-gold btn-sm" data-dept-export-pdf="${escapeHTML(dept)}" ${deptCount === 0 ? 'disabled' : ''}>&#128196; PDF</button>
-                      <button type="button" class="btn btn-outline btn-sm" data-dept-export-csv="${escapeHTML(dept)}" ${deptCount === 0 ? 'disabled' : ''}>&#128202; CSV</button>
-                    </div>
-                  </div>
-                `;
-                }).join('')}
-              </div>`
-            : `<div style="padding:14px;color:#64748b;">Department exports are restricted for your role.</div>`
-        }
-      </section>
     `;
   }
 
@@ -1023,39 +1007,6 @@
           </div>
         </section>
       </div>
-
-      <section class="page-card" style="margin-top:18px;">
-        <div class="page-card-head" style="margin-bottom:16px;">
-          <div style="display:flex;align-items:center;gap:10px;">
-            <img src="assets/up-police-logo.png" alt="Uttar Pradesh Police Emblem" class="up-police-logo up-police-logo-card" />
-            <div>
-              <h2 style="margin:0;">Department-Wise Quick Export</h2>
-              <p style="margin:2px 0 0;font-size:0.78rem;color:#475569;">Download dedicated PDF Audit Dossiers or RTC / Excel CSV registers per Police Wing.</p>
-            </div>
-          </div>
-        </div>
-        ${
-          store.can('exportData')
-            ? `<div class="dept-export-grid">
-                ${DEPARTMENTS.map((dept) => {
-                  const deptCount = vehicles.filter((v) => v.department === dept).length;
-                  return `
-                  <div class="dept-export-card">
-                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-                      <span class="dept-pill ${deptClass(dept)}">${escapeHTML(dept)}</span>
-                      <strong style="font-size:0.86rem;color:#0b1f3a;">${deptCount} Vehicles</strong>
-                    </div>
-                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px;">
-                      <button type="button" class="btn btn-gold btn-sm" data-dept-export-pdf="${escapeHTML(dept)}" ${deptCount === 0 ? 'disabled' : ''}>&#128196; PDF</button>
-                      <button type="button" class="btn btn-outline btn-sm" data-dept-export-csv="${escapeHTML(dept)}" ${deptCount === 0 ? 'disabled' : ''}>&#128202; CSV</button>
-                    </div>
-                  </div>
-                `;
-                }).join('')}
-              </div>`
-            : `<div style="padding:14px;color:#64748b;">Department exports are restricted for your role.</div>`
-        }
-      </section>
     `;
   }
 
@@ -1121,7 +1072,7 @@
       <div class="compliance-cards-strip">
         ${
           filtered.length === 0
-            ? `<div class="page-card" style="grid-column:1 / -1;text-align:center;color:#15803d;font-weight:600;">No compliance alerts match the selected filter.</div>`
+            ? `<div class="page-card" style="grid-column:1 / -1;text-align:center;color:${(store.state.vehicles || []).length === 0 ? '#475569' : '#15803d'};font-weight:600;">${(store.state.vehicles || []).length === 0 ? 'No alerts right now — add vehicles to start tracking.' : 'No compliance alerts match the selected filter.'}</div>`
             : filtered
                 .map(
                   (it) => `
@@ -1352,39 +1303,6 @@
           </div>
         </section>
       </div>
-
-      <section class="page-card" style="margin-top:18px;">
-        <div class="page-card-head" style="margin-bottom:16px;">
-          <div style="display:flex;align-items:center;gap:10px;">
-            <img src="assets/up-police-logo.png" alt="Uttar Pradesh Police Emblem" class="up-police-logo up-police-logo-card" />
-            <div>
-              <h2 style="margin:0;">Department-Wise Quick Export</h2>
-              <p style="margin:2px 0 0;font-size:0.78rem;color:#475569;">Download dedicated PDF Audit Dossiers or RTC / Excel CSV registers per Police Wing.</p>
-            </div>
-          </div>
-        </div>
-        ${
-          store.can('exportData')
-            ? `<div class="dept-export-grid">
-                ${DEPARTMENTS.map((dept) => {
-                  const deptCount = vehicles.filter((v) => v.department === dept).length;
-                  return `
-                  <div class="dept-export-card">
-                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-                      <span class="dept-pill ${deptClass(dept)}">${escapeHTML(dept)}</span>
-                      <strong style="font-size:0.86rem;color:#0b1f3a;">${deptCount} Vehicles</strong>
-                    </div>
-                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px;">
-                      <button type="button" class="btn btn-gold btn-sm" data-dept-export-pdf="${escapeHTML(dept)}" ${deptCount === 0 ? 'disabled' : ''}>&#128196; PDF</button>
-                      <button type="button" class="btn btn-outline btn-sm" data-dept-export-csv="${escapeHTML(dept)}" ${deptCount === 0 ? 'disabled' : ''}>&#128202; CSV</button>
-                    </div>
-                  </div>
-                `;
-                }).join('')}
-              </div>`
-            : `<div style="padding:14px;color:#64748b;">Department exports are restricted for your role.</div>`
-        }
-      </section>
     `;
   }
 
