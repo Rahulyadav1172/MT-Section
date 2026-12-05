@@ -106,17 +106,24 @@
 
   async function initSupabaseConnection() {
     if (!sb) return;
-    const health = await sb.checkSchemaHealth();
-    state.supabaseHealth = { ...health, checked: true };
-    if (state.currentUser && health.schemaReady && sb.getSession()) {
+    if (sb.getSession()) {
       await syncFromSupabase();
     } else {
+      if (state.currentUser) {
+        logout();
+        return;
+      }
+      const health = await sb.checkSchemaHealth();
+      state.supabaseHealth = { ...health, checked: true };
       notify();
     }
   }
 
   async function syncFromSupabase(filters = {}) {
-    if (!sb || !sb.getSession()) return { ok: false, error: 'Authentication required.' };
+    if (!sb || !sb.getSession()) {
+      if (state.currentUser) logout();
+      return { ok: false, error: 'Authentication required.' };
+    }
     const isUnfiltered = !filters || ((!filters.department || filters.department === 'all') && (!filters.vehicleType || filters.vehicleType === 'all') && (!filters.status || filters.status === 'all'));
     state.syncStatus = { ...state.syncStatus, syncing: true, lastError: null };
     notify();
@@ -258,6 +265,9 @@
     if (global.MTGpsService && global.MTGpsService.resetTelemetry) {
       global.MTGpsService.resetTelemetry();
     }
+    if (global.MTGpsMap && global.MTGpsMap.resetUIState) {
+      global.MTGpsMap.resetUIState();
+    }
     try {
       localStorage.removeItem(SESSION_KEY);
       localStorage.removeItem(CACHE_KEY);
@@ -398,10 +408,12 @@
         items.push({
           vehicleId: v.id,
           regNo: v.regNo,
+          callSign: v.callSign,
           fullName: v.fullName,
           department: v.department,
           unit: v.unit,
           driverName: v.driverName,
+          driverMobile: v.driverMobile || '',
           docKey: doc.key,
           docLabel: doc.label,
           shortLabel: doc.shortLabel,
@@ -687,17 +699,19 @@
     });
 
     const todayISO = getISTDateISO(new Date());
-    const nextUnit = updates.unit !== undefined ? updates.unit : v.unit;
-    const nextDriver = updates.driverName !== undefined ? updates.driverName.trim() : v.driverName;
-    const nextPNO = updates.driverPNO !== undefined ? updates.driverPNO.trim() : v.driverPNO;
-    const nextMob = updates.driverMobile !== undefined ? updates.driverMobile.trim() : v.driverMobile;
+    const nextMake = String(updates.make !== undefined ? updates.make : v.make).trim();
+    const nextModel = String(updates.model !== undefined ? updates.model : v.model).trim();
+    const nextUnit = String(updates.unit !== undefined ? updates.unit : v.unit).trim();
+    const nextDriver = String(updates.driverName !== undefined ? updates.driverName : v.driverName).trim();
+    const nextPNO = String(updates.driverPNO !== undefined ? updates.driverPNO : v.driverPNO).trim();
+    const nextMob = String(updates.driverMobile !== undefined ? updates.driverMobile : v.driverMobile || '').trim();
 
     const existingTransfers = Array.isArray(v.transferHistory) ? v.transferHistory.slice() : [];
     const assignmentChanged =
       nextUnit !== v.unit ||
       nextDriver !== v.driverName ||
       nextPNO !== v.driverPNO ||
-      nextMob !== v.driverMobile;
+      nextMob !== (v.driverMobile || '');
     if (assignmentChanged) {
       existingTransfers.unshift({
         date: todayISO,
@@ -713,18 +727,27 @@
       if (existingTransfers.length > 25) existingTransfers.length = 25;
     }
 
+    const sanitizedUpdates = { ...updates };
+    ['serviceExpiry', 'rcExpiry', 'fitnessExpiry', 'pucExpiry', 'documents'].forEach((k) => delete sanitizedUpdates[k]);
+
     const candidate = {
       ...v,
-      ...updates,
+      ...sanitizedUpdates,
       regNo: nextReg,
       callSign: nextCall,
       chassisNo: nextChassis,
+      make: nextMake,
+      model: nextModel,
+      unit: nextUnit,
+      driverName: nextDriver,
+      driverPNO: nextPNO,
+      driverMobile: nextMob,
       fuelType: (updates.fuelType || v.fuelType) === 'Diesel' ? 'Diesel' : 'Petrol',
       transferHistory: existingTransfers,
       documents: updatedDocs,
       lastUpdated: todayISO
     };
-    candidate.fullName = `${candidate.make} ${candidate.model}`;
+    candidate.fullName = `${nextMake} ${nextModel}`;
     if (updates.odometer !== undefined) {
       candidate.odometer = Math.max(0, Number(updates.odometer) || 0);
     }
@@ -1007,12 +1030,19 @@
     const fuel = Number(liters);
     const prevOdo = Number(prevOdometer);
     const newOdo = Number(odometer);
+    const cleanSlip = String(slipNo || '').trim() || v.fuelLogs[idx].slipNo;
     if (!Number.isFinite(fuel) || fuel <= 0) return { ok: false, error: 'Fuel liters must be greater than 0.' };
     if (!Number.isFinite(prevOdo) || prevOdo < 0 || !Number.isFinite(newOdo) || newOdo <= prevOdo) {
       return { ok: false, error: 'New odometer must be greater than previous odometer.' };
     }
+    if (
+      cleanSlip &&
+      v.fuelLogs.some((f) => f.id !== logId && String(f.slipNo || '').trim().toLowerCase() === cleanSlip.toLowerCase())
+    ) {
+      return { ok: false, error: `Fuel slip number "${cleanSlip}" already exists for ${v.regNo}.` };
+    }
 
-    const expectedKmpl = Number(v.originalMileage) || Number(v.currentMileage) || 12;
+    const expectedKmpl = Number(v.currentMileage) || Number(v.originalMileage) || 12;
     const analysis = evaluateFuelEntry({
       prevOdometer: prevOdo,
       newOdometer: newOdo,
@@ -1020,21 +1050,22 @@
       expectedKmpl
     });
 
+    const oldTargetOdo = Number(v.fuelLogs[idx].odometer) || 0;
     const updated = {
       ...v.fuelLogs[idx],
       date: (date || v.fuelLogs[idx].date).slice(0, 10),
-      slipNo: String(slipNo || '').trim() || v.fuelLogs[idx].slipNo,
+      slipNo: cleanSlip,
       liters: Number(fuel.toFixed(1)),
       prevOdometer: prevOdo,
       odometer: newOdo,
       ...analysis,
-      notes: String(notes || '').trim() || v.fuelLogs[idx].notes
+      notes: notes !== undefined ? String(notes).trim() : v.fuelLogs[idx].notes
     };
 
     const nextLogs = v.fuelLogs.map((f, i) => (i === idx ? updated : f));
     nextLogs.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || (Number(b.odometer) || 0) - (Number(a.odometer) || 0));
     const maxLogOdo = nextLogs.length ? Math.max(...nextLogs.map((f) => Number(f.odometer) || 0)) : v.odometer;
-    const nextOdo = Math.max(0, maxLogOdo);
+    const nextOdo = v.odometer > oldTargetOdo ? Math.max(v.odometer, maxLogOdo) : Math.max(0, maxLogOdo);
     const recentEffs = nextLogs.filter((f) => Number(f.efficiency) > 0 && Number(f.distance) > 0).slice(0, 3).map((f) => Number(f.efficiency));
     const nextCurrMil = recentEffs.length ? Number((recentEffs.reduce((s, x) => s + x, 0) / recentEffs.length).toFixed(1)) : v.currentMileage;
 
@@ -1068,7 +1099,7 @@
 
     const remaining = v.fuelLogs.filter((f) => f.id !== logId);
     const maxRemainingOdo = remaining.length ? Math.max(...remaining.map((f) => Number(f.odometer) || 0)) : target.prevOdometer;
-    const nextOdo = Math.max(0, maxRemainingOdo);
+    const nextOdo = v.odometer > (Number(target.odometer) || 0) ? v.odometer : Math.max(0, maxRemainingOdo);
     const recentEffs = remaining.filter((f) => Number(f.efficiency) > 0 && Number(f.distance) > 0).slice(0, 3).map((f) => Number(f.efficiency));
     const nextCurrMil = recentEffs.length
       ? Number((recentEffs.reduce((s, x) => s + x, 0) / recentEffs.length).toFixed(1))
@@ -1267,6 +1298,23 @@
       row.role_title = row.role === 'super_admin' ? 'Super Admin' : 'Admin';
       if (cleanName) row.officer_name = cleanName;
       if (cleanBadge) row.badge_id = cleanBadge;
+      if (isSelf && state.currentUser) {
+        if (cleanName) state.currentUser.officerName = cleanName;
+        if (cleanBadge) state.currentUser.badgeId = cleanBadge;
+        try {
+          localStorage.setItem(
+            SESSION_KEY,
+            JSON.stringify({
+              roleId: state.currentUser.id,
+              customOfficer: {
+                officerName: state.currentUser.officerName,
+                badgeId: state.currentUser.badgeId,
+                email: state.currentUser.email
+              }
+            })
+          );
+        } catch (_e) {}
+      }
       addAudit('Updated Officer Profile', `Updated ${row.officer_name || row.email} (${row.badge_id}) — Role: ${row.role_title}.`);
       notify();
       return { ok: true, officer: row };
@@ -1327,7 +1375,7 @@
 
   function exportComplianceCSV(items) {
     if (!can('exportData')) return { ok: false, error: 'Permission denied.' };
-    const list = Array.isArray(items) ? items : getComplianceReminders(state.reminderTier, state.reminderType);
+    const list = Array.isArray(items) ? items : getComplianceReminders().items;
     if (!list.length) return { ok: false, error: 'No compliance alerts to export.' };
     global.MTReports.downloadComplianceAlertsCsv(list);
     addAudit('Compliance CSV Export', `Exported ${list.length} compliance alerts to CSV.`);

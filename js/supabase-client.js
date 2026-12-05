@@ -224,14 +224,21 @@
   }
 
   async function signOut() {
-    try {
-      if (authSession && authSession.access_token) {
-        await requestJSON('/auth/v1/logout', { method: 'POST' });
+    const tokenToRevoke = authSession && authSession.access_token;
+    const { url, key } = getConfig();
+    saveStoredSession(null);
+    if (tokenToRevoke && url) {
+      try {
+        await fetch(`${url}/auth/v1/logout`, {
+          method: 'POST',
+          headers: {
+            apikey: key,
+            Authorization: `Bearer ${tokenToRevoke}`
+          }
+        });
+      } catch (_e) {
+        // Ignore logout network errors cleanly
       }
-    } catch (_e) {
-      // Ignore logout network errors
-    } finally {
-      saveStoredSession(null);
     }
   }
 
@@ -423,10 +430,27 @@
       });
       if (!Array.isArray(chunk) || chunk.length === 0) break;
       all.push(...chunk);
-      if (chunk.length < pageSize) break;
-      offset += pageSize;
+      offset += chunk.length;
     }
     return all;
+  }
+
+  async function refreshSignedUrl(rawUrl) {
+    const { url } = getConfig();
+    const ref = extractStorageRef(rawUrl);
+    if (!url || !ref || !authSession || !authSession.access_token) return rawUrl;
+    try {
+      const signRes = await requestJSON(`/storage/v1/object/sign/${ref.bucket}/${ref.path}`, {
+        method: 'POST',
+        body: JSON.stringify({ expiresIn: 3600 })
+      });
+      if (signRes && signRes.signedURL) {
+        return signRes.signedURL.startsWith('http')
+          ? signRes.signedURL
+          : `${url}${signRes.signedURL.startsWith('/storage/v1') ? '' : '/storage/v1'}${signRes.signedURL.startsWith('/') ? '' : '/'}${signRes.signedURL}`;
+      }
+    } catch (_e) {}
+    return rawUrl;
   }
 
   async function batchSignStorageUrls(vehicles) {
@@ -464,24 +488,26 @@
     const signedMap = {};
     for (const bucket of Object.keys(byBucket)) {
       const paths = Array.from(byBucket[bucket]);
-      if (!paths.length) continue;
-      try {
-        const res = await requestJSON(`/storage/v1/object/sign/${bucket}`, {
-          method: 'POST',
-          body: JSON.stringify({ expiresIn: 3600, paths })
-        });
-        if (Array.isArray(res)) {
-          res.forEach((item) => {
-            if (item && item.path && item.signedURL) {
-              const full = item.signedURL.startsWith('http')
-                ? item.signedURL
-                : `${url}${item.signedURL.startsWith('/storage/v1') ? '' : '/storage/v1'}${item.signedURL.startsWith('/') ? '' : '/'}${item.signedURL}`;
-              signedMap[`${bucket}/${item.path}`] = full;
-            }
+      for (let i = 0; i < paths.length; i += 50) {
+        const chunk = paths.slice(i, i + 50);
+        try {
+          const res = await requestJSON(`/storage/v1/object/sign/${bucket}`, {
+            method: 'POST',
+            body: JSON.stringify({ expiresIn: 3600, paths: chunk })
           });
+          if (Array.isArray(res)) {
+            res.forEach((item) => {
+              if (item && item.path && item.signedURL) {
+                const full = item.signedURL.startsWith('http')
+                  ? item.signedURL
+                  : `${url}${item.signedURL.startsWith('/storage/v1') ? '' : '/storage/v1'}${item.signedURL.startsWith('/') ? '' : '/'}${item.signedURL}`;
+                signedMap[`${bucket}/${item.path}`] = full;
+              }
+            });
+          }
+        } catch (_e) {
+          // Fallback silently if bucket signing is not enabled yet
         }
-      } catch (_e) {
-        // Fallback silently if bucket signing is not enabled yet
       }
     }
 
@@ -519,13 +545,10 @@
 
     const formatAuditTs = global.MTData && global.MTData.formatISTDateTime ? global.MTData.formatISTDateTime : (x) => String(x || '').replace('T', ' ').slice(0, 16);
 
-    const [vehiclesRows, maintRows, fuelRows, complianceRows, auditRows] = await Promise.all([
+    const [vehiclesRows, maintRows, fuelRows, auditRows] = await Promise.all([
       fetchAllPaged(`/rest/v1/vehicles?${filters.join('&')}`),
-      fetchAllPaged('/rest/v1/maintenance_logs?select=*&order=service_date.desc,created_at.desc'),
-      fetchAllPaged('/rest/v1/fuel_logs?select=*&order=issue_date.desc,new_odometer.desc,created_at.desc'),
-      requestJSON('/rest/v1/compliance_alerts_live?select=*&order=days_remaining.asc')
-        .catch(() => requestJSON('/rest/v1/compliance_alerts?select=*&order=days_remaining.asc'))
-        .catch(() => []),
+      fetchAllPaged('/rest/v1/maintenance_logs?select=*&order=service_date.desc,created_at.desc,id.asc'),
+      fetchAllPaged('/rest/v1/fuel_logs?select=*&order=issue_date.desc,new_odometer.desc,created_at.desc,id.asc'),
       requestJSON('/rest/v1/audit_logs?select=*&order=created_at.desc&limit=100').catch(() => [])
     ]);
 
@@ -551,7 +574,7 @@
       details: a.details
     }));
 
-    return { vehicles, complianceAlerts: complianceRows || [], auditLogs };
+    return { vehicles, auditLogs };
   }
 
   async function insertVehicle(vehicle) {
@@ -792,12 +815,17 @@
     try {
       const { url } = getConfig();
       if (!url || !authSession || !authSession.access_token) return;
+      await ensureFreshSession();
       const ref = optionalPath ? { bucket: rawUrlOrBucket, path: optionalPath } : extractStorageRef(rawUrlOrBucket);
       if (!ref || !ref.bucket || !ref.path) return;
-      await fetch(`${url}/storage/v1/object/${ref.bucket}/${ref.path.replace(/^\/+/, '')}`, {
-        method: 'DELETE',
-        headers: buildHeaders()
-      });
+      const targetUrl = `${url}/storage/v1/object/${ref.bucket}/${ref.path.replace(/^\/+/, '')}`;
+      let res = await fetch(targetUrl, { method: 'DELETE', headers: buildHeaders() });
+      if (res.status === 401 && authSession && authSession.refresh_token) {
+        const refreshed = await refreshAuthSession();
+        if (refreshed) {
+          await fetch(targetUrl, { method: 'DELETE', headers: buildHeaders() });
+        }
+      }
     } catch (_e) {
       // Best-effort storage cleanup
     }
@@ -859,6 +887,7 @@
     uploadVehiclePhoto,
     uploadRepairBill,
     deleteStorageObject,
+    refreshSignedUrl,
     vehicleToDbPayload
   };
 })(window);

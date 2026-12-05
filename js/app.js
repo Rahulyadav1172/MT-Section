@@ -99,7 +99,13 @@
     const isLoggedIn = Boolean(store.state.currentUser);
     document.getElementById('login-view').classList.toggle('hidden', isLoggedIn);
     document.getElementById('app-view').classList.toggle('hidden', !isLoggedIn);
-    if (!isLoggedIn) return;
+    if (!isLoggedIn) {
+      ui.closeModal();
+      const pc = document.getElementById('page-content');
+      if (pc && pc.innerHTML) pc.innerHTML = '';
+      lastFormRouteKey = null;
+      return;
+    }
 
     const route = parseRoute();
     currentRoute = route;
@@ -154,7 +160,11 @@
     } else if (route === '/alerts') {
       title = 'Compliance & Alerts';
       html = pages.renderAlertsPage();
-    } else if (route === '/gps') {
+    if (route !== '/fleet/add' && !route.startsWith('/fleet/edit/')) {
+      lastFormRouteKey = null;
+    }
+
+    if (route === '/gps') {
       title = 'Live GPS Tracking';
       ui.renderShellChrome(route, title);
       gpsMap.renderGpsPage();
@@ -168,10 +178,6 @@
     } else {
       title = 'Dashboard';
       html = pages.renderDashboardPage();
-    }
-
-    if (route !== '/fleet/add' && !route.startsWith('/fleet/edit/')) {
-      lastFormRouteKey = null;
     }
 
     ui.renderShellChrome(route, title);
@@ -369,8 +375,13 @@
         const sb = global.MTSupabase;
         if (!sb) throw new Error('Authentication service unavailable. Please refresh the page.');
         const { email } = await sb.requestPasswordReset(ident);
+        const [localPart, domainPart] = String(email || '').split('@');
+        const maskedEmail =
+          localPart && domainPart
+            ? `${localPart.slice(0, 2)}***@${domainPart}`
+            : 'your registered email';
         resetStatusBox.className = 'form-success';
-        resetStatusBox.textContent = `Password reset link sent to ${email}. Check your inbox and open the link to set a new password.`;
+        resetStatusBox.textContent = `If an account matches, a password reset link has been sent to ${maskedEmail}. Check your inbox to set a new password.`;
       } catch (err) {
         resetStatusBox.className = 'form-error';
         resetStatusBox.textContent = err.message || 'Could not send password reset email.';
@@ -384,9 +395,9 @@
       e.preventDefault();
       const newPwd = recNewPwd.value;
       const confirmPwd = recConfirmPwd.value;
-      if (!newPwd || newPwd.length < 6) {
+      if (!newPwd || newPwd.length < 8) {
         recStatusBox.className = 'form-error';
-        recStatusBox.textContent = 'Password must be at least 6 characters.';
+        recStatusBox.textContent = 'Password must be at least 8 characters.';
         return;
       }
       if (newPwd !== confirmPwd) {
@@ -918,13 +929,32 @@
         return;
       }
       if (e.target.id === 'expense-year-filter') {
-        pages.pageState.expenseYear = e.target.value;
-        renderCurrentRoute();
+        const selectedYr = e.target.value;
+        const vid = e.target.dataset.vehicleId;
+        if (currentRoute === '/maintenance') {
+          pages.pageState.maintExpenseYear = selectedYr;
+        } else {
+          pages.pageState.expenseYear = selectedYr;
+        }
+        const v = vid ? store.getVehicleById(vid) : null;
+        const listEl = document.getElementById('expense-timeline-list');
+        if (v && listEl && ui.renderExpenseTimelineHTML) {
+          const exp = ui.computeExpenseSummary(v.maintenanceHistory, v.odometer);
+          const filteredItems = selectedYr === 'all' ? exp.sorted : exp.sorted.filter((j) => (j.date || '').startsWith(selectedYr));
+          const filteredTotal = filteredItems.reduce((sum, j) => sum + (Number(j.cost) || 0), 0);
+          const titleEl = document.getElementById('expense-filtered-kpi-title');
+          const valEl = document.getElementById('expense-filtered-kpi-val');
+          if (titleEl) titleEl.textContent = selectedYr === 'all' ? 'Repair Cost / km' : `Filtered (${selectedYr})`;
+          if (valEl) valEl.textContent = selectedYr === 'all' ? `₹${exp.costPerKm.toFixed(2)}/km` : `₹${filteredTotal.toLocaleString('en-IN')} (${filteredItems.length})`;
+          listEl.innerHTML = ui.renderExpenseTimelineHTML(v, filteredItems, store.can('logMaintenance'));
+        } else {
+          renderCurrentRoute();
+        }
         return;
       }
       if (e.target.id === 'maint-page-vehicle-select') {
         pages.pageState.maintSelectedVehicleId = e.target.value;
-        pages.pageState.expenseYear = 'all';
+        pages.pageState.maintExpenseYear = 'all';
         renderCurrentRoute();
         return;
       }
@@ -959,6 +989,12 @@
         const unitList = document.getElementById('vf-unit-list');
         const list = UNITS[e.target.value] || [];
         if (unitList) unitList.innerHTML = list.map((u) => `<option value="${u}"></option>`).join('');
+        const form = document.getElementById('vehicle-wizard-form');
+        const unitInput = document.getElementById('vf-unit');
+        if (form && form.dataset.mode === 'add' && list.length > 0) {
+          pages.pageState.formDraft.unit = list[0];
+          if (unitInput) unitInput.value = list[0];
+        }
         return;
       }
       if (e.target.id === 'vf-fuel') {
@@ -977,20 +1013,32 @@
             'Light (Small)': { orig: 18.0, curr: 17.0, cc: '1197 cc', seat: '5' },
             'Two-Wheeler (Motorcycle)': { orig: 45.0, curr: 43.0, cc: '160 cc', seat: '2' }
           };
+          const presetOrigs = Object.values(defaults).map((x) => x.orig);
+          const presetCurrs = Object.values(defaults).map((x) => x.curr);
+          const presetCCs = Object.values(defaults).map((x) => x.cc).concat(['2184 cc']);
+          const presetSeats = Object.values(defaults).map((x) => x.seat);
           const def = defaults[e.target.value];
           if (def) {
-            pages.pageState.formDraft.originalMileage = def.orig;
-            pages.pageState.formDraft.currentMileage = def.curr;
-            pages.pageState.formDraft.engineCC = def.cc;
-            pages.pageState.formDraft.seating = def.seat;
-            const origEl = document.getElementById('vf-orig-mil');
-            const currEl = document.getElementById('vf-curr-mil');
-            const ccEl = document.getElementById('vf-cc');
-            const seatEl = document.getElementById('vf-seating');
-            if (origEl) origEl.value = def.orig;
-            if (currEl) currEl.value = def.curr;
-            if (ccEl) ccEl.value = def.cc;
-            if (seatEl) seatEl.value = def.seat;
+            if (presetOrigs.includes(Number(pages.pageState.formDraft.originalMileage))) {
+              pages.pageState.formDraft.originalMileage = def.orig;
+              const origEl = document.getElementById('vf-orig-mil');
+              if (origEl) origEl.value = def.orig;
+            }
+            if (presetCurrs.includes(Number(pages.pageState.formDraft.currentMileage))) {
+              pages.pageState.formDraft.currentMileage = def.curr;
+              const currEl = document.getElementById('vf-curr-mil');
+              if (currEl) currEl.value = def.curr;
+            }
+            if (presetCCs.includes(String(pages.pageState.formDraft.engineCC || '').trim())) {
+              pages.pageState.formDraft.engineCC = def.cc;
+              const ccEl = document.getElementById('vf-cc');
+              if (ccEl) ccEl.value = def.cc;
+            }
+            if (presetSeats.includes(String(pages.pageState.formDraft.seating || '').trim())) {
+              pages.pageState.formDraft.seating = def.seat;
+              const seatEl = document.getElementById('vf-seating');
+              if (seatEl) seatEl.value = def.seat;
+            }
             updateWizardMileageLive();
           }
         }
@@ -1212,6 +1260,13 @@
       // Maintenance & Bill Upload Submit
       if (e.target.id === 'analytics-job-form') {
         const vid = e.target.dataset.vehicleId;
+        const workInput = document.getElementById('ana-job-work');
+        const workText = workInput ? workInput.value.trim() : '';
+        if (!workText) {
+          if (workInput) workInput.focus();
+          ui.showToast('Please enter a Repair / Work Summary description.', 'error');
+          return;
+        }
         const jcInput = document.getElementById('ana-job-card-file');
         const billInput = document.getElementById('ana-bill-file');
         const jcFile = jcInput && jcInput.files ? jcInput.files[0] : null;
@@ -1225,7 +1280,7 @@
             date: document.getElementById('ana-job-date').value,
             workshop: document.getElementById('ana-job-workshop').value,
             cost: Number(document.getElementById('ana-job-cost').value),
-            work: document.getElementById('ana-job-work').value,
+            work: workText,
             markUnderMaintenance: document.getElementById('ana-mark-maint').checked,
             jobCardFile: jobCardObj,
             billFile: billObj
@@ -1305,12 +1360,54 @@
       }
     });
 
-    // GPS Pan & Wheel Zoom
+    // Keyboard support for accessible photo lightbox boxes & expired signed image auto-recovery
+    pageContent.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        const zoomBox = e.target.closest('[data-zoom-photo]');
+        if (zoomBox) {
+          e.preventDefault();
+          const [vid, category] = zoomBox.dataset.zoomPhoto.split(':');
+          ui.openPhotoLightbox(vid, category);
+        }
+      }
+    });
+
+    pageContent.addEventListener(
+      'error',
+      async (e) => {
+        const img = e.target;
+        if (!img || img.tagName !== 'IMG' || img.dataset.signRetried === '1') return;
+        const src = img.getAttribute('src') || '';
+        if (src.includes('/storage/v1/object/') && global.MTSupabase && global.MTSupabase.refreshSignedUrl) {
+          img.dataset.signRetried = '1';
+          const fresh = await global.MTSupabase.refreshSignedUrl(src);
+          if (fresh && fresh !== src) img.src = fresh;
+        }
+      },
+      true
+    );
+
+    // GPS Pan (Mouse + Touch) & Wheel Zoom
+    const applyGpsCanvasTransform = () => {
+      const canvas = document.getElementById('gps-map-canvas');
+      if (canvas) {
+        canvas.style.transform = `translate(${gpsMap.gpsUIState.panX}px, ${gpsMap.gpsUIState.panY}px) scale(${gpsMap.gpsUIState.zoom})`;
+      }
+      const popup = document.querySelector('.gps-popup-card');
+      if (popup) {
+        const invScale = Number((1 / Math.max(0.5, gpsMap.gpsUIState.zoom || 1)).toFixed(3));
+        const txBase = popup.style.transform.includes('14px') ? 'translate(-50%, 14px)' : 'translate(-50%, -108%)';
+        popup.style.transform = `${txBase} scale(${invScale})`;
+      }
+    };
+
     pageContent.addEventListener('mousedown', (e) => {
       if (currentRoute !== '/gps') return;
       const vp = e.target.closest('#gps-map-viewport');
       if (!vp || e.target.closest('.gps-marker, .gps-popup-card, .gps-zoom-controls')) return;
       gpsMap.gpsUIState.isDragging = true;
+      const canvas = document.getElementById('gps-map-canvas');
+      if (canvas) canvas.style.transition = 'none';
       gpsMap.gpsUIState.dragStartX = e.clientX - gpsMap.gpsUIState.panX;
       gpsMap.gpsUIState.dragStartY = e.clientY - gpsMap.gpsUIState.panY;
     });
@@ -1319,14 +1416,48 @@
       if (!gpsMap.gpsUIState.isDragging || currentRoute !== '/gps') return;
       gpsMap.gpsUIState.panX = e.clientX - gpsMap.gpsUIState.dragStartX;
       gpsMap.gpsUIState.panY = e.clientY - gpsMap.gpsUIState.dragStartY;
-      const canvas = document.getElementById('gps-map-canvas');
-      if (canvas) {
-        canvas.style.transform = `translate(${gpsMap.gpsUIState.panX}px, ${gpsMap.gpsUIState.panY}px) scale(${gpsMap.gpsUIState.zoom})`;
-      }
+      applyGpsCanvasTransform();
     });
 
     window.addEventListener('mouseup', () => {
       gpsMap.gpsUIState.isDragging = false;
+      const canvas = document.getElementById('gps-map-canvas');
+      if (canvas) canvas.style.transition = '';
+    });
+
+    pageContent.addEventListener(
+      'touchstart',
+      (e) => {
+        if (currentRoute !== '/gps' || e.touches.length !== 1) return;
+        const vp = e.target.closest('#gps-map-viewport');
+        if (!vp || e.target.closest('.gps-marker, .gps-popup-card, .gps-zoom-controls')) return;
+        const t = e.touches[0];
+        gpsMap.gpsUIState.isDragging = true;
+        const canvas = document.getElementById('gps-map-canvas');
+        if (canvas) canvas.style.transition = 'none';
+        gpsMap.gpsUIState.dragStartX = t.clientX - gpsMap.gpsUIState.panX;
+        gpsMap.gpsUIState.dragStartY = t.clientY - gpsMap.gpsUIState.panY;
+      },
+      { passive: true }
+    );
+
+    pageContent.addEventListener(
+      'touchmove',
+      (e) => {
+        if (!gpsMap.gpsUIState.isDragging || currentRoute !== '/gps' || e.touches.length !== 1) return;
+        e.preventDefault();
+        const t = e.touches[0];
+        gpsMap.gpsUIState.panX = t.clientX - gpsMap.gpsUIState.dragStartX;
+        gpsMap.gpsUIState.panY = t.clientY - gpsMap.gpsUIState.dragStartY;
+        applyGpsCanvasTransform();
+      },
+      { passive: false }
+    );
+
+    pageContent.addEventListener('touchend', () => {
+      gpsMap.gpsUIState.isDragging = false;
+      const canvas = document.getElementById('gps-map-canvas');
+      if (canvas) canvas.style.transition = '';
     });
 
     pageContent.addEventListener(
@@ -1336,10 +1467,7 @@
         e.preventDefault();
         const delta = e.deltaY < 0 ? 0.15 : -0.15;
         gpsMap.gpsUIState.zoom = Math.max(0.8, Math.min(2.6, Number((gpsMap.gpsUIState.zoom + delta).toFixed(2))));
-        const canvas = document.getElementById('gps-map-canvas');
-        if (canvas) {
-          canvas.style.transform = `translate(${gpsMap.gpsUIState.panX}px, ${gpsMap.gpsUIState.panY}px) scale(${gpsMap.gpsUIState.zoom})`;
-        }
+        applyGpsCanvasTransform();
       },
       { passive: false }
     );
@@ -1520,8 +1648,8 @@
         const errBox = document.getElementById('cp-modal-error');
         const btn = document.getElementById('cp-submit-btn');
 
-        if (!newPwd || newPwd.length < 6) {
-          errBox.textContent = 'Password must be at least 6 characters.';
+        if (!newPwd || newPwd.length < 8) {
+          errBox.textContent = 'Password must be at least 8 characters.';
           errBox.classList.remove('hidden');
           return;
         }

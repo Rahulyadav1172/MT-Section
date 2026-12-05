@@ -260,6 +260,19 @@
       .join('');
   }
 
+  function resetUIState() {
+    gpsUIState.deptFilter = 'all';
+    gpsUIState.statusFilter = 'all';
+    gpsUIState.search = '';
+    gpsUIState.selectedVehicleId = null;
+    gpsUIState.sidebarCollapsed = false;
+    gpsUIState.liveStream = true;
+    gpsUIState.zoom = 1.0;
+    gpsUIState.panX = 0;
+    gpsUIState.panY = 0;
+    gpsUIState.isDragging = false;
+  }
+
   function renderGpsPage() {
     const container = document.getElementById('page-content');
     if (!container) return;
@@ -292,6 +305,24 @@
       if (kpiIdle) kpiIdle.textContent = `${stats.idle} Idle`;
       if (kpiStopped) kpiStopped.textContent = `${stats.stopped} Stopped`;
 
+      const deptSel = document.getElementById('gps-dept-filter');
+      if (deptSel && document.activeElement !== deptSel) {
+        const opts = deptSel.options;
+        if (opts[0]) opts[0].textContent = `All Depts (${stats.total})`;
+        if (opts[1]) opts[1].textContent = `Civil Police (${stats.byDept['Civil Police']})`;
+        if (opts[2]) opts[2].textContent = `Traffic (${stats.byDept['Traffic Police']})`;
+        if (opts[3]) opts[3].textContent = `UP 112 (${stats.byDept['UP 112 (PRV)']})`;
+        deptSel.value = gpsUIState.deptFilter;
+      }
+      const statSel = document.getElementById('gps-status-filter');
+      if (statSel && document.activeElement !== statSel) {
+        const opts = statSel.options;
+        if (opts[1]) opts[1].textContent = `Moving (${stats.moving})`;
+        if (opts[2]) opts[2].textContent = `Idle (${stats.idle})`;
+        if (opts[3]) opts[3].textContent = `Stopped (${stats.stopped})`;
+        statSel.value = gpsUIState.statusFilter;
+      }
+
       const wsGrid = document.getElementById('gps-workspace-grid');
       if (wsGrid) wsGrid.classList.toggle('sidebar-collapsed', Boolean(gpsUIState.sidebarCollapsed));
       const colBtn = document.getElementById('gps-collapse-sidebar-btn');
@@ -302,6 +333,12 @@
         stBtn.innerHTML = `<span class="live-dot ${gpsUIState.liveStream ? 'pulsing' : ''}"></span> ${gpsUIState.liveStream ? 'Live Stream: ON (3s)' : 'Live Stream: Paused'}`;
       }
 
+      const activeEl = document.activeElement;
+      const focusedSelectId = activeEl && activeEl.dataset ? activeEl.dataset.gpsSelect : null;
+      const focusedInUnitList = focusedSelectId && activeEl.closest('#gps-unit-list');
+      const focusedInMarkers = focusedSelectId && activeEl.closest('#gps-markers-layer');
+      const focusedPopupClose = activeEl && activeEl.id === 'gps-popup-close';
+
       const prevScrollTop = existingListEl.scrollTop;
       existingListEl.innerHTML = renderUnitListHTML(liveList);
       existingListEl.scrollTop = prevScrollTop;
@@ -309,6 +346,15 @@
       existingCanvas.style.transform = `translate(${gpsUIState.panX}px, ${gpsUIState.panY}px) scale(${gpsUIState.zoom})`;
       existingMarkersLayer.innerHTML = renderMarkersHTML(liveList, posMap);
       existingPopupSlot.innerHTML = renderPopupCard(selectedItem, posMap);
+
+      if (focusedPopupClose) {
+        const closeBtn = document.getElementById('gps-popup-close');
+        if (closeBtn) closeBtn.focus();
+      } else if (focusedSelectId && (focusedInUnitList || focusedInMarkers)) {
+        const scopeEl = focusedInUnitList ? existingListEl : existingMarkersLayer;
+        const targetBtn = scopeEl.querySelector(`[data-gps-select="${focusedSelectId}"]`);
+        if (targetBtn) targetBtn.focus();
+      }
       return;
     }
 
@@ -405,6 +451,7 @@
 
   global.MTGpsMap = {
     gpsUIState,
-    renderGpsPage
+    renderGpsPage,
+    resetUIState
   };
 })(window);

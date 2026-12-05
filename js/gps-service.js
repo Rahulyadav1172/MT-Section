@@ -193,6 +193,15 @@
     webhookLogs.length = 0;
   }
 
+  function deriveUniqueImei(vehicleId) {
+    let h = 0;
+    const s = String(vehicleId || '');
+    for (let i = 0; i < s.length; i++) {
+      h = (h * 31 + s.charCodeAt(i)) % 9000000;
+    }
+    return `86429004${String(100000 + h).slice(0, 7)}`;
+  }
+
   function initTelemetry(vehicles) {
     const activeIds = new Set(vehicles.map((v) => v.id));
     telemetryMap.forEach((_, vid) => {
@@ -209,6 +218,12 @@
           existing.speedKmh = 0;
           existing.ignition = false;
           existing.gpsStatus = 'Stopped';
+          existing.forcedStopped = true;
+        } else if (v.status === 'Active' && existing.forcedStopped) {
+          existing.forcedStopped = false;
+          existing.speedKmh = 18 + ((idx * 7) % 42);
+          existing.ignition = true;
+          existing.gpsStatus = 'Moving';
         }
         return;
       }
@@ -237,13 +252,14 @@
       telemetryMap.set(v.id, {
         vehicleId: v.id,
         regNo: v.regNo,
-        imei: `86429004${String(100000 + idx * 73).slice(0, 7)}`,
+        imei: deriveUniqueImei(v.id),
         provider: idx % 3 === 0 ? 'AIS-140' : idx % 3 === 1 ? 'Teltonika' : 'Traccar',
         lat: pos.lat,
         lng: pos.lng,
         speedKmh,
         ignition,
         gpsStatus,
+        forcedStopped: v.status !== 'Active',
         headingDeg: (idx * 47) % 360,
         landmark: base.area,
         lastPing: new Date(Date.now() - (idx % 6) * 22000).toISOString()

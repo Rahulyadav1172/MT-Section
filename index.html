@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' data: blob: https://*.supabase.co wss://*.supabase.co; frame-src 'self' data: blob: https://*.supabase.co; object-src 'none'; base-uri 'self';" />
   <title>Ayodhya Police MT Branch — Digital Fleet Management System (mt.ayodhyapolice.in)</title>
   <link rel="icon" type="image/png" href="assets/up-police-logo.png" />
   <link rel="stylesheet" href="styles/theme.css" />
@@ -65,13 +66,13 @@
           <div class="form-group">
             <label for="recovery-new-password">New Password</label>
             <div class="password-input-wrap">
-              <input type="password" id="recovery-new-password" autocomplete="new-password" placeholder="Minimum 6 characters" minlength="6" required />
+              <input type="password" id="recovery-new-password" autocomplete="new-password" placeholder="Minimum 8 characters" minlength="8" required />
               <button type="button" id="toggle-recovery-pwd-btn" class="icon-btn-inline" aria-label="Show new password">Show</button>
             </div>
           </div>
           <div class="form-group">
             <label for="recovery-confirm-password">Confirm New Password</label>
-            <input type="password" id="recovery-confirm-password" autocomplete="new-password" placeholder="Re-enter New Password" minlength="6" required />
+            <input type="password" id="recovery-confirm-password" autocomplete="new-password" placeholder="Re-enter New Password" minlength="8" required />
           </div>
           <div id="recovery-update-status" class="form-error hidden" role="alert"></div>
           <button type="submit" id="recovery-submit-btn" class="btn btn-primary btn-block btn-lg">

@@ -298,7 +298,7 @@
                 <span>${escapeHTML(cat.label)}</span>
                 <span class="photo-cat-badge">${escapeHTML(cat.badge)}</span>
               </div>
-              <div class="photo-thumb-box ${photo ? 'is-zoomable' : ''}" ${photo ? `data-zoom-photo="${escapeHTML(mode === 'form' ? '__draft__' : vehicleId)}:${cat.key}" title="Click to enlarge"` : ''}>
+              <div class="photo-thumb-box ${photo ? 'is-zoomable' : ''}" ${photo ? `role="button" tabindex="0" data-zoom-photo="${escapeHTML(mode === 'form' ? '__draft__' : vehicleId)}:${cat.key}" title="Click or press Enter to enlarge" aria-label="View ${escapeHTML(cat.label)} full size"` : ''}>
                 ${
                   photo
                     ? `<img src="${escapeHTML(photo.dataUrl)}" alt="${escapeHTML(cat.label)}" />`
@@ -450,6 +450,42 @@
     };
   }
 
+  function renderExpenseTimelineHTML(v, filteredItems, canLog) {
+    if (filteredItems.length === 0) {
+      return `<div class="timeline-item" style="color:#64748b;text-align:center;">No maintenance job cards logged for this period.</div>`;
+    }
+    return filteredItems
+      .map(
+        (j) => `
+            <div class="timeline-item">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-weight:700;color:#0b1f3a;">
+                <span>${escapeHTML(j.id)} • ${escapeHTML(j.date)}</span>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <span>₹${formatNumber(j.cost)} (${escapeHTML(j.state)})</span>
+                  <button type="button" class="btn btn-outline btn-xs" data-print-job="${escapeHTML(v.id)}:${escapeHTML(j.id)}">Print Card</button>
+                  ${
+                    canLog && j.state === 'In Progress'
+                      ? `<button type="button" class="btn btn-primary btn-xs" data-complete-job="${escapeHTML(v.id)}:${escapeHTML(j.id)}">Mark Completed</button>`
+                      : ''
+                  }
+                </div>
+              </div>
+              <div style="margin-top:4px;font-weight:600;">${escapeHTML(j.work)}</div>
+              <div style="font-size:0.75rem;color:#64748b;margin-top:2px;">Workshop: ${escapeHTML(j.workshop)}</div>
+              ${
+                j.jobCardFile || j.billFile
+                  ? `<div style="margin-top:7px;display:flex;flex-wrap:wrap;gap:6px;">
+                      ${j.jobCardFile ? `<button type="button" class="attachment-chip" data-view-attachment="${escapeHTML(v.id)}:${escapeHTML(j.id)}:jobCardFile">&#128196; Job Card: ${escapeHTML(j.jobCardFile.name)}</button>` : ''}
+                      ${j.billFile ? `<button type="button" class="attachment-chip" data-view-attachment="${escapeHTML(v.id)}:${escapeHTML(j.id)}:billFile">&#129534; Repair Bill: ${escapeHTML(j.billFile.name)}</button>` : ''}
+                    </div>`
+                  : ''
+              }
+            </div>
+          `
+      )
+      .join('');
+  }
+
   function renderExpenseHistoryPanel(v, yearFilter = 'all', canLog = true) {
     const exp = computeExpenseSummary(v.maintenanceHistory, v.odometer);
     const effectiveFilter = yearFilter !== 'all' && !exp.years.includes(yearFilter) ? 'all' : yearFilter;
@@ -472,7 +508,7 @@
           <div class="expense-kpi-card"><span>5-Yr Rolling Spend</span><strong>₹${formatNumber(exp.fiveYearCost)}</strong></div>
           <div class="expense-kpi-card"><span>Year ${exp.currentYear} Spend</span><strong>₹${formatNumber(exp.thisYearCost)}</strong></div>
           <div class="expense-kpi-card"><span>Avg Expense / Year</span><strong>₹${formatNumber(exp.avgAnnual)}</strong></div>
-          <div class="expense-kpi-card"><span>${effectiveFilter === 'all' ? 'Repair Cost / km' : `Filtered (${effectiveFilter})`}</span><strong>${effectiveFilter === 'all' ? `₹${exp.costPerKm.toFixed(2)}/km` : `₹${formatNumber(filteredTotal)} (${filteredItems.length})`}</strong></div>
+          <div class="expense-kpi-card"><span id="expense-filtered-kpi-title">${effectiveFilter === 'all' ? 'Repair Cost / km' : `Filtered (${effectiveFilter})`}</span><strong id="expense-filtered-kpi-val">${effectiveFilter === 'all' ? `₹${exp.costPerKm.toFixed(2)}/km` : `₹${formatNumber(filteredTotal)} (${filteredItems.length})`}</strong></div>
         </div>
 
         ${
@@ -500,7 +536,7 @@
                 <div style="font-size:0.8rem;font-weight:800;text-transform:uppercase;color:#0b1f3a;margin-bottom:10px;">+ Upload Digital Job Card &amp; Repair Bill</div>
                 <div class="form-grid-2">
                   <div class="form-group"><label for="ana-job-date">Service / Bill Date</label><input type="date" id="ana-job-date" value="${todayISO}" required /></div>
-                  <div class="form-group"><label for="ana-job-cost">Total Repair Cost (INR)</label><input type="number" id="ana-job-cost" min="0" value="4200" required /></div>
+                  <div class="form-group"><label for="ana-job-cost">Total Repair Cost (INR)</label><input type="number" id="ana-job-cost" step="0.01" min="0" value="4200" required /></div>
                   <div class="form-group"><label for="ana-job-workshop">Workshop Details</label><input type="text" id="ana-job-workshop" value="Police Lines MT Workshop, Ayodhya" required /></div>
                   <div class="form-group"><label for="ana-job-work">Repair / Work Summary</label><input type="text" id="ana-job-work" placeholder="e.g., Clutch plate replacement & service" required /></div>
                   <div class="form-group"><label for="ana-job-card-file">Digital Job Card (PDF / Image)</label><div class="bill-upload-box"><input type="file" id="ana-job-card-file" accept="image/*,.pdf,application/pdf" /></div></div>
@@ -514,41 +550,8 @@
             : ''
         }
 
-        <div class="timeline-list">
-          ${
-            filteredItems.length === 0
-              ? `<div class="timeline-item" style="color:#64748b;text-align:center;">No maintenance job cards logged for this period.</div>`
-              : filteredItems
-                  .map(
-                    (j) => `
-            <div class="timeline-item">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-weight:700;color:#0b1f3a;">
-                <span>${escapeHTML(j.id)} • ${escapeHTML(j.date)}</span>
-                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                  <span>₹${formatNumber(j.cost)} (${escapeHTML(j.state)})</span>
-                  <button type="button" class="btn btn-outline btn-xs" data-print-job="${escapeHTML(v.id)}:${escapeHTML(j.id)}">Print Card</button>
-                  ${
-                    canLog && j.state === 'In Progress'
-                      ? `<button type="button" class="btn btn-primary btn-xs" data-complete-job="${escapeHTML(v.id)}:${escapeHTML(j.id)}">Mark Completed</button>`
-                      : ''
-                  }
-                </div>
-              </div>
-              <div style="margin-top:4px;font-weight:600;">${escapeHTML(j.work)}</div>
-              <div style="font-size:0.75rem;color:#64748b;margin-top:2px;">Workshop: ${escapeHTML(j.workshop)}</div>
-              ${
-                j.jobCardFile || j.billFile
-                  ? `<div style="margin-top:7px;display:flex;flex-wrap:wrap;gap:6px;">
-                      ${j.jobCardFile ? `<button type="button" class="attachment-chip" data-view-attachment="${escapeHTML(v.id)}:${escapeHTML(j.id)}:jobCardFile">&#128196; Job Card: ${escapeHTML(j.jobCardFile.name)}</button>` : ''}
-                      ${j.billFile ? `<button type="button" class="attachment-chip" data-view-attachment="${escapeHTML(v.id)}:${escapeHTML(j.id)}:billFile">&#129534; Repair Bill: ${escapeHTML(j.billFile.name)}</button>` : ''}
-                    </div>`
-                  : ''
-              }
-            </div>
-          `
-                  )
-                  .join('')
-          }
+        <div id="expense-timeline-list" class="timeline-list">
+          ${renderExpenseTimelineHTML(v, filteredItems, canLog)}
         </div>
       </div>
     `;
@@ -575,7 +578,7 @@
                   <div class="form-group"><label for="fl-slip">Fuel Slip Ref</label><input type="text" id="fl-slip" placeholder="e.g., SLIP-8842" /></div>
                 </div>
                 <div class="form-group"><label for="fl-notes">Duty / Remarks</label><input type="text" id="fl-notes" placeholder="e.g., Sector patrol duty" /></div>
-                <div id="fl-live-preview" class="hidden" style="font-size:0.79rem;color:#334155;margin-bottom:10px;padding:7px 10px;background:#fff;border:1px solid #e2e8f0;border-radius:6px;"></div>
+                <div id="fl-live-preview" class="hidden live-calc-strip" style="margin-bottom:10px;"></div>
                 <div style="display:flex;justify-content:flex-end;"><button type="submit" class="btn btn-gold btn-sm">Reconcile &amp; Save Fuel Entry</button></div>
               </form>`
             : ''
@@ -774,11 +777,11 @@
         <form id="change-password-modal-form" novalidate>
           <div class="form-group">
             <label for="cp-new-password">New Password</label>
-            <input type="password" id="cp-new-password" autocomplete="new-password" placeholder="Minimum 6 characters" minlength="6" required />
+            <input type="password" id="cp-new-password" autocomplete="new-password" placeholder="Minimum 8 characters" minlength="8" required />
           </div>
           <div class="form-group">
             <label for="cp-confirm-password">Confirm New Password</label>
-            <input type="password" id="cp-confirm-password" autocomplete="new-password" placeholder="Re-enter New Password" minlength="6" required />
+            <input type="password" id="cp-confirm-password" autocomplete="new-password" placeholder="Re-enter New Password" minlength="8" required />
           </div>
           <div id="cp-modal-error" class="form-error hidden" role="alert"></div>
           <div class="modal-actions-bar">
@@ -886,6 +889,7 @@
     renderConditionPhotoCards,
     renderMileageAnalyticsPanel,
     renderExpenseHistoryPanel,
+    renderExpenseTimelineHTML,
     renderFuelLogbookPanel,
     computeExpenseSummary,
     dateLabelWithPill,

@@ -196,6 +196,7 @@
   };
 
   function getISTDateISO(refDate = new Date()) {
+    if (refDate === null || refDate === undefined || refDate === '') return '';
     const d = refDate instanceof Date ? refDate : new Date(refDate);
     if (Number.isNaN(d.getTime())) return '';
     try {
@@ -236,6 +237,7 @@
 
   function addDaysISO(baseDate, offsetDays) {
     const baseISO = getISTDateISO(baseDate);
+    if (!baseISO) return '';
     const d = new Date(baseISO + 'T00:00:00Z');
     d.setUTCDate(d.getUTCDate() + offsetDays);
     return d.toISOString().slice(0, 10);
@@ -266,6 +268,18 @@
 
     const evaluated = entries.map((entry) => {
       const daysLeft = daysBetweenISO(entry.date, refDate);
+      if (Number.isNaN(daysLeft)) {
+        expiredCount += 1;
+        return {
+          key: entry.key,
+          label: entry.label,
+          shortLabel: entry.shortLabel,
+          date: entry.date || 'Not set',
+          daysLeft: -1,
+          health: 'expired',
+          tier: 'expired'
+        };
+      }
       if (daysLeft < minDays) minDays = daysLeft;
       let health = 'valid';
       let tier = 'valid';
@@ -374,9 +388,10 @@
     const hasCurr = rawCurr !== undefined && rawCurr !== null && rawCurr !== '' && Number.isFinite(parsedCurr);
     const current = hasCurr ? Math.max(0, parsedCurr) : original;
     const thresholdPct = Math.max(1, Math.min(80, Number(vehicle.mileageThresholdPct) || 20));
-    const dropPct = Number((((original - current) / original) * 100).toFixed(1));
+    const rawDropPct = ((original - current) / original) * 100;
+    const dropPct = Number(rawDropPct.toFixed(1));
     const minAcceptable = Number((original * (1 - thresholdPct / 100)).toFixed(1));
-    const isPoorPerforming = dropPct >= thresholdPct || current < minAcceptable;
+    const isPoorPerforming = rawDropPct >= thresholdPct;
     const unitLabel = 'km/L';
     const varianceLabel =
       dropPct > 0 ? `-${dropPct}% drop` : dropPct < 0 ? `+${Math.abs(dropPct)}% better` : '0% variance';

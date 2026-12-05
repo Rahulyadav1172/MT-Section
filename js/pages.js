@@ -16,6 +16,7 @@
     lastProfileVehicleId: null,
     profileTab: 'overview', // 'overview' | 'allocation' | 'maintenance' | 'mileage'
     expenseYear: 'all',
+    maintExpenseYear: 'all',
     formStep: 1,
     formDraft: {},
     maintSelectedVehicleId: null,
@@ -31,9 +32,20 @@
 
   // ==================== PAGE 1: DASHBOARD (/dashboard) ====================
   function renderDashboardPage() {
+    const syncStatus = store.state.syncStatus || {};
+    if (syncStatus.syncing && store.state.vehicles.length === 0) {
+      return `
+        <div class="page-card" style="text-align:center;padding:48px 20px;">
+          <div style="font-size:1.05rem;font-weight:800;color:#0b1f3a;margin-bottom:6px;">Loading Ayodhya District Police Fleet...</div>
+          <p style="margin:0;font-size:0.85rem;color:#475569;">Syncing 222+ vehicle records, maintenance history, and compliance alerts from database.</p>
+        </div>
+      `;
+    }
     const kpis = store.getKPIs();
     const matrix = store.getDeptMatrix();
     const { items: alerts } = store.getComplianceReminders();
+    const fuelSummary = store.getFuelReconciliationSummary();
+    const poorPerfCount = store.state.vehicles.filter((v) => evaluateMileage(v).isPoorPerforming).length;
     const activePct = kpis.total ? Math.round((kpis.active / kpis.total) * 100) : 0;
 
     const deptColors = {
@@ -45,6 +57,23 @@
     const topAlerts = alerts.slice(0, 5);
 
     return `
+      <!-- Fleet Operational Health Strip (Fuel & Mileage Risks) -->
+      ${
+        poorPerfCount > 0 || fuelSummary.discrepancyCount > 0
+          ? `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
+              ${
+                poorPerfCount > 0
+                  ? `<a href="#/maintenance" class="poor-perf-pill" style="text-decoration:none;">&#9888; ${poorPerfCount} Poor Performing / High Fuel Vehicles &rarr;</a>`
+                  : ''
+              }
+              ${
+                fuelSummary.discrepancyCount > 0
+                  ? `<a href="#/fuel" class="fuel-status-badge fuel-status-discrepancy" style="padding:5px 11px;text-decoration:none;">&#9981; ${fuelSummary.discrepancyCount} Fuel Log Discrepancies Flagged &rarr;</a>`
+                  : ''
+              }
+            </div>`
+          : ''
+      }
       <!-- 4 KPI Summary Cards -->
       <section class="kpi-grid" aria-label="Fleet Summary Metrics">
         <a href="#/fleet" class="kpi-card kpi-navy" data-dash-kpi="all">
@@ -146,7 +175,7 @@
                     .map((it) => {
                       const urgent = it.daysLeft <= 7;
                       return `
-                      <div class="timeline-item" style="border-left-color:${urgent ? '#dc2626' : '#d97706'};display:flex;justify-content:space-between;align-items:center;gap:10px;">
+                      <div class="timeline-item" style="border-left-color:${urgent ? '#dc2626' : '#d97706'};display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
                         <div>
                           <div><span class="reg-plate" style="font-size:0.74rem;margin-right:6px;">${escapeHTML(it.regNo)}</span><strong>${escapeHTML(it.docLabel)}</strong></div>
                           <div style="font-size:0.74rem;color:#475569;margin-top:2px;">
@@ -243,7 +272,7 @@
         </div>
         <div style="display:flex;gap:8px;align-items:center;">
           <button type="button" id="fleet-reset-btn" class="btn btn-ghost btn-sm">Reset</button>
-          <a href="#/fleet/add" class="btn btn-gold btn-sm">+ Add Vehicle</a>
+          ${store.can('addVehicle') ? `<a href="#/fleet/add" class="btn btn-gold btn-sm">+ Add Vehicle</a>` : ''}
         </div>
       </section>
 
@@ -278,7 +307,14 @@
       </div>
 
       ${
-        totalFiltered === 0
+        store.state.syncStatus.syncing && store.state.vehicles.length === 0
+          ? `<div class="empty-state-box"><h3>Syncing Fleet Directory...</h3><p style="color:#475569;font-size:0.86rem;">Please wait while vehicle records are loaded from Supabase.</p></div>`
+          : store.state.vehicles.length === 0
+          ? `<div class="empty-state-box">
+              <h3>No Vehicles Registered in Fleet</h3>
+              ${store.can('addVehicle') ? `<a href="#/fleet/add" class="btn btn-gold btn-sm">+ Add First Vehicle</a>` : ''}
+            </div>`
+          : totalFiltered === 0
           ? `<div class="empty-state-box">
               <h3>No Matching Vehicles</h3>
               <button type="button" id="fleet-reset-empty-btn" class="btn btn-primary btn-sm">Show All Vehicles</button>
@@ -544,6 +580,15 @@
 
   function renderVehicleFormPage(vehicleId = null) {
     const isEdit = Boolean(vehicleId);
+    if (isEdit && !store.getVehicleById(vehicleId)) {
+      return `
+        <div class="page-card" style="text-align:center;padding:42px;">
+          <h2>Vehicle Not Found</h2>
+          <p style="color:#64748b;">The vehicle you tried to edit could not be found in the fleet registry.</p>
+          <a href="#/fleet" class="btn btn-primary btn-sm">&larr; Back to Fleet Directory</a>
+        </div>
+      `;
+    }
     const d = pageState.formDraft;
     const step = pageState.formStep;
     const unitOptions = UNITS[d.department] || UNITS['Civil Police'];
@@ -703,11 +748,15 @@
         <section class="page-card">
           <div class="page-card-head">
             <h2>Log Job Card &amp; 5-Year History</h2>
-            <select id="maint-page-vehicle-select" class="mt-select mt-select-sm">
-              ${vehicles.map((v) => `<option value="${escapeHTML(v.id)}" ${selectedV && v.id === selectedV.id ? 'selected' : ''}>${escapeHTML(v.regNo)} — ${escapeHTML(v.fullName)}</option>`).join('')}
+            <select id="maint-page-vehicle-select" class="mt-select mt-select-sm" ${vehicles.length === 0 ? 'disabled' : ''}>
+              ${
+                vehicles.length === 0
+                  ? `<option value="">No vehicles registered</option>`
+                  : vehicles.map((v) => `<option value="${escapeHTML(v.id)}" ${selectedV && v.id === selectedV.id ? 'selected' : ''}>${escapeHTML(v.regNo)} — ${escapeHTML(v.fullName)}</option>`).join('')
+              }
             </select>
           </div>
-          ${selectedV ? ui.renderExpenseHistoryPanel(selectedV, pageState.expenseYear, canLogMaint) : ''}
+          ${selectedV ? ui.renderExpenseHistoryPanel(selectedV, pageState.maintExpenseYear, canLogMaint) : `<div style="padding:18px;color:#64748b;text-align:center;">No vehicles available in registry.</div>`}
         </section>
 
         <div style="display:grid;gap:18px;align-content:start;">
@@ -755,7 +804,7 @@
                       .map((v) => {
                         const mil = evaluateMileage(v);
                         return `
-                  <div class="timeline-item" style="border-left-color:#dc2626;background:#fff5f5;display:flex;justify-content:space-between;align-items:center;gap:10px;">
+                  <div class="timeline-item" style="border-left-color:#dc2626;background:#fff5f5;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
                     <div>
                       <div><span class="reg-plate" style="margin-right:6px;">${escapeHTML(v.regNo)}</span><strong>${escapeHTML(v.fullName)}</strong></div>
                       <div style="font-size:0.76rem;color:#b91c1c;font-weight:700;margin-top:3px;">
@@ -872,16 +921,16 @@
                   <div id="ffl-live-preview" class="hidden live-calc-strip" style="margin-bottom:12px;"></div>
                   <button type="submit" class="btn btn-gold btn-block">Reconcile &amp; Record Fuel Entry</button>
                 </form>`
-              : ''
+              : `<div style="padding:18px;color:#64748b;text-align:center;">No vehicles registered in fleet yet.</div>`
           }
         </section>
 
         <section class="page-card">
           <div class="page-card-head">
             <h2>Fleet Fuel Logbook (${allFuelRows.length})</h2>
-            <button type="button" id="fuel-export-csv-btn" class="btn btn-outline btn-xs">Export Fuel CSV</button>
+            ${allFuelRows.length > 0 && store.can('exportData') ? `<button type="button" id="fuel-export-csv-btn" class="btn btn-outline btn-xs">Export Fuel CSV</button>` : ''}
           </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr 1.2fr;gap:8px;margin-bottom:12px;" class="form-grid-3">
+          <div class="form-grid-3" style="gap:8px;margin-bottom:12px;">
             <select id="fuel-filter-dept" class="mt-select mt-select-sm">
               <option value="all" ${pageState.fuelFilterDept === 'all' ? 'selected' : ''}>All Depts</option>
               ${DEPARTMENTS.map((d) => `<option value="${escapeHTML(d)}" ${pageState.fuelFilterDept === d ? 'selected' : ''}>${escapeHTML(d)}</option>`).join('')}
@@ -941,7 +990,7 @@
             <button type="button" class="tier-pill-btn tier-30d ${activeTier === '30d' ? 'active' : ''}" data-reminder-tier="30d">&le; 30 Days (${counts['30d']})</button>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-            <input type="search" id="alerts-search-input" class="mt-select mt-select-sm" style="cursor:text;min-width:170px;" placeholder="Search Reg No, Unit..." value="${escapeHTML(pageState.alertsSearch || '')}" />
+            <input type="search" id="alerts-search-input" class="mt-select mt-select-sm search-compact-input" placeholder="Search Reg No, Unit..." value="${escapeHTML(pageState.alertsSearch || '')}" />
             <select id="alerts-dept-select" class="mt-select mt-select-sm">
               <option value="all" ${activeDept === 'all' ? 'selected' : ''}>All Depts</option>
               ${DEPARTMENTS.map((d) => `<option value="${escapeHTML(d)}" ${activeDept === d ? 'selected' : ''}>${escapeHTML(d)}</option>`).join('')}
@@ -1001,12 +1050,16 @@
               <h2>Full-Fleet Official Reports (${vehicles.length} Vehicles)</h2>
             </div>
           </div>
-          <div style="display:grid;gap:10px;">
-            <button type="button" id="report-fleet-pdf-btn" class="btn btn-gold btn-lg">&#128196; Download Full Fleet Audit Report (PDF)</button>
-            <button type="button" id="report-fleet-csv-btn" class="btn btn-primary btn-lg">&#128202; Download Structured RTC / Excel (CSV)</button>
-            <button type="button" id="report-alerts-csv-btn" class="btn btn-outline btn-sm">&#9888; Export Active Compliance Alerts (CSV)</button>
-            <button type="button" id="report-fuel-csv-btn" class="btn btn-outline btn-sm">&#9981; Export Complete Fuel Ledger (CSV)</button>
-          </div>
+          ${
+            store.can('exportData')
+              ? `<div style="display:grid;gap:10px;">
+                  <button type="button" id="report-fleet-pdf-btn" class="btn btn-gold btn-lg">&#128196; Download Full Fleet Audit Report (PDF)</button>
+                  <button type="button" id="report-fleet-csv-btn" class="btn btn-primary btn-lg">&#128202; Download Structured RTC / Excel (CSV)</button>
+                  <button type="button" id="report-alerts-csv-btn" class="btn btn-outline btn-sm">&#9888; Export Active Compliance Alerts (CSV)</button>
+                  <button type="button" id="report-fuel-csv-btn" class="btn btn-outline btn-sm">&#9981; Export Complete Fuel Ledger (CSV)</button>
+                </div>`
+              : `<div style="padding:14px;color:#64748b;">Fleet exports are restricted for your role.</div>`
+          }
         </section>
 
         <section class="page-card">
@@ -1018,18 +1071,21 @@
           </div>
           <div class="form-group">
             <label for="report-vehicle-select">Select Vehicle</label>
-            <select id="report-vehicle-select" class="mt-select">
-              ${vehicles.map((v) => `<option value="${escapeHTML(v.id)}" ${selectedV && v.id === selectedV.id ? 'selected' : ''}>${escapeHTML(v.regNo)} — ${escapeHTML(v.fullName)} (${escapeHTML(v.department)})</option>`).join('')}
+            <select id="report-vehicle-select" class="mt-select" ${vehicles.length === 0 ? 'disabled' : ''}>
+              ${
+                vehicles.length === 0
+                  ? `<option value="">No vehicles registered</option>`
+                  : vehicles.map((v) => `<option value="${escapeHTML(v.id)}" ${selectedV && v.id === selectedV.id ? 'selected' : ''}>${escapeHTML(v.regNo)} — ${escapeHTML(v.fullName)} (${escapeHTML(v.department)})</option>`).join('')
+              }
             </select>
           </div>
           ${
             selectedV
               ? `<div style="display:grid;gap:10px;">
-                  <button type="button" class="btn btn-gold btn-lg" data-export-vehicle-pdf="${escapeHTML(selectedV.id)}">&#128196; Download ${escapeHTML(selectedV.regNo)} PDF Report</button>
-                  <button type="button" class="btn btn-outline btn-lg" data-export-vehicle-csv="${escapeHTML(selectedV.id)}">&#128202; Download ${escapeHTML(selectedV.regNo)} RTC / Excel (CSV)</button>
+                  ${store.can('exportData') ? `<button type="button" class="btn btn-gold btn-lg" data-export-vehicle-pdf="${escapeHTML(selectedV.id)}">&#128196; Download ${escapeHTML(selectedV.regNo)} PDF Report</button><button type="button" class="btn btn-outline btn-lg" data-export-vehicle-csv="${escapeHTML(selectedV.id)}">&#128202; Download ${escapeHTML(selectedV.regNo)} RTC / Excel (CSV)</button>` : ''}
                   <button type="button" class="btn btn-outline btn-sm" data-print-duty="${escapeHTML(selectedV.id)}">&#128424; Print MT Duty Slip / Gate Pass</button>
                 </div>`
-              : ''
+              : `<div style="padding:12px;color:#64748b;text-align:center;">Select or register a vehicle to generate reports.</div>`
           }
         </section>
       </div>
@@ -1107,9 +1163,9 @@
                          <strong>${escapeHTML(u.officer_name || u.email)}</strong>
                          <span class="dept-pill ${u.role === 'super_admin' ? 'dept-up112' : 'dept-civil'}">${escapeHTML(u.role_title || u.role)}</span>
                        </div>
-                       <div style="font-size:0.75rem;color:#475569;margin-top:2px;">ID: <code>${escapeHTML(u.badge_id || u.username)}</code> • ${escapeHTML(u.email)}</div>
+                       <div style="font-size:0.75rem;color:#475569;margin-top:2px;overflow-wrap:anywhere;">ID: <code>${escapeHTML(u.badge_id || u.username)}</code> • ${escapeHTML(u.email)}</div>
                        <div style="margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                         <select class="mt-select mt-select-sm" id="role-select-${escapeHTML(u.id)}" ${isSelf ? 'disabled' : ''}>
+                         <select class="mt-select mt-select-sm" id="role-select-${escapeHTML(u.id)}" aria-label="Role for ${escapeHTML(u.officer_name || u.email)}" ${isSelf ? 'disabled' : ''}>
                            <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin</option>
                            <option value="super_admin" ${u.role === 'super_admin' ? 'selected' : ''}>Super Admin</option>
                          </select>
@@ -1124,7 +1180,7 @@
                      })
                      .join('')}
                  </div>`
-              : ''
+              : `<div class="page-card-head"><h2>Authorized Officers</h2></div><div style="font-size:0.82rem;color:#64748b;">No officer role records loaded. Click Refresh Fleet Records above to sync directory.</div>`
           }
         </section>
 
@@ -1132,7 +1188,7 @@
           <div class="page-card-head">
             <h2>System Audit Log (${logs.length})</h2>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-              <input type="search" id="admin-audit-search" class="mt-select mt-select-sm" style="cursor:text;min-width:180px;" placeholder="Filter actor or action..." value="${escapeHTML(pageState.auditSearch || '')}" />
+              <input type="search" id="admin-audit-search" class="mt-select mt-select-sm search-compact-input" placeholder="Filter actor or action..." value="${escapeHTML(pageState.auditSearch || '')}" />
               <button type="button" id="admin-audit-export-btn" class="btn btn-outline btn-xs">Export CSV</button>
             </div>
           </div>

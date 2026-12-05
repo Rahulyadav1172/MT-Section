@@ -335,7 +335,12 @@
       return normalizeDataUrlToJpeg(photo.dataUrl);
     }
     try {
-      const res = await fetch(photo.dataUrl);
+      let targetUrl = photo.dataUrl;
+      let res = await fetch(targetUrl);
+      if (!res.ok && global.MTSupabase && global.MTSupabase.refreshSignedUrl) {
+        targetUrl = await global.MTSupabase.refreshSignedUrl(targetUrl);
+        if (targetUrl) res = await fetch(targetUrl);
+      }
       if (!res.ok) return null;
       const blob = await res.blob();
       const rawUrl = await new Promise((resolve) => {
@@ -515,19 +520,22 @@
       ['Latest Log Efficiency', fuelLogs[0] ? `${fuelLogs[0].efficiency} km/L (${fuelLogs[0].date})` : 'No entries']
     ]);
     fuelLogs.slice(0, 15).forEach((f) => {
-      pdf.ensureSpace(24);
       const isDisc = f.reconciliationStatus === 'Discrepancy';
-      pdf.text(
-        pdf.margin + 4,
-        pdf.y,
-        `${f.date} | Slip ${f.slipNo} | ${f.liters} L | ${f.prevOdometer}->${f.odometer} km (${f.distance} km @ ${f.efficiency} km/L) | ${f.reconciliationStatus}`,
-        7.8,
-        isDisc,
-        isDisc ? [0.75, 0.11, 0.11] : [0.15, 0.2, 0.28]
-      );
-      pdf.line(pdf.margin, pdf.y - 6, pdf.pageW - pdf.margin, pdf.y - 6, 0.93, 0.94, 0.96, 0.4);
-      pdf.y -= 15;
+      const rawLine = `${f.date} | Slip ${f.slipNo} | ${f.liters} L | ${f.prevOdometer}->${f.odometer} km (${f.distance} km @ ${f.efficiency} km/L) | ${f.reconciliationStatus}`;
+      const lines = pdf.wrapText(rawLine, 92);
+      pdf.ensureSpace(lines.length * 10 + 10);
+      lines.forEach((ln) => {
+        pdf.text(pdf.margin + 4, pdf.y, ln, 7.6, isDisc, isDisc ? [0.75, 0.11, 0.11] : [0.15, 0.2, 0.28]);
+        pdf.y -= 9.5;
+      });
+      pdf.line(pdf.margin, pdf.y + 3, pdf.pageW - pdf.margin, pdf.y + 3, 0.93, 0.94, 0.96, 0.4);
+      pdf.y -= 5;
     });
+    if (fuelLogs.length > 15) {
+      pdf.ensureSpace(16);
+      pdf.text(pdf.margin + 4, pdf.y, `Note: Showing latest 15 of ${fuelLogs.length} fuel entries (export CSV for complete ledger).`, 7.4, false, [0.39, 0.45, 0.55]);
+      pdf.y -= 14;
+    }
 
     // 6. 5-Year Maintenance & Repair Expense Summary
     pdf.sectionHeader('6. 5-Year Maintenance & Repair Expense History');
@@ -682,7 +690,10 @@
 
   // ==================== 3. STRUCTURED RTC / EXCEL (CSV) EXPORTS ====================
   function escapeCSV(val) {
-    const str = String(val == null ? '' : val);
+    let str = String(val == null ? '' : val);
+    if (/^[=+\-@\t\r]/.test(str) && !/^-\d+(\.\d+)?%?$/.test(str)) {
+      str = `'${str}`;
+    }
     return `"${str.replace(/"/g, '""')}"`;
   }
 
@@ -830,9 +841,20 @@
     const headers = ['Reg No', 'Call Sign', 'Department', 'Unit', 'Driver Name', 'Driver Mobile', 'Alert Category', 'Expiry Date', 'Days Remaining', 'Urgency Tier'];
     const lines = [headers.map(escapeCSV).join(',')];
     (items || []).forEach((it) => {
-      const v = it.vehicle;
+      const v = it.vehicle || it;
       lines.push(
-        [v.regNo, v.callSign, v.department, v.unit, v.driverName, v.driverMobile || '', it.label, it.date, it.daysLeft, it.tier.toUpperCase()]
+        [
+          v.regNo || it.regNo || '',
+          v.callSign || it.callSign || '',
+          v.department || it.department || '',
+          v.unit || it.unit || '',
+          v.driverName || it.driverName || '',
+          v.driverMobile || it.driverMobile || '',
+          it.docLabel || it.label || it.docKey || '',
+          it.date || '',
+          it.daysLeft,
+          String(it.tier || '').toUpperCase()
+        ]
           .map(escapeCSV)
           .join(',')
       );
@@ -872,7 +894,7 @@
       .replace(/>/g, '&gt;');
   }
 
-  function runPrintSheet(html) {
+  async function runPrintSheet(html) {
     let sheet = document.getElementById('print-sheet');
     if (!sheet) {
       sheet = document.createElement('div');
@@ -880,6 +902,24 @@
       document.body.appendChild(sheet);
     }
     sheet.innerHTML = html;
+
+    const imgs = Array.from(sheet.querySelectorAll('img'));
+    if (imgs.length > 0) {
+      await Promise.race([
+        Promise.all(
+          imgs.map((img) =>
+            img.complete
+              ? Promise.resolve()
+              : new Promise((resolve) => {
+                  img.addEventListener('load', resolve, { once: true });
+                  img.addEventListener('error', resolve, { once: true });
+                })
+          )
+        ),
+        new Promise((resolve) => setTimeout(resolve, 1500))
+      ]);
+    }
+
     const cleanup = () => {
       sheet.innerHTML = '';
       global.removeEventListener('afterprint', cleanup);
@@ -941,7 +981,7 @@
           <tr><th>Unit / Station</th><td>${escPrint(v.unit)}</td><th>Driver &amp; PNO</th><td>${escPrint(v.driverName)} (${escPrint(v.driverPNO)})</td></tr>
           <tr><th>Workshop Name</th><td>${escPrint(job.workshop)}</td><th>Estimated / Final Cost</th><td><strong>&#8377;${Number(job.cost || 0).toLocaleString('en-IN')}</strong></td></tr>
           <tr><th>Odometer at Service</th><td>${Number(v.odometer || 0).toLocaleString('en-IN')} km</td><th>Job Card State</th><td>${escPrint(job.state)}</td></tr>
-          <tr><th>Repair / Work Description</th><td colspan="3" style="min-height:64px;padding:10px;">${escPrint(job.work)}</td></tr>
+          <tr><th>Repair / Work Description</th><td colspan="3" style="padding:10px;"><div style="min-height:64px;">${escPrint(job.work)}</div></td></tr>
         </table>
         <div class="print-sign-row">
           <div>Driver / Handover Sign</div>

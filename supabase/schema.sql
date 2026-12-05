@@ -80,6 +80,11 @@ ALTER TABLE public.vehicles DROP CONSTRAINT IF EXISTS vehicles_fuel_type_check;
 ALTER TABLE public.vehicles ADD CONSTRAINT vehicles_fuel_type_check CHECK (fuel_type IN ('Diesel', 'Petrol'));
 CREATE INDEX IF NOT EXISTS idx_vehicles_status ON public.vehicles (status);
 CREATE INDEX IF NOT EXISTS idx_vehicles_poor_perf ON public.vehicles (is_poor_performing);
+CREATE INDEX IF NOT EXISTS idx_vehicles_dept_type ON public.vehicles (department, vehicle_type);
+CREATE INDEX IF NOT EXISTS idx_vehicles_call_sign ON public.vehicles (LOWER(call_sign));
+CREATE INDEX IF NOT EXISTS idx_vehicles_chassis ON public.vehicles (LOWER(chassis_no));
+CREATE INDEX IF NOT EXISTS idx_user_roles_username_lower ON public.user_roles (LOWER(username));
+CREATE INDEX IF NOT EXISTS idx_user_roles_badge_lower ON public.user_roles (LOWER(badge_id));
 
 -- 1.3 Maintenance, Repair & 3-5 Year Expense Logs (with Digital Job Card / Bill URLs)
 CREATE TABLE IF NOT EXISTS public.maintenance_logs (
@@ -99,6 +104,7 @@ CREATE TABLE IF NOT EXISTS public.maintenance_logs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_maint_vehicle_date ON public.maintenance_logs (vehicle_id, service_date DESC);
+CREATE INDEX IF NOT EXISTS idx_maint_sort ON public.maintenance_logs (service_date DESC, created_at DESC, id ASC);
 
 -- 1.4 Fuel & Logbook Reconciliation Logs
 CREATE TABLE IF NOT EXISTS public.fuel_logs (
@@ -122,6 +128,7 @@ CREATE TABLE IF NOT EXISTS public.fuel_logs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_fuel_vehicle_date ON public.fuel_logs (vehicle_id, issue_date DESC);
+CREATE INDEX IF NOT EXISTS idx_fuel_sort ON public.fuel_logs (issue_date DESC, new_odometer DESC, created_at DESC, id ASC);
 CREATE INDEX IF NOT EXISTS idx_fuel_status ON public.fuel_logs (reconciliation_status);
 
 -- 1.5 Automated Compliance Reminders (Servicing, PUC, Fitness, RC)
@@ -145,14 +152,7 @@ ALTER TABLE public.compliance_alerts ADD CONSTRAINT compliance_alerts_alert_type
 CREATE INDEX IF NOT EXISTS idx_compliance_tier ON public.compliance_alerts (tier, days_remaining);
 
 -- 1.6 Governance Audit Logs
-CREATE TABLE IF NOT EXISTS public.audit_logs (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  actor TEXT NOT NULL,
-  action TEXT NOT NULL,
-  details TEXT NOT NULL,
-  user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
+CREATE INDEX IF NOT EXISTS idx_audit_created_desc ON public.audit_logs (created_at DESC);
 
 -- ============================================================================
 -- 2. HELPER FUNCTIONS & TRIGGERS
@@ -200,6 +200,10 @@ DECLARE
   v_officer_name TEXT;
   v_badge_id TEXT;
 BEGIN
+  IF COALESCE(TRIM(p_email), '') = '' THEN
+    RETURN;
+  END IF;
+
   UPDATE public.user_roles
   SET user_id = p_user_id
   WHERE LOWER(email) = LOWER(p_email)
@@ -262,7 +266,7 @@ DO $$
 DECLARE
   u RECORD;
 BEGIN
-  FOR u IN SELECT id, email, raw_user_meta_data FROM auth.users ORDER BY created_at ASC LOOP
+  FOR u IN SELECT id, email, raw_user_meta_data FROM auth.users WHERE email IS NOT NULL AND TRIM(email) <> '' ORDER BY created_at ASC LOOP
     PERFORM public.ensure_user_role_row(u.id, u.email, COALESCE(u.raw_user_meta_data, '{}'::jsonb));
   END LOOP;
 END $$;
@@ -328,8 +332,9 @@ CREATE TRIGGER trg_sync_compliance
   ON public.vehicles
   FOR EACH ROW EXECUTE FUNCTION public.sync_vehicle_compliance_alerts();
 
--- Dynamic live view so days_remaining & tier are always accurate in IST on any day
-CREATE OR REPLACE VIEW public.compliance_alerts_live AS
+-- Dynamic live view respecting caller RLS (security_invoker = true)
+CREATE OR REPLACE VIEW public.compliance_alerts_live
+WITH (security_invoker = true) AS
 SELECT
   ca.id,
   ca.vehicle_id,
@@ -469,7 +474,10 @@ CREATE POLICY "Only Super Admin reads audit logs" ON public.audit_logs
 DROP POLICY IF EXISTS "Authenticated MT users insert audit logs" ON public.audit_logs;
 CREATE POLICY "Authenticated MT users insert audit logs" ON public.audit_logs
   FOR INSERT TO authenticated
-  WITH CHECK (public.get_my_role() IN ('super_admin', 'admin'));
+  WITH CHECK (
+    public.get_my_role() IN ('super_admin', 'admin')
+    AND (user_id IS NULL OR user_id = auth.uid())
+  );
 
 -- ============================================================================
 -- 4. SUPABASE STORAGE BUCKETS & POLICIES (vehicle-photos & repair-bills)
