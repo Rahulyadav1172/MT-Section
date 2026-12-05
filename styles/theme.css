@@ -3177,10 +3177,14 @@ button, input, select, textarea {
   padding: 16px 18px;
   margin-bottom: 18px;
   display: grid;
-  grid-template-columns: 1.6fr 1fr 1fr auto;
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px 12px;
   align-items: end;
   box-shadow: var(--shadow-xs);
+}
+
+.fleet-filter-bar-clean .fleet-search-cell {
+  grid-column: span 2;
 }
 
 .fleet-filter-bar-clean label {
@@ -3364,6 +3368,9 @@ button, input, select, textarea {
   .wizard-steps-bar,
   .gps-workspace-grid {
     grid-template-columns: 1fr;
+  }
+  .fleet-filter-bar-clean .fleet-search-cell {
+    grid-column: auto;
   }
   .portal-sidebar {
     transform: translateX(-105%);

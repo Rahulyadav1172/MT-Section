@@ -290,19 +290,50 @@
     return 'Rs. ' + Number(num || 0).toLocaleString('en-IN');
   }
 
+  function normalizeDataUrlToJpeg(dataUrl) {
+    if (!dataUrl) return Promise.resolve(null);
+    if (String(dataUrl).startsWith('data:image/jpeg')) return Promise.resolve(dataUrl);
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxW = 720;
+          const scale = img.naturalWidth > maxW ? maxW / img.naturalWidth : 1;
+          const w = Math.max(1, Math.round(img.naturalWidth * scale));
+          const h = Math.max(1, Math.round(img.naturalHeight * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/jpeg', 0.85));
+        } catch (_e) {
+          resolve(null);
+        }
+      };
+      img.onerror = () => resolve(null);
+      img.src = dataUrl;
+    });
+  }
+
   async function resolvePhotoDataUrl(photo) {
     if (!photo || !photo.dataUrl) return null;
-    if (photo.dataUrl.startsWith('data:')) return photo.dataUrl;
+    if (photo.dataUrl.startsWith('data:')) {
+      return normalizeDataUrlToJpeg(photo.dataUrl);
+    }
     try {
       const res = await fetch(photo.dataUrl);
       if (!res.ok) return null;
       const blob = await res.blob();
-      return await new Promise((resolve) => {
+      const rawUrl = await new Promise((resolve) => {
         const reader = new FileReader();
         reader.onload = () => resolve(reader.result);
         reader.onerror = () => resolve(null);
         reader.readAsDataURL(blob);
       });
+      return normalizeDataUrlToJpeg(rawUrl);
     } catch (_e) {
       return null;
     }

@@ -19,7 +19,8 @@
     formDraft: {},
     maintSelectedVehicleId: null,
     fuelSelectedVehicleId: null,
-    reportSelectedVehicleId: null
+    reportSelectedVehicleId: null,
+    auditSearch: ''
   };
 
   // ==================== PAGE 1: DASHBOARD (/dashboard) ====================
@@ -91,9 +92,9 @@
           </div>
           <div class="kpi-value-row">
             <span class="kpi-value">${kpis.docAlerts}</span>
-            <span class="kpi-delta">${kpis.expiredDocs} Expired • ${kpis.expiringDocs} &le;30d</span>
+            <span class="kpi-delta">${alerts.length} Doc Alerts • ${kpis.expiredDocs} Exp</span>
           </div>
-          <div class="kpi-sub"><span>Servicing / Ins / PUC / Fit</span><span class="kpi-cta-link">View Alerts &rarr;</span></div>
+          <div class="kpi-sub"><span>Vehicles w/ Expiring Docs</span><span class="kpi-cta-link">View Alerts &rarr;</span></div>
         </a>
       </section>
 
@@ -170,9 +171,9 @@
     const pageItems = filtered.slice(startIdx, startIdx + perPage);
 
     return `
-      <!-- Clean Search + 2 Dropdowns Bar -->
+      <!-- Clean Search + Filters Bar -->
       <section class="fleet-filter-bar-clean" aria-label="Fleet Search and Filters">
-        <div>
+        <div class="fleet-search-cell">
           <label for="fleet-search-input">Search Fleet</label>
           <input type="search" id="fleet-search-input" class="mt-select" style="cursor:text;" placeholder="Reg No (UP-42-...), Model, Thana/Chowki, Driver..." value="${escapeHTML(f.search)}" />
         </div>
@@ -188,6 +189,33 @@
           <select id="fleet-type-select" class="mt-select">
             <option value="all" ${f.vehicleType === 'all' ? 'selected' : ''}>All Vehicle Classes</option>
             ${VEHICLE_TYPES.map((t) => `<option value="${escapeHTML(t)}" ${f.vehicleType === t ? 'selected' : ''}>${escapeHTML(t)}</option>`).join('')}
+          </select>
+        </div>
+        <div>
+          <label for="fleet-status-select">Status</label>
+          <select id="fleet-status-select" class="mt-select">
+            <option value="all" ${f.status === 'all' ? 'selected' : ''}>All Statuses</option>
+            <option value="Active" ${f.status === 'Active' ? 'selected' : ''}>Active</option>
+            <option value="Under Maintenance" ${f.status === 'Under Maintenance' ? 'selected' : ''}>Under Maintenance</option>
+            <option value="Reserve" ${f.status === 'Reserve' ? 'selected' : ''}>Reserve</option>
+          </select>
+        </div>
+        <div>
+          <label for="fleet-perf-select">Mileage Health</label>
+          <select id="fleet-perf-select" class="mt-select">
+            <option value="all" ${f.fuelPerf === 'all' ? 'selected' : ''}>All Mileage</option>
+            <option value="poor" ${f.fuelPerf === 'poor' ? 'selected' : ''}>Poor Performing</option>
+            <option value="healthy" ${f.fuelPerf === 'healthy' ? 'selected' : ''}>Normal Mileage</option>
+          </select>
+        </div>
+        <div>
+          <label for="fleet-sort-select">Sort By</label>
+          <select id="fleet-sort-select" class="mt-select">
+            <option value="reg_asc" ${store.state.sortBy === 'reg_asc' ? 'selected' : ''}>Reg. Number (A–Z)</option>
+            <option value="alerts_first" ${store.state.sortBy === 'alerts_first' ? 'selected' : ''}>Urgent Alerts First</option>
+            <option value="maintenance_first" ${store.state.sortBy === 'maintenance_first' ? 'selected' : ''}>In Workshop First</option>
+            <option value="odometer_desc" ${store.state.sortBy === 'odometer_desc' ? 'selected' : ''}>Highest Odometer</option>
+            <option value="year_desc" ${store.state.sortBy === 'year_desc' ? 'selected' : ''}>Newest Mfg. Year</option>
           </select>
         </div>
         <div style="display:flex;gap:8px;align-items:center;">
@@ -407,6 +435,8 @@
         department: v.department,
         vehicleType: v.vehicleType,
         fuelType: v.fuelType,
+        engineCC: v.engineCC || '1999 cc',
+        seating: v.seating || '5',
         status: v.status,
         odometer: v.odometer,
         unit: v.unit,
@@ -435,6 +465,8 @@
         department: 'Civil Police',
         vehicleType: 'Medium',
         fuelType: 'Diesel',
+        engineCC: '2184 cc',
+        seating: '7',
         status: 'Active',
         odometer: 1200,
         unit: UNITS['Civil Police'][0],
@@ -510,6 +542,8 @@
                 ${['Diesel', 'Petrol', 'CNG', 'Electric'].map((fl) => `<option value="${fl}" ${d.fuelType === fl ? 'selected' : ''}>${fl}</option>`).join('')}
               </select>
             </div>
+            <div class="form-group"><label for="vf-cc">Engine Capacity (CC / kWh)</label><input type="text" id="vf-cc" value="${escapeHTML(d.engineCC || '1999 cc')}" placeholder="e.g., 2184 cc" /></div>
+            <div class="form-group"><label for="vf-seating">Seating Capacity</label><input type="text" id="vf-seating" value="${escapeHTML(d.seating || '5')}" placeholder="e.g., 7" /></div>
           </div>
         </div>
 
@@ -534,6 +568,7 @@
           <div class="form-grid-2">
             <div class="form-group"><label for="vf-orig-mil">Original Mileage When New (km/L)</label><input type="number" step="0.1" min="0.5" id="vf-orig-mil" value="${d.originalMileage}" required /></div>
             <div class="form-group"><label for="vf-curr-mil">Current Tested Mileage (km/L)</label><input type="number" step="0.1" min="0.5" id="vf-curr-mil" value="${d.currentMileage}" required /></div>
+            <div class="form-group"><label for="vf-threshold">Mileage Alert Drop Threshold (%)</label><input type="number" step="1" min="5" max="75" id="vf-threshold" value="${d.mileageThresholdPct || 20}" required /></div>
             <div class="form-group"><label for="vf-svc">Next Servicing Due</label><input type="date" id="vf-svc" value="${escapeHTML(d.serviceExpiry)}" required /></div>
             <div class="form-group"><label for="vf-ins">Insurance Expiry</label><input type="date" id="vf-ins" value="${escapeHTML(d.insuranceExpiry)}" required /></div>
             <div class="form-group"><label for="vf-puc">PUC Certificate Expiry</label><input type="date" id="vf-puc" value="${escapeHTML(d.pucExpiry)}" required /></div>
@@ -733,6 +768,7 @@
             <option value="insuranceExpiry" ${activeType === 'insuranceExpiry' ? 'selected' : ''}>Insurance (${counts.byType.insuranceExpiry})</option>
             <option value="pucExpiry" ${activeType === 'pucExpiry' ? 'selected' : ''}>PUC (${counts.byType.pucExpiry})</option>
             <option value="fitnessExpiry" ${activeType === 'fitnessExpiry' ? 'selected' : ''}>Fitness (${counts.byType.fitnessExpiry})</option>
+            <option value="rcExpiry" ${activeType === 'rcExpiry' ? 'selected' : ''}>RC (${counts.byType.rcExpiry})</option>
           </select>
         </div>
       </div>
@@ -863,6 +899,7 @@
                          <button type="button" class="btn btn-outline btn-xs" data-save-role="${escapeHTML(u.id)}" ${isSelf ? 'disabled title="Active account"' : ''}>
                            ${isSelf ? 'Current Session' : 'Save Role'}
                          </button>
+                         ${u.email ? `<button type="button" class="btn btn-ghost btn-xs" data-send-reset-officer="${escapeHTML(u.email)}">Send Reset Email</button>` : ''}
                        </div>
                      </div>
                    `;
@@ -874,11 +911,22 @@
         </section>
 
         <section class="page-card">
-          <div class="page-card-head"><h2>System Audit Log (${logs.length})</h2></div>
+          <div class="page-card-head">
+            <h2>System Audit Log (${logs.length})</h2>
+            <input type="search" id="admin-audit-search" class="mt-select mt-select-sm" style="cursor:text;min-width:200px;" placeholder="Filter actor or action..." value="${escapeHTML(pageState.auditSearch || '')}" />
+          </div>
           <div class="timeline-list" style="max-height:520px;overflow-y:auto;">
-            ${logs
-              .map(
-                (l) => `
+            ${(() => {
+              const aq = String(pageState.auditSearch || '').trim().toLowerCase();
+              const filteredLogs = aq
+                ? logs.filter((l) => `${l.action} ${l.details} ${l.actor}`.toLowerCase().includes(aq))
+                : logs;
+              if (filteredLogs.length === 0) {
+                return `<div class="timeline-item" style="color:#64748b;">No matching audit entries.</div>`;
+              }
+              return filteredLogs
+                .map(
+                  (l) => `
               <div class="timeline-item">
                 <div style="display:flex;justify-content:space-between;font-weight:700;color:#0b1f3a;">
                   <span>${escapeHTML(l.action)}</span>
@@ -888,8 +936,9 @@
                 <div style="font-size:0.74rem;color:#475569;margin-top:2px;">Actor: <strong>${escapeHTML(l.actor)}</strong></div>
               </div>
             `
-              )
-              .join('')}
+                )
+                .join('');
+            })()}
           </div>
         </section>
       </div>

@@ -660,83 +660,96 @@
     return { ok: true, vehicle: v };
   }
 
-  function updateVehiclePhotos(id, photos) {
+  async function updateVehiclePhotos(id, photos) {
     if (!can('logMaintenance') && !can('editVehicle')) {
       return { ok: false, error: 'Permission denied: Your role cannot update inspection photos.' };
     }
     const v = getVehicleById(id);
     if (!v) return { ok: false, error: 'Vehicle not found.' };
 
-    v.photos = Object.assign({ engine: null, interior: null, exterior: null }, v.photos || {}, photos);
+    const nextPhotos = Object.assign({ engine: null, interior: null, exterior: null }, v.photos || {}, photos);
+    if (sb) {
+      try {
+        for (const cat of ['engine', 'interior', 'exterior']) {
+          if (nextPhotos[cat] && String(nextPhotos[cat].dataUrl || '').startsWith('data:')) {
+            nextPhotos[cat] = await sb.uploadVehiclePhoto(v.id, cat, nextPhotos[cat]);
+          }
+        }
+        await sb.updateVehicle(v.id, { photos: nextPhotos });
+      } catch (err) {
+        return { ok: false, error: err.message || 'Failed to save condition photos.' };
+      }
+    }
+
+    v.photos = nextPhotos;
     v.lastUpdated = new Date().toISOString().slice(0, 10);
     const count = ['engine', 'interior', 'exterior'].filter((k) => Boolean(v.photos[k])).length;
     addAudit('Updated Condition Photos', `Updated Engine/Interior/Exterior inspection photos for ${v.regNo} (${count}/3 uploaded).`);
     persistData();
     notify();
-
-    if (sb) {
-      (async () => {
-        try {
-          for (const cat of ['engine', 'interior', 'exterior']) {
-            if (v.photos[cat] && String(v.photos[cat].dataUrl || '').startsWith('data:')) {
-              v.photos[cat] = await sb.uploadVehiclePhoto(v.id, cat, v.photos[cat]);
-            }
-          }
-          await sb.updateVehicle(v.id, { photos: v.photos });
-          persistData();
-          notify();
-        } catch (err) {
-          handleSyncError('Supabase uploadVehiclePhoto sync', err);
-        }
-      })();
-    }
-
     return { ok: true, vehicle: v };
   }
 
-  function updateOperationalDetails(id, { status, odometer, documents }) {
+  async function updateOperationalDetails(id, { status, odometer, documents }) {
     const v = getVehicleById(id);
     if (!v) return { ok: false, error: 'Vehicle not found.' };
 
-    if (status && can('changeStatus')) {
-      v.status = status;
+    const nextStatus = status && can('changeStatus') ? status : v.status;
+    const nextOdo = odometer !== undefined && !Number.isNaN(Number(odometer)) ? Math.max(0, Number(odometer)) : v.odometer;
+    const nextDocs = documents && can('updateDocs') ? Object.assign({}, v.documents, documents) : v.documents;
+
+    if (sb) {
+      try {
+        await sb.updateVehicle(v.id, {
+          status: nextStatus,
+          odometer: nextOdo,
+          service_expiry: nextDocs.serviceExpiry,
+          rc_expiry: nextDocs.rcExpiry,
+          insurance_expiry: nextDocs.insuranceExpiry,
+          fitness_expiry: nextDocs.fitnessExpiry,
+          puc_expiry: nextDocs.pucExpiry
+        });
+      } catch (err) {
+        return { ok: false, error: err.message || 'Failed to update status and compliance dates.' };
+      }
     }
-    if (odometer !== undefined && !Number.isNaN(Number(odometer))) {
-      v.odometer = Math.max(0, Number(odometer));
-    }
-    if (documents && can('updateDocs')) {
-      v.documents = Object.assign({}, v.documents, documents);
-    }
+
+    v.status = nextStatus;
+    v.odometer = nextOdo;
+    v.documents = nextDocs;
     v.lastUpdated = new Date().toISOString().slice(0, 10);
     addAudit('Operational & Doc Update', `Updated status/odometer/documents for ${v.regNo} (Status: ${v.status}, Odo: ${v.odometer} km).`);
     persistData();
     notify();
-
-    if (sb) {
-      sb.updateVehicle(v.id, {
-        status: v.status,
-        odometer: v.odometer,
-        service_expiry: v.documents.serviceExpiry,
-        rc_expiry: v.documents.rcExpiry,
-        insurance_expiry: v.documents.insuranceExpiry,
-        fitness_expiry: v.documents.fitnessExpiry,
-        puc_expiry: v.documents.pucExpiry
-      }).catch((err) => handleSyncError('Supabase operational sync', err));
-    }
-
     return { ok: true, vehicle: v };
   }
 
-  function updateMileageAnalysis(id, { originalMileage, currentMileage, mileageThresholdPct }) {
+  async function updateMileageAnalysis(id, { originalMileage, currentMileage, mileageThresholdPct }) {
     if (!can('logMaintenance') && !can('editVehicle')) {
       return { ok: false, error: 'Permission denied: Your role cannot update mileage analytics.' };
     }
     const v = getVehicleById(id);
     if (!v) return { ok: false, error: 'Vehicle not found.' };
 
-    v.originalMileage = Math.max(0.5, Number(originalMileage) || v.originalMileage);
-    v.currentMileage = Math.max(0.1, Number(currentMileage) || v.currentMileage);
-    v.mileageThresholdPct = Math.max(1, Math.min(80, Number(mileageThresholdPct) || 20));
+    const nextOrig = Math.max(0.5, Number(originalMileage) || v.originalMileage);
+    const nextCurr = Math.max(0.1, Number(currentMileage) || v.currentMileage);
+    const nextThresh = Math.max(1, Math.min(80, Number(mileageThresholdPct) || 20));
+
+    if (sb) {
+      try {
+        await sb.updateVehicle(v.id, {
+          original_mileage: nextOrig,
+          current_mileage: nextCurr,
+          mileage_threshold_pct: nextThresh
+        });
+      } catch (err) {
+        return { ok: false, error: err.message || 'Failed to update mileage settings.' };
+      }
+    }
+
+    v.originalMileage = nextOrig;
+    v.currentMileage = nextCurr;
+    v.mileageThresholdPct = nextThresh;
     v.lastUpdated = new Date().toISOString().slice(0, 10);
 
     const evalMil = evaluateMileage(v);
@@ -746,19 +759,10 @@
     );
     persistData();
     notify();
-
-    if (sb) {
-      sb.updateVehicle(v.id, {
-        original_mileage: v.originalMileage,
-        current_mileage: v.currentMileage,
-        mileage_threshold_pct: v.mileageThresholdPct
-      }).catch((err) => handleSyncError('Supabase mileage sync', err));
-    }
-
     return { ok: true, vehicle: v, mileage: evalMil };
   }
 
-  function logFuelEntry(id, { date, liters, odometer, slipNo, notes }) {
+  async function logFuelEntry(id, { date, liters, odometer, slipNo, notes }) {
     if (!can('logMaintenance') && !can('editVehicle')) {
       return { ok: false, error: 'Permission denied: Your role cannot enter fuel logbook records.' };
     }
@@ -779,6 +783,13 @@
         ? Math.max(Number(v.odometer) || 0, Number(v.fuelLogs[0].odometer) || 0)
         : Number(v.odometer) || 0;
 
+    if (newOdo <= prevOdo) {
+      return {
+        ok: false,
+        error: `New odometer (${newOdo.toLocaleString('en-IN')} km) must be greater than previous odometer (${prevOdo.toLocaleString('en-IN')} km).`
+      };
+    }
+
     const expectedKmpl = Number(v.currentMileage) || Number(v.originalMileage) || 12;
     const analysis = evaluateFuelEntry({
       prevOdometer: prevOdo,
@@ -789,7 +800,7 @@
 
     const todayISO = new Date().toISOString().slice(0, 10);
     const entry = {
-      id: `FL-${Math.floor(4000 + Math.random() * 5999)}`,
+      id: `FL-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
       date: (date || todayISO).slice(0, 10),
       slipNo: (slipNo || '').trim() || `SLIP-${Math.floor(5000 + Math.random() * 4999)}`,
       liters: Number(fuel.toFixed(1)),
@@ -798,6 +809,15 @@
       ...analysis,
       notes: (notes || '').trim() || 'Police Lines Fuel Issue'
     };
+
+    if (sb) {
+      try {
+        await sb.insertFuelLog(v.id, entry);
+        await sb.updateVehicle(v.id, { odometer: Math.max(v.odometer, newOdo) });
+      } catch (err) {
+        return { ok: false, error: err.message || 'Failed to save fuel log entry.' };
+      }
+    }
 
     if (!Array.isArray(v.fuelLogs)) v.fuelLogs = [];
     v.fuelLogs.unshift(entry);
@@ -812,13 +832,6 @@
     );
     persistData();
     notify();
-
-    if (sb) {
-      sb.insertFuelLog(v.id, entry)
-        .then(() => sb.updateVehicle(v.id, { odometer: v.odometer }))
-        .catch((err) => handleSyncError('Supabase fuel log sync', err));
-    }
-
     return { ok: true, entry, vehicle: v };
   }
 
@@ -854,7 +867,7 @@
     };
   }
 
-  function logMaintenanceJob(id, { date, workshop, work, cost, markUnderMaintenance, jobCardFile, billFile }) {
+  async function logMaintenanceJob(id, { date, workshop, work, cost, markUnderMaintenance, jobCardFile, billFile }) {
     if (!can('logMaintenance')) {
       return { ok: false, error: 'Permission denied.' };
     }
@@ -864,7 +877,7 @@
     const todayISO = new Date().toISOString().slice(0, 10);
     const entryDate = (date || todayISO).slice(0, 10);
     const job = {
-      id: `JC-${Math.floor(3000 + Math.random() * 6999)}`,
+      id: `JC-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
       date: entryDate,
       workshop: workshop.trim() || 'Police Lines MT Workshop, Ayodhya',
       work: work.trim(),
@@ -874,38 +887,70 @@
       billFile: billFile || null
     };
 
+    const hasOtherOpenJobs = (v.maintenanceHistory || []).some((j) => j.state === 'In Progress');
+    const nextStatus = markUnderMaintenance
+      ? 'Under Maintenance'
+      : v.status === 'Under Maintenance' && !hasOtherOpenJobs
+      ? 'Active'
+      : v.status;
+
+    if (sb) {
+      try {
+        if (job.jobCardFile) {
+          job.jobCardFile = await sb.uploadRepairBill(v.id, job.id, 'jobcard', job.jobCardFile);
+        }
+        if (job.billFile) {
+          job.billFile = await sb.uploadRepairBill(v.id, job.id, 'bill', job.billFile);
+        }
+        await sb.insertMaintenanceLog(v.id, job);
+        if (nextStatus !== v.status) {
+          await sb.updateVehicle(v.id, { status: nextStatus });
+        }
+      } catch (err) {
+        return { ok: false, error: err.message || 'Failed to save maintenance job card.' };
+      }
+    }
+
     v.maintenanceHistory.unshift(job);
     v.maintenanceHistory.sort((a, b) => b.date.localeCompare(a.date));
-    if (markUnderMaintenance) {
-      v.status = 'Under Maintenance';
-    } else if (v.status === 'Under Maintenance') {
-      v.status = 'Active';
-    }
+    v.status = nextStatus;
     v.lastUpdated = todayISO;
 
     addAudit('Maintenance Job Card', `${job.id} (${job.date}) logged for ${v.regNo}: ₹${job.cost} at ${job.workshop}.`);
     persistData();
     notify();
+    return { ok: true, job, vehicle: v };
+  }
+
+  async function completeMaintenanceJob(id, jobId) {
+    if (!can('logMaintenance')) {
+      return { ok: false, error: 'Permission denied.' };
+    }
+    const v = getVehicleById(id);
+    if (!v) return { ok: false, error: 'Vehicle not found.' };
+    const job = (v.maintenanceHistory || []).find((j) => j.id === jobId);
+    if (!job) return { ok: false, error: 'Job card not found.' };
+
+    const remainingOpen = (v.maintenanceHistory || []).some((j) => j.id !== jobId && j.state === 'In Progress');
+    const nextStatus = v.status === 'Under Maintenance' && !remainingOpen ? 'Active' : v.status;
 
     if (sb) {
-      (async () => {
-        try {
-          if (job.jobCardFile) {
-            job.jobCardFile = await sb.uploadRepairBill(v.id, job.id, 'jobcard', job.jobCardFile);
-          }
-          if (job.billFile) {
-            job.billFile = await sb.uploadRepairBill(v.id, job.id, 'bill', job.billFile);
-          }
-          await sb.insertMaintenanceLog(v.id, job);
-          await sb.updateVehicle(v.id, { status: v.status });
-          persistData();
-          notify();
-        } catch (err) {
-          handleSyncError('Supabase maintenance log sync', err);
+      try {
+        await sb.updateMaintenanceLogState(job.id, 'Completed');
+        if (nextStatus !== v.status) {
+          await sb.updateVehicle(v.id, { status: nextStatus });
         }
-      })();
+      } catch (err) {
+        return { ok: false, error: err.message || 'Failed to update job card status.' };
+      }
     }
 
+    job.state = 'Completed';
+    v.status = nextStatus;
+    v.lastUpdated = new Date().toISOString().slice(0, 10);
+    addAudit('Job Card Completed', `Marked ${job.id} (${v.regNo}) as Completed.`);
+    persistData();
+    notify();
     return { ok: true, job, vehicle: v };
   }
 
@@ -956,6 +1001,9 @@
       return { ok: false, error: 'Permission denied.' };
     }
     const rows = scope === 'all' ? state.vehicles.slice() : getFilteredVehicles();
+    if (!rows.length) {
+      return { ok: false, error: 'No vehicles available to export.' };
+    }
     global.MTReports.downloadFleetRtcCsv(rows);
     addAudit('RTC/CSV Export', `Exported ${rows.length} fleet records to structured RTC/Excel CSV register.`);
     return { ok: true, count: rows.length };
@@ -966,6 +1014,9 @@
       return { ok: false, error: 'Permission denied.' };
     }
     const rows = scope === 'all' ? state.vehicles.slice() : getFilteredVehicles();
+    if (!rows.length) {
+      return { ok: false, error: 'No vehicles available to export.' };
+    }
     global.MTReports.downloadFleetPdfReport(rows, getKPIs(), getDeptMatrix());
     addAudit('Fleet PDF Export', `Generated official PDF Fleet Audit Report covering ${rows.length} vehicles.`);
     return { ok: true, count: rows.length };
@@ -1022,6 +1073,7 @@
     logFuelEntry,
     getFuelReconciliationSummary,
     logMaintenanceJob,
+    completeMaintenanceJob,
     deleteVehicle,
     exportFilteredCSV,
     exportFleetPDF,

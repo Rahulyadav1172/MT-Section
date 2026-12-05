@@ -186,6 +186,9 @@
     const container = document.getElementById('page-content');
     if (!container) return;
 
+    const prevListEl = container.querySelector('.gps-unit-list');
+    const prevScrollTop = prevListEl ? prevListEl.scrollTop : 0;
+
     const vehicles = store.state.vehicles;
     gpsService.initTelemetry(vehicles);
     const stats = gpsService.getGpsStats(vehicles);
@@ -255,11 +258,13 @@
             </div>
 
             <div class="gps-unit-list">
-              ${liveList
-                .slice(0, 60)
-                .map(({ vehicle: v, gps: g }) => {
-                  const isSel = gpsUIState.selectedVehicleId === v.id;
-                  return `
+              ${
+                liveList.length === 0
+                  ? `<div style="padding:18px;text-align:center;color:#64748b;font-size:0.82rem;">No matching GPS units.</div>`
+                  : liveList
+                      .map(({ vehicle: v, gps: g }) => {
+                        const isSel = gpsUIState.selectedVehicleId === v.id;
+                        return `
                   <button type="button" class="gps-unit-row ${isSel ? 'active' : ''}" data-gps-select="${escapeHTML(v.id)}">
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
                       <strong style="font-family:var(--font-mono);font-size:0.8rem;">${escapeHTML(v.regNo)}</strong>
@@ -269,8 +274,9 @@
                     <div style="font-size:0.71rem;color:#64748b;">${escapeHTML(v.unit)} • ${g.lat.toFixed(4)}, ${g.lng.toFixed(4)}</div>
                   </button>
                 `;
-                })
-                .join('')}
+                      })
+                      .join('')
+              }
             </div>
           </aside>
 
@@ -321,6 +327,11 @@
           </div>
         </div>
     `;
+
+    const nextListEl = container.querySelector('.gps-unit-list');
+    if (nextListEl && prevScrollTop > 0) {
+      nextListEl.scrollTop = prevScrollTop;
+    }
   }
 
   global.MTGpsMap = {

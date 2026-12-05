@@ -43,6 +43,8 @@
       department: val('vf-dept'),
       vehicleType: val('vf-type'),
       fuelType: val('vf-fuel'),
+      engineCC: val('vf-cc'),
+      seating: val('vf-seating'),
       unit: val('vf-unit'),
       odometer: val('vf-odometer') !== undefined ? Number(val('vf-odometer')) : undefined,
       driverName: val('vf-driver'),
@@ -51,6 +53,7 @@
       chassisNo: val('vf-chassis'),
       originalMileage: val('vf-orig-mil') !== undefined ? Number(val('vf-orig-mil')) : undefined,
       currentMileage: val('vf-curr-mil') !== undefined ? Number(val('vf-curr-mil')) : undefined,
+      mileageThresholdPct: val('vf-threshold') !== undefined ? Number(val('vf-threshold')) : undefined,
       serviceExpiry: val('vf-svc'),
       insuranceExpiry: val('vf-ins'),
       pucExpiry: val('vf-puc'),
@@ -139,7 +142,7 @@
     ui.renderShellChrome(route, title);
     container.innerHTML = html;
 
-    if (activeId && (activeId === 'fleet-search-input' || activeId === 'gps-search-input')) {
+    if (activeId && (activeId === 'fleet-search-input' || activeId === 'gps-search-input' || activeId === 'admin-audit-search')) {
       const restored = document.getElementById(activeId);
       if (restored) {
         restored.focus();
@@ -434,7 +437,11 @@
       const kpiLink = e.target.closest('[data-dash-kpi]');
       if (kpiLink) {
         const mode = kpiLink.dataset.dashKpi;
-        store.setFilter({ status: mode === 'active' ? 'Active' : 'all', docHealth: 'all' });
+        if (mode === 'all') {
+          store.resetFilters();
+        } else {
+          store.setFilter({ status: 'Active', docHealth: 'all' });
+        }
         return;
       }
 
@@ -507,7 +514,7 @@
           ui.refreshFormPhotoSection(vid);
           ui.showToast(`Removed ${category} condition photo from draft.`);
         } else if (vid) {
-          const res = store.updateVehiclePhotos(vid, { [category]: null });
+          const res = await store.updateVehiclePhotos(vid, { [category]: null });
           if (!res.ok) ui.showToast(res.error, 'error');
           else ui.showToast(`Removed ${category} photo from ${res.vehicle.regNo}.`);
         }
@@ -530,6 +537,18 @@
         return;
       }
 
+      // Mark In Progress job card as Completed
+      const completeJobBtn = e.target.closest('[data-complete-job]');
+      if (completeJobBtn) {
+        const [vid, jobId] = completeJobBtn.dataset.completeJob.split(':');
+        completeJobBtn.disabled = true;
+        const res = await store.completeMaintenanceJob(vid, jobId);
+        completeJobBtn.disabled = false;
+        if (!res.ok) ui.showToast(res.error, 'error');
+        else ui.showToast(`Marked ${jobId} as Completed.`, 'success');
+        return;
+      }
+
       // Compliance Reminder Tiers
       const tierBtn = e.target.closest('[data-reminder-tier]');
       if (tierBtn) {
@@ -540,12 +559,14 @@
       // Reports & Exports (Full Fleet from Reports Hub)
       if (e.target.id === 'report-fleet-pdf-btn') {
         const res = store.exportFleetPDF('all');
-        if (res.ok) ui.showToast(`Downloaded Fleet PDF Report (${res.count} vehicles).`, 'success');
+        if (!res.ok) ui.showToast(res.error, 'error');
+        else ui.showToast(`Downloaded Fleet PDF Report (${res.count} vehicles).`, 'success');
         return;
       }
       if (e.target.id === 'report-fleet-csv-btn') {
         const res = store.exportFilteredCSV('all');
-        if (res.ok) ui.showToast(`Downloaded RTC / CSV Register (${res.count} vehicles).`, 'success');
+        if (!res.ok) ui.showToast(res.error, 'error');
+        else ui.showToast(`Downloaded RTC / CSV Register (${res.count} vehicles).`, 'success');
         return;
       }
       const expPdfBtn = e.target.closest('[data-export-vehicle-pdf]');
@@ -582,6 +603,22 @@
         saveRoleBtn.disabled = false;
         if (!res.ok) ui.showToast(res.error, 'error');
         else ui.showToast(`Updated role for ${res.officer.officer_name || res.officer.email} to ${res.officer.role_title}.`, 'success');
+        return;
+      }
+      const sendResetBtn = e.target.closest('[data-send-reset-officer]');
+      if (sendResetBtn) {
+        const email = sendResetBtn.dataset.sendResetOfficer;
+        sendResetBtn.disabled = true;
+        try {
+          const sb = global.MTSupabase;
+          if (!sb) throw new Error('Authentication service unavailable.');
+          await sb.requestPasswordReset(email);
+          ui.showToast(`Sent password reset email to ${email}.`, 'success');
+        } catch (err) {
+          ui.showToast(err.message || 'Could not send reset email.', 'error');
+        } finally {
+          sendResetBtn.disabled = false;
+        }
         return;
       }
 
@@ -636,6 +673,18 @@
         store.setFilter({ vehicleType: e.target.value });
         return;
       }
+      if (e.target.id === 'fleet-status-select') {
+        store.setFilter({ status: e.target.value });
+        return;
+      }
+      if (e.target.id === 'fleet-perf-select') {
+        store.setFilter({ fuelPerf: e.target.value });
+        return;
+      }
+      if (e.target.id === 'fleet-sort-select') {
+        store.setSortBy(e.target.value);
+        return;
+      }
       if (e.target.id === 'per-page-select') {
         store.setPerPage(e.target.value);
         return;
@@ -680,6 +729,33 @@
         if (unitList) unitList.innerHTML = list.map((u) => `<option value="${u}"></option>`).join('');
         return;
       }
+      if (e.target.id === 'vf-type') {
+        const form = document.getElementById('vehicle-wizard-form');
+        if (form && form.dataset.mode === 'add') {
+          const defaults = {
+            Heavy: { orig: 5.2, curr: 5.0, cc: '5675 cc', seat: '32' },
+            Medium: { orig: 14.0, curr: 13.5, cc: '2184 cc', seat: '7' },
+            'Light (Small)': { orig: 18.0, curr: 17.0, cc: '1197 cc', seat: '5' },
+            'Two-Wheeler (Motorcycle)': { orig: 45.0, curr: 43.0, cc: '160 cc', seat: '2' }
+          };
+          const def = defaults[e.target.value];
+          if (def) {
+            pages.pageState.formDraft.originalMileage = def.orig;
+            pages.pageState.formDraft.currentMileage = def.curr;
+            pages.pageState.formDraft.engineCC = def.cc;
+            pages.pageState.formDraft.seating = def.seat;
+            const origEl = document.getElementById('vf-orig-mil');
+            const currEl = document.getElementById('vf-curr-mil');
+            const ccEl = document.getElementById('vf-cc');
+            const seatEl = document.getElementById('vf-seating');
+            if (origEl) origEl.value = def.orig;
+            if (currEl) currEl.value = def.curr;
+            if (ccEl) ccEl.value = def.cc;
+            if (seatEl) seatEl.value = def.seat;
+          }
+        }
+        return;
+      }
 
       // GPS filters
       if (e.target.id === 'gps-dept-filter') {
@@ -703,13 +779,13 @@
         const vid = fileInput.dataset.vehicleId;
 
         compressImageFile(file)
-          .then((photoObj) => {
+          .then(async (photoObj) => {
             if (mode === 'form') {
               ui.setDraftFormPhoto(category, photoObj);
               ui.refreshFormPhotoSection(vid);
               ui.showToast(`Attached ${category} condition photo.`, 'success');
             } else if (vid) {
-              const res = store.updateVehiclePhotos(vid, { [category]: photoObj });
+              const res = await store.updateVehiclePhotos(vid, { [category]: photoObj });
               if (!res.ok) ui.showToast(res.error, 'error');
               else ui.showToast(`Updated ${category} photo for ${res.vehicle.regNo}.`, 'success');
             }
@@ -724,6 +800,11 @@
         searchTimer = setTimeout(() => {
           store.setFilter({ search: e.target.value });
         }, 120);
+        return;
+      }
+      if (e.target.id === 'admin-audit-search') {
+        pages.pageState.auditSearch = e.target.value;
+        renderCurrentRoute();
         return;
       }
       if (e.target.id === 'gps-search-input') {
@@ -833,19 +914,25 @@
       // Mileage Comparison Update
       if (e.target.id === 'mileage-analysis-form') {
         const vid = e.target.dataset.vehicleId;
-        const res = store.updateMileageAnalysis(vid, {
-          originalMileage: Number(document.getElementById('mil-orig').value),
-          currentMileage: Number(document.getElementById('mil-curr').value),
-          mileageThresholdPct: Number(document.getElementById('mil-threshold').value)
-        });
-        if (!res.ok) {
-          ui.showToast(res.error, 'error');
-          return;
-        }
-        if (res.mileage.isPoorPerforming) {
-          ui.showToast(`FLAGGED: ${res.vehicle.regNo} marked Poor Performing / High Fuel (-${res.mileage.dropPct}%).`, 'error');
-        } else {
-          ui.showToast(`Updated mileage comparison for ${res.vehicle.regNo}.`, 'success');
+        const btn = e.target.querySelector('button[type="submit"]');
+        if (btn) btn.disabled = true;
+        try {
+          const res = await store.updateMileageAnalysis(vid, {
+            originalMileage: Number(document.getElementById('mil-orig').value),
+            currentMileage: Number(document.getElementById('mil-curr').value),
+            mileageThresholdPct: Number(document.getElementById('mil-threshold').value)
+          });
+          if (!res.ok) {
+            ui.showToast(res.error, 'error');
+            return;
+          }
+          if (res.mileage.isPoorPerforming) {
+            ui.showToast(`FLAGGED: ${res.vehicle.regNo} marked Poor Performing / High Fuel (-${res.mileage.dropPct}%).`, 'error');
+          } else {
+            ui.showToast(`Updated mileage comparison for ${res.vehicle.regNo}.`, 'success');
+          }
+        } finally {
+          if (btn) btn.disabled = false;
         }
         return;
       }
@@ -857,48 +944,59 @@
         const billInput = document.getElementById('ana-bill-file');
         const jcFile = jcInput && jcInput.files ? jcInput.files[0] : null;
         const billFile = billInput && billInput.files ? billInput.files[0] : null;
+        const btn = e.target.querySelector('button[type="submit"]');
+        if (btn) btn.disabled = true;
 
-        Promise.all([readAttachmentFile(jcFile), readAttachmentFile(billFile)])
-          .then(([jobCardObj, billObj]) => {
-            const res = store.logMaintenanceJob(vid, {
-              date: document.getElementById('ana-job-date').value,
-              workshop: document.getElementById('ana-job-workshop').value,
-              cost: Number(document.getElementById('ana-job-cost').value),
-              work: document.getElementById('ana-job-work').value,
-              markUnderMaintenance: document.getElementById('ana-mark-maint').checked,
-              jobCardFile: jobCardObj,
-              billFile: billObj
-            });
-            if (!res.ok) {
-              ui.showToast(res.error, 'error');
-              return;
-            }
-            ui.showToast(`Saved ${res.job.id} (₹${res.job.cost}).`, 'success');
-          })
-          .catch((err) => ui.showToast(err.message || 'Unable to attach file.', 'error'));
+        try {
+          const [jobCardObj, billObj] = await Promise.all([readAttachmentFile(jcFile), readAttachmentFile(billFile)]);
+          const res = await store.logMaintenanceJob(vid, {
+            date: document.getElementById('ana-job-date').value,
+            workshop: document.getElementById('ana-job-workshop').value,
+            cost: Number(document.getElementById('ana-job-cost').value),
+            work: document.getElementById('ana-job-work').value,
+            markUnderMaintenance: document.getElementById('ana-mark-maint').checked,
+            jobCardFile: jobCardObj,
+            billFile: billObj
+          });
+          if (!res.ok) {
+            ui.showToast(res.error, 'error');
+            return;
+          }
+          ui.showToast(`Saved ${res.job.id} (₹${res.job.cost}).`, 'success');
+        } catch (err) {
+          ui.showToast(err.message || 'Unable to attach file.', 'error');
+        } finally {
+          if (btn) btn.disabled = false;
+        }
         return;
       }
 
       // Profile Fuel Log Submit
       if (e.target.id === 'fuel-log-form') {
         const vid = e.target.dataset.vehicleId;
-        const res = store.logFuelEntry(vid, {
-          date: document.getElementById('fl-date').value,
-          liters: Number(document.getElementById('fl-liters').value),
-          odometer: Number(document.getElementById('fl-odo').value),
-          slipNo: document.getElementById('fl-slip').value,
-          notes: document.getElementById('fl-notes').value
-        });
-        if (!res.ok) {
-          ui.showToast(res.error, 'error');
-          return;
+        const btn = e.target.querySelector('button[type="submit"]');
+        if (btn) btn.disabled = true;
+        try {
+          const res = await store.logFuelEntry(vid, {
+            date: document.getElementById('fl-date').value,
+            liters: Number(document.getElementById('fl-liters').value),
+            odometer: Number(document.getElementById('fl-odo').value),
+            slipNo: document.getElementById('fl-slip').value,
+            notes: document.getElementById('fl-notes').value
+          });
+          if (!res.ok) {
+            ui.showToast(res.error, 'error');
+            return;
+          }
+          ui.showToast(
+            res.entry.reconciliationStatus === 'Discrepancy'
+              ? `DISCREPANCY FLAGGED for ${res.vehicle.regNo}: ${res.entry.reason}`
+              : `Reconciled ${res.entry.liters} L for ${res.vehicle.regNo}.`,
+            res.entry.reconciliationStatus === 'Discrepancy' ? 'error' : 'success'
+          );
+        } finally {
+          if (btn) btn.disabled = false;
         }
-        ui.showToast(
-          res.entry.reconciliationStatus === 'Discrepancy'
-            ? `DISCREPANCY FLAGGED for ${res.vehicle.regNo}: ${res.entry.reason}`
-            : `Reconciled ${res.entry.liters} L for ${res.vehicle.regNo}.`,
-          res.entry.reconciliationStatus === 'Discrepancy' ? 'error' : 'success'
-        );
         return;
       }
 
@@ -908,23 +1006,29 @@
         pages.pageState.fuelSelectedVehicleId = vid;
         const slipEl = document.getElementById('ffl-slip');
         const notesEl = document.getElementById('ffl-notes');
-        const res = store.logFuelEntry(vid, {
-          date: document.getElementById('ffl-date').value,
-          liters: Number(document.getElementById('ffl-liters').value),
-          odometer: Number(document.getElementById('ffl-odo').value),
-          slipNo: slipEl ? slipEl.value : '',
-          notes: notesEl ? notesEl.value : ''
-        });
-        if (!res.ok) {
-          ui.showToast(res.error, 'error');
-          return;
+        const btn = e.target.querySelector('button[type="submit"]');
+        if (btn) btn.disabled = true;
+        try {
+          const res = await store.logFuelEntry(vid, {
+            date: document.getElementById('ffl-date').value,
+            liters: Number(document.getElementById('ffl-liters').value),
+            odometer: Number(document.getElementById('ffl-odo').value),
+            slipNo: slipEl ? slipEl.value : '',
+            notes: notesEl ? notesEl.value : ''
+          });
+          if (!res.ok) {
+            ui.showToast(res.error, 'error');
+            return;
+          }
+          ui.showToast(
+            res.entry.reconciliationStatus === 'Discrepancy'
+              ? `DISCREPANCY FLAGGED for ${res.vehicle.regNo}: ${res.entry.reason}`
+              : `Reconciled ${res.entry.liters} L for ${res.vehicle.regNo}.`,
+            res.entry.reconciliationStatus === 'Discrepancy' ? 'error' : 'success'
+          );
+        } finally {
+          if (btn) btn.disabled = false;
         }
-        ui.showToast(
-          res.entry.reconciliationStatus === 'Discrepancy'
-            ? `DISCREPANCY FLAGGED for ${res.vehicle.regNo}: ${res.entry.reason}`
-            : `Reconciled ${res.entry.liters} L for ${res.vehicle.regNo}.`,
-          res.entry.reconciliationStatus === 'Discrepancy' ? 'error' : 'success'
-        );
         return;
       }
     });
@@ -1018,23 +1122,29 @@
       }
       if (e.target.id === 'ops-update-form') {
         const vid = e.target.dataset.vehicleId;
-        const res = store.updateOperationalDetails(vid, {
-          status: document.getElementById('ops-status').value,
-          odometer: Number(document.getElementById('ops-odometer').value),
-          documents: {
-            serviceExpiry: document.getElementById('ops-svc').value,
-            insuranceExpiry: document.getElementById('ops-ins').value,
-            pucExpiry: document.getElementById('ops-puc').value,
-            fitnessExpiry: document.getElementById('ops-fit').value,
-            rcExpiry: document.getElementById('ops-rc').value
+        const btn = e.target.querySelector('button[type="submit"]');
+        if (btn) btn.disabled = true;
+        try {
+          const res = await store.updateOperationalDetails(vid, {
+            status: document.getElementById('ops-status').value,
+            odometer: Number(document.getElementById('ops-odometer').value),
+            documents: {
+              serviceExpiry: document.getElementById('ops-svc').value,
+              insuranceExpiry: document.getElementById('ops-ins').value,
+              pucExpiry: document.getElementById('ops-puc').value,
+              fitnessExpiry: document.getElementById('ops-fit').value,
+              rcExpiry: document.getElementById('ops-rc').value
+            }
+          });
+          if (!res.ok) {
+            ui.showToast(res.error, 'error');
+            return;
           }
-        });
-        if (!res.ok) {
-          ui.showToast(res.error, 'error');
-          return;
+          ui.closeModal();
+          ui.showToast(`Updated status & compliance dates for ${res.vehicle.regNo}.`, 'success');
+        } finally {
+          if (btn) btn.disabled = false;
         }
-        ui.closeModal();
-        ui.showToast(`Updated status & compliance dates for ${res.vehicle.regNo}.`, 'success');
       }
     });
 

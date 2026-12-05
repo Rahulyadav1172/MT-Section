@@ -451,6 +451,14 @@
     });
   }
 
+  async function updateMaintenanceLogState(jobId, state) {
+    await requestJSON(`/rest/v1/maintenance_logs?id=eq.${encodeURIComponent(jobId)}`, {
+      method: 'PATCH',
+      headers: { Prefer: 'return=representation' },
+      body: JSON.stringify({ state })
+    });
+  }
+
   async function insertFuelLog(vehicleId, entry) {
     const payload = {
       id: entry.id,
@@ -574,6 +582,7 @@
     updateVehicle,
     deleteVehicle,
     insertMaintenanceLog,
+    updateMaintenanceLogState,
     insertFuelLog,
     insertAuditLog,
     uploadVehiclePhoto,

@@ -504,7 +504,14 @@
             <div class="timeline-item">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-weight:700;color:#0b1f3a;">
                 <span>${escapeHTML(j.id)} • ${escapeHTML(j.date)}</span>
-                <span>₹${formatNumber(j.cost)} (${escapeHTML(j.state)})</span>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <span>₹${formatNumber(j.cost)} (${escapeHTML(j.state)})</span>
+                  ${
+                    canLog && j.state === 'In Progress'
+                      ? `<button type="button" class="btn btn-primary btn-xs" data-complete-job="${escapeHTML(v.id)}:${escapeHTML(j.id)}">Mark Completed</button>`
+                      : ''
+                  }
+                </div>
               </div>
               <div style="margin-top:4px;font-weight:600;">${escapeHTML(j.work)}</div>
               <div style="font-size:0.75rem;color:#64748b;margin-top:2px;">Workshop: ${escapeHTML(j.workshop)}</div>
