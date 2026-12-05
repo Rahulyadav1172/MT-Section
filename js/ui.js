@@ -5,7 +5,7 @@
 (function (global) {
   'use strict';
 
-  const { evaluateVehicleDocs, evaluateMileage } = global.MTData;
+  const { evaluateVehicleDocs, evaluateMileage, formatDaysLeftBadge } = global.MTData;
   const { renderVehicleSVG } = global.MTIllustrations;
   const store = global.MTStore;
 
@@ -354,30 +354,30 @@
     return `
       <div class="dossier-section">
         <h3>Comparative Mileage Analysis (Original vs Current)</h3>
-        <div style="margin-bottom:10px;">
+        <div style="margin-bottom:10px;" id="mil-live-badge-wrap">
           ${
             mil.isPoorPerforming
-              ? `<span class="poor-perf-pill">&#9888; High Fuel Alert (-${mil.dropPct}% vs Original)</span>`
-              : `<span class="photo-count-pill complete">&#10003; Normal Mileage (-${mil.dropPct}% variance)</span>`
+              ? `<span id="mil-live-badge" class="poor-perf-pill">&#9888; High Fuel Alert (${escapeHTML(mil.varianceLabel)} • Floor ${mil.minAcceptable} ${mil.unitLabel})</span>`
+              : `<span id="mil-live-badge" class="photo-count-pill complete">&#10003; Normal Mileage (${escapeHTML(mil.varianceLabel)} • Floor ${mil.minAcceptable} ${mil.unitLabel})</span>`
           }
         </div>
 
-        <div class="mileage-compare-box ${mil.isPoorPerforming ? 'is-flagged' : ''}">
+        <div id="mil-compare-box" class="mileage-compare-box ${mil.isPoorPerforming ? 'is-flagged' : ''}" data-unit-label="${escapeHTML(mil.unitLabel)}">
           <div class="mileage-bars-wrap">
             <div class="mileage-bar-row">
               <span>Original Mileage (New)</span>
-              <div class="mileage-bar-track"><div class="mileage-bar-fill" style="width:${origWidth}%;background:#1b3b6f;"></div></div>
-              <strong style="text-align:right;">${mil.original} ${mil.unitLabel}</strong>
+              <div class="mileage-bar-track"><div id="mil-bar-orig" class="mileage-bar-fill" style="width:${origWidth}%;background:#1b3b6f;"></div></div>
+              <strong id="mil-val-orig" style="text-align:right;">${mil.original} ${mil.unitLabel}</strong>
             </div>
             <div class="mileage-bar-row">
-              <span>Min Acceptable (-${mil.thresholdPct}%)</span>
-              <div class="mileage-bar-track"><div class="mileage-bar-fill" style="width:${floorWidth}%;background:#d97706;"></div></div>
-              <strong style="text-align:right;color:#b45309;">${mil.minAcceptable} ${mil.unitLabel}</strong>
+              <span id="mil-label-floor">Min Acceptable (-${mil.thresholdPct}%)</span>
+              <div class="mileage-bar-track"><div id="mil-bar-floor" class="mileage-bar-fill" style="width:${floorWidth}%;background:#d97706;"></div></div>
+              <strong id="mil-val-floor" style="text-align:right;color:#b45309;">${mil.minAcceptable} ${mil.unitLabel}</strong>
             </div>
             <div class="mileage-bar-row">
               <span>Current Mileage</span>
-              <div class="mileage-bar-track"><div class="mileage-bar-fill" style="width:${currWidth}%;background:${mil.isPoorPerforming ? '#dc2626' : '#16a34a'};"></div></div>
-              <strong style="text-align:right;color:${mil.isPoorPerforming ? '#dc2626' : '#15803d'};">${mil.current} ${mil.unitLabel}</strong>
+              <div class="mileage-bar-track"><div id="mil-bar-curr" class="mileage-bar-fill" style="width:${currWidth}%;background:${mil.isPoorPerforming ? '#dc2626' : '#16a34a'};"></div></div>
+              <strong id="mil-val-curr" style="text-align:right;color:${mil.isPoorPerforming ? '#dc2626' : '#15803d'};">${mil.current} ${mil.unitLabel}</strong>
             </div>
           </div>
 
@@ -409,33 +409,42 @@
     `;
   }
 
-  function computeExpenseSummary(history) {
+  function computeExpenseSummary(history, odometer = 0) {
     const sorted = (history || []).slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
     const byYear = {};
     let totalCost = 0;
-    const currentYear = String(new Date().getFullYear());
+    let fiveYearCost = 0;
+    const now = new Date();
+    const currentYear = String(now.getFullYear());
+    const fiveYearsAgoISO = new Date(now.getFullYear() - 5, now.getMonth(), now.getDate()).toISOString().slice(0, 10);
+
     sorted.forEach((item) => {
-      const yr = (item.date || '').slice(0, 4) || currentYear;
+      const dStr = item.date || '';
+      const yr = dStr.slice(0, 4) || currentYear;
       const c = Number(item.cost) || 0;
       totalCost += c;
+      if (!dStr || dStr >= fiveYearsAgoISO) fiveYearCost += c;
       byYear[yr] = (byYear[yr] || 0) + c;
     });
     const years = Object.keys(byYear).sort((a, b) => b.localeCompare(a));
     const maxYearCost = Math.max(1, ...Object.values(byYear));
+    const odo = Number(odometer) || 0;
     return {
       sorted,
       byYear,
       years,
       maxYearCost,
       totalCost,
+      fiveYearCost,
       thisYearCost: byYear[currentYear] || 0,
       avgAnnual: years.length ? Math.round(totalCost / years.length) : 0,
+      costPerKm: odo > 0 ? Number((totalCost / odo).toFixed(2)) : 0,
       currentYear
     };
   }
 
   function renderExpenseHistoryPanel(v, yearFilter = 'all', canLog = true) {
-    const exp = computeExpenseSummary(v.maintenanceHistory);
+    const exp = computeExpenseSummary(v.maintenanceHistory, v.odometer);
     const filteredItems =
       yearFilter === 'all' ? exp.sorted : exp.sorted.filter((j) => (j.date || '').startsWith(yearFilter));
     const filteredTotal = filteredItems.reduce((sum, j) => sum + (Number(j.cost) || 0), 0);
@@ -452,10 +461,10 @@
         </div>
 
         <div class="expense-kpi-grid">
-          <div class="expense-kpi-card"><span>Total Cumulative Cost</span><strong>₹${formatNumber(exp.totalCost)}</strong></div>
+          <div class="expense-kpi-card"><span>5-Yr Rolling Spend</span><strong>₹${formatNumber(exp.fiveYearCost)}</strong></div>
           <div class="expense-kpi-card"><span>Year ${exp.currentYear} Spend</span><strong>₹${formatNumber(exp.thisYearCost)}</strong></div>
           <div class="expense-kpi-card"><span>Avg Expense / Year</span><strong>₹${formatNumber(exp.avgAnnual)}</strong></div>
-          <div class="expense-kpi-card"><span>${yearFilter === 'all' ? 'Total Job Cards' : `Filtered (${yearFilter})`}</span><strong>${yearFilter === 'all' ? exp.sorted.length : `₹${formatNumber(filteredTotal)} (${filteredItems.length})`}</strong></div>
+          <div class="expense-kpi-card"><span>${yearFilter === 'all' ? 'Repair Cost / km' : `Filtered (${yearFilter})`}</span><strong>${yearFilter === 'all' ? `₹${exp.costPerKm.toFixed(2)}/km` : `₹${formatNumber(filteredTotal)} (${filteredItems.length})`}</strong></div>
         </div>
 
         ${
@@ -632,9 +641,20 @@
     });
   }
 
+  function dateLabelWithPill(forId, label, dateISO) {
+    const badge = formatDaysLeftBadge(dateISO);
+    return `
+      <div class="form-label-row">
+        <label for="${escapeHTML(forId)}">${escapeHTML(label)}</label>
+        <span class="date-days-pill ${badge.cls}" data-date-pill-for="${escapeHTML(forId)}">${escapeHTML(badge.text)}</span>
+      </div>
+    `;
+  }
+
   function openOperationalUpdateModal(vehicleId) {
     const v = store.getVehicleById(vehicleId);
     if (!v) return;
+    const svcDate = v.documents.serviceExpiry || v.documents.fitnessExpiry;
     openModal({
       eyebrow: 'Operational & Compliance Renewal',
       title: `Update ${v.regNo} (${v.fullName})`,
@@ -652,12 +672,13 @@
             <div class="form-group">
               <label for="ops-odometer">Odometer Reading (km)</label>
               <input type="number" id="ops-odometer" min="0" value="${v.odometer}" required />
+              <div id="ops-odo-delta" data-base-odo="${v.odometer}" class="live-calc-note">Recorded: ${formatNumber(v.odometer)} km</div>
             </div>
-            <div class="form-group"><label for="ops-svc">Next Servicing Due</label><input type="date" id="ops-svc" value="${escapeHTML(v.documents.serviceExpiry || v.documents.fitnessExpiry)}" required /></div>
-            <div class="form-group"><label for="ops-ins">Insurance Expiry</label><input type="date" id="ops-ins" value="${escapeHTML(v.documents.insuranceExpiry)}" required /></div>
-            <div class="form-group"><label for="ops-puc">PUC Expiry</label><input type="date" id="ops-puc" value="${escapeHTML(v.documents.pucExpiry)}" required /></div>
-            <div class="form-group"><label for="ops-fit">Fitness Expiry</label><input type="date" id="ops-fit" value="${escapeHTML(v.documents.fitnessExpiry)}" required /></div>
-            <div class="form-group"><label for="ops-rc">RC Validity</label><input type="date" id="ops-rc" value="${escapeHTML(v.documents.rcExpiry)}" required /></div>
+            <div class="form-group">${dateLabelWithPill('ops-svc', 'Next Servicing Due', svcDate)}<input type="date" id="ops-svc" data-live-date-pill value="${escapeHTML(svcDate)}" required /></div>
+            <div class="form-group">${dateLabelWithPill('ops-ins', 'Insurance Expiry', v.documents.insuranceExpiry)}<input type="date" id="ops-ins" data-live-date-pill value="${escapeHTML(v.documents.insuranceExpiry)}" required /></div>
+            <div class="form-group">${dateLabelWithPill('ops-puc', 'PUC Expiry', v.documents.pucExpiry)}<input type="date" id="ops-puc" data-live-date-pill value="${escapeHTML(v.documents.pucExpiry)}" required /></div>
+            <div class="form-group">${dateLabelWithPill('ops-fit', 'Fitness Expiry', v.documents.fitnessExpiry)}<input type="date" id="ops-fit" data-live-date-pill value="${escapeHTML(v.documents.fitnessExpiry)}" required /></div>
+            <div class="form-group">${dateLabelWithPill('ops-rc', 'RC Validity', v.documents.rcExpiry)}<input type="date" id="ops-rc" data-live-date-pill value="${escapeHTML(v.documents.rcExpiry)}" required /></div>
           </div>
           <div class="modal-actions-bar">
             <button type="button" class="btn btn-outline btn-sm" id="cancel-modal-btn">Cancel</button>
@@ -733,6 +754,7 @@
     renderExpenseHistoryPanel,
     renderFuelLogbookPanel,
     computeExpenseSummary,
+    dateLabelWithPill,
     getDraftFormPhotos,
     resetDraftFormPhotos,
     setDraftFormPhoto,

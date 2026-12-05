@@ -330,20 +330,33 @@
     const original = Math.max(0.1, Number(vehicle.originalMileage) || 14);
     const current = Math.max(0, Number(vehicle.currentMileage) || original);
     const thresholdPct = Math.max(1, Math.min(80, Number(vehicle.mileageThresholdPct) || 20));
-    const dropPct = ((original - current) / original) * 100;
+    const dropPct = Number((((original - current) / original) * 100).toFixed(1));
     const minAcceptable = Number((original * (1 - thresholdPct / 100)).toFixed(1));
     const isPoorPerforming = dropPct >= thresholdPct || current < minAcceptable;
     const unitLabel = vehicle.fuelType === 'Electric' ? 'km/kWh' : 'km/L';
+    const varianceLabel =
+      dropPct > 0 ? `-${dropPct}% drop` : dropPct < 0 ? `+${Math.abs(dropPct)}% better` : '0% variance';
 
     return {
       original,
       current,
       thresholdPct,
-      dropPct: Number(dropPct.toFixed(1)),
+      dropPct,
       minAcceptable,
       isPoorPerforming,
-      unitLabel
+      unitLabel,
+      varianceLabel
     };
+  }
+
+  function formatDaysLeftBadge(dateISO, refDate = new Date()) {
+    if (!dateISO) return { daysLeft: null, text: 'Not set', cls: 'is-warn' };
+    const daysLeft = daysBetweenISO(dateISO, refDate);
+    if (Number.isNaN(daysLeft)) return { daysLeft: null, text: 'Invalid date', cls: 'is-exp' };
+    if (daysLeft < 0) return { daysLeft, text: `Expired ${Math.abs(daysLeft)}d ago`, cls: 'is-exp' };
+    if (daysLeft === 0) return { daysLeft, text: 'Due Today', cls: 'is-exp' };
+    if (daysLeft <= 30) return { daysLeft, text: `${daysLeft}d left`, cls: 'is-warn' };
+    return { daysLeft, text: `${daysLeft}d left`, cls: 'is-ok' };
   }
 
   global.MTData = {
@@ -356,6 +369,7 @@
     evaluateVehicleDocs,
     evaluateMileage,
     evaluateFuelEntry,
+    formatDaysLeftBadge,
     daysBetweenISO
   };
 })(window);

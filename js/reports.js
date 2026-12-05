@@ -434,7 +434,7 @@
       pdf.text(
         pdf.margin + 8,
         pdf.y - 24,
-        `Current mileage (${mil.current} ${mil.unitLabel}) dropped ${mil.dropPct}% below original (${mil.original} ${mil.unitLabel}) [Threshold: ${mil.thresholdPct}%].`,
+        `Current mileage (${mil.current} ${mil.unitLabel}) variance: ${mil.varianceLabel} vs original (${mil.original} ${mil.unitLabel}) [Threshold: ${mil.thresholdPct}%].`,
         8.2,
         false,
         [0.45, 0.1, 0.1]
@@ -444,7 +444,7 @@
     pdf.keyValueGrid([
       ['Original Mileage (When New)', `${mil.original} ${mil.unitLabel}`],
       ['Current Tested Mileage', `${mil.current} ${mil.unitLabel}`],
-      ['Mileage Variance / Drop', `${mil.dropPct}% (Alert Threshold: ${mil.thresholdPct}%)`],
+      ['Mileage Variance', `${mil.varianceLabel} (Alert Threshold: ${mil.thresholdPct}%)`],
       ['Performance Verdict', mil.isPoorPerforming ? 'FLAGGED - Poor Performing / High Fuel' : 'Normal Fuel Efficiency']
     ]);
 

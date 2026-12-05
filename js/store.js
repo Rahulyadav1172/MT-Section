@@ -810,10 +810,21 @@
       notes: (notes || '').trim() || 'Police Lines Fuel Issue'
     };
 
+    const recentEffs = [entry, ...(Array.isArray(v.fuelLogs) ? v.fuelLogs : [])]
+      .filter((f) => Number(f.efficiency) > 0 && Number(f.distance) > 0)
+      .slice(0, 3)
+      .map((f) => Number(f.efficiency));
+    const nextCurrentMileage = recentEffs.length
+      ? Number((recentEffs.reduce((s, x) => s + x, 0) / recentEffs.length).toFixed(1))
+      : v.currentMileage;
+
     if (sb) {
       try {
         await sb.insertFuelLog(v.id, entry);
-        await sb.updateVehicle(v.id, { odometer: Math.max(v.odometer, newOdo) });
+        await sb.updateVehicle(v.id, {
+          odometer: Math.max(v.odometer, newOdo),
+          current_mileage: nextCurrentMileage
+        });
       } catch (err) {
         return { ok: false, error: err.message || 'Failed to save fuel log entry.' };
       }
@@ -824,6 +835,7 @@
     if (newOdo > v.odometer) {
       v.odometer = newOdo;
     }
+    v.currentMileage = nextCurrentMileage;
     v.lastUpdated = todayISO;
 
     addAudit(

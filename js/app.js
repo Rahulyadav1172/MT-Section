@@ -720,6 +720,8 @@
             odoInput.value = '';
             odoInput.placeholder = `Above ${Number(v.odometer || 0)} km`;
           }
+          const preview = document.getElementById('ffl-live-preview');
+          if (preview) preview.classList.add('hidden');
         }
         return;
       }
@@ -727,6 +729,14 @@
         const unitList = document.getElementById('vf-unit-list');
         const list = UNITS[e.target.value] || [];
         if (unitList) unitList.innerHTML = list.map((u) => `<option value="${u}"></option>`).join('');
+        return;
+      }
+      if (e.target.id === 'vf-fuel') {
+        const uLbl = e.target.value === 'Electric' ? 'km/kWh' : 'km/L';
+        document.querySelectorAll('[data-mil-unit]').forEach((el) => {
+          el.textContent = uLbl;
+        });
+        updateWizardMileageLive();
         return;
       }
       if (e.target.id === 'vf-type') {
@@ -752,8 +762,13 @@
             if (currEl) currEl.value = def.curr;
             if (ccEl) ccEl.value = def.cc;
             if (seatEl) seatEl.value = def.seat;
+            updateWizardMileageLive();
           }
         }
+        return;
+      }
+      if (e.target.matches('[data-live-date-pill]')) {
+        updateDateBadgeForInput(e.target);
         return;
       }
 
@@ -826,14 +841,35 @@
         const expectedKmpl = Number(form.dataset.expectedKmpl) || 12;
         const liters = Number(document.getElementById('fl-liters').value);
         const newOdo = Number(document.getElementById('fl-odo').value);
-        if (!liters || !Number.isFinite(newOdo)) {
-          preview.classList.add('hidden');
-          return;
-        }
-        const check = global.MTData.evaluateFuelEntry({ prevOdometer: prevOdo, newOdometer: newOdo, liters, expectedKmpl });
-        const color = check.reconciliationStatus === 'Discrepancy' ? '#b91c1c' : check.reconciliationStatus === 'Minor Variance' ? '#b45309' : '#15803d';
-        preview.classList.remove('hidden');
-        preview.innerHTML = `<strong style="color:${color};">${check.reconciliationStatus}:</strong> Distance <strong>${check.distance} km</strong> • Eff: <strong>${check.efficiency} km/L</strong> (Exp: ${check.expectedLiters} L) — ${check.reason}`;
+        updateFuelPreviewBox(liters, newOdo, prevOdo, expectedKmpl, 'km/L', preview);
+        return;
+      }
+      if (e.target.id === 'ffl-liters' || e.target.id === 'ffl-odo') {
+        const vid = document.getElementById('ffl-vehicle') ? document.getElementById('ffl-vehicle').value : null;
+        const v = vid ? store.getVehicleById(vid) : null;
+        const preview = document.getElementById('ffl-live-preview');
+        if (!v || !preview) return;
+        const prevOdo =
+          Array.isArray(v.fuelLogs) && v.fuelLogs.length > 0
+            ? Math.max(Number(v.odometer) || 0, Number(v.fuelLogs[0].odometer) || 0)
+            : Number(v.odometer) || 0;
+        const expectedKmpl = Number(v.currentMileage) || Number(v.originalMileage) || 12;
+        const unitLbl = v.fuelType === 'Electric' ? 'km/kWh' : 'km/L';
+        const liters = Number(document.getElementById('ffl-liters').value);
+        const newOdo = Number(document.getElementById('ffl-odo').value);
+        updateFuelPreviewBox(liters, newOdo, prevOdo, expectedKmpl, unitLbl, preview);
+        return;
+      }
+      if (e.target.id === 'mil-orig' || e.target.id === 'mil-curr' || e.target.id === 'mil-threshold') {
+        updateProfileMileageLive();
+        return;
+      }
+      if (e.target.id === 'vf-orig-mil' || e.target.id === 'vf-curr-mil' || e.target.id === 'vf-threshold') {
+        updateWizardMileageLive();
+        return;
+      }
+      if (e.target.matches('[data-live-date-pill]')) {
+        updateDateBadgeForInput(e.target);
       }
     });
 
@@ -1073,6 +1109,105 @@
     );
   }
 
+  function updateDateBadgeForInput(inputEl) {
+    if (!inputEl || !inputEl.id) return;
+    const pill = document.querySelector(`[data-date-pill-for="${inputEl.id}"]`);
+    if (!pill) return;
+    const badge = global.MTData.formatDaysLeftBadge(inputEl.value);
+    pill.className = `date-days-pill ${badge.cls}`;
+    pill.textContent = badge.text;
+  }
+
+  function updateFuelPreviewBox(liters, newOdo, prevOdo, expectedKmpl, unitLabel, previewEl) {
+    if (!previewEl) return;
+    if (!liters || liters <= 0 || !Number.isFinite(newOdo) || newOdo <= 0) {
+      previewEl.classList.add('hidden');
+      return;
+    }
+    if (newOdo <= prevOdo) {
+      previewEl.className = 'live-calc-strip is-alert';
+      previewEl.innerHTML = `<strong style="color:#b91c1c;">Invalid Odometer:</strong> Must exceed previous reading (${prevOdo.toLocaleString('en-IN')} km).`;
+      return;
+    }
+    const check = global.MTData.evaluateFuelEntry({ prevOdometer: prevOdo, newOdometer: newOdo, liters, expectedKmpl });
+    const cls = check.reconciliationStatus === 'Verified' ? 'is-ok' : 'is-alert';
+    const color =
+      check.reconciliationStatus === 'Discrepancy'
+        ? '#b91c1c'
+        : check.reconciliationStatus === 'Minor Variance'
+        ? '#b45309'
+        : '#15803d';
+    previewEl.className = `live-calc-strip ${cls}`;
+    previewEl.innerHTML = `<strong style="color:${color};">${check.reconciliationStatus}:</strong> Distance <strong>${check.distance} km</strong> • Eff: <strong>${check.efficiency} ${unitLabel}</strong> (Exp: ${check.expectedLiters} L) — ${check.reason}`;
+  }
+
+  function updateProfileMileageLive() {
+    const origEl = document.getElementById('mil-orig');
+    const currEl = document.getElementById('mil-curr');
+    const threshEl = document.getElementById('mil-threshold');
+    const box = document.getElementById('mil-compare-box');
+    if (!origEl || !currEl || !threshEl || !box) return;
+    const unitLabel = box.dataset.unitLabel || 'km/L';
+    const mil = global.MTData.evaluateMileage({
+      originalMileage: Number(origEl.value),
+      currentMileage: Number(currEl.value),
+      mileageThresholdPct: Number(threshEl.value),
+      fuelType: unitLabel === 'km/kWh' ? 'Electric' : 'Diesel'
+    });
+    const maxScale = Math.max(mil.original, mil.current, 1) * 1.15;
+    const origW = Math.min(100, Math.round((mil.original / maxScale) * 100));
+    const floorW = Math.min(100, Math.round((mil.minAcceptable / maxScale) * 100));
+    const currW = Math.min(100, Math.round((mil.current / maxScale) * 100));
+
+    const badge = document.getElementById('mil-live-badge');
+    if (badge) {
+      badge.className = mil.isPoorPerforming ? 'poor-perf-pill' : 'photo-count-pill complete';
+      badge.innerHTML = mil.isPoorPerforming
+        ? `&#9888; High Fuel Alert (${mil.varianceLabel} • Floor ${mil.minAcceptable} ${unitLabel})`
+        : `&#10003; Normal Mileage (${mil.varianceLabel} • Floor ${mil.minAcceptable} ${unitLabel})`;
+    }
+    box.classList.toggle('is-flagged', mil.isPoorPerforming);
+    const barOrig = document.getElementById('mil-bar-orig');
+    const valOrig = document.getElementById('mil-val-orig');
+    const lblFloor = document.getElementById('mil-label-floor');
+    const barFloor = document.getElementById('mil-bar-floor');
+    const valFloor = document.getElementById('mil-val-floor');
+    const barCurr = document.getElementById('mil-bar-curr');
+    const valCurr = document.getElementById('mil-val-curr');
+    if (barOrig) barOrig.style.width = `${origW}%`;
+    if (valOrig) valOrig.textContent = `${mil.original} ${unitLabel}`;
+    if (lblFloor) lblFloor.textContent = `Min Acceptable (-${mil.thresholdPct}%)`;
+    if (barFloor) barFloor.style.width = `${floorW}%`;
+    if (valFloor) valFloor.textContent = `${mil.minAcceptable} ${unitLabel}`;
+    if (barCurr) {
+      barCurr.style.width = `${currW}%`;
+      barCurr.style.background = mil.isPoorPerforming ? '#dc2626' : '#16a34a';
+    }
+    if (valCurr) {
+      valCurr.style.color = mil.isPoorPerforming ? '#dc2626' : '#15803d';
+      valCurr.textContent = `${mil.current} ${unitLabel}`;
+    }
+  }
+
+  function updateWizardMileageLive() {
+    const origEl = document.getElementById('vf-orig-mil');
+    const currEl = document.getElementById('vf-curr-mil');
+    const threshEl = document.getElementById('vf-threshold');
+    const fuelEl = document.getElementById('vf-fuel');
+    const summary = document.getElementById('vf-mil-live-summary');
+    if (!origEl || !currEl || !threshEl || !summary) return;
+    const fuelType = fuelEl ? fuelEl.value : 'Diesel';
+    const uLbl = fuelType === 'Electric' ? 'km/kWh' : 'km/L';
+    const mil = global.MTData.evaluateMileage({
+      originalMileage: Number(origEl.value),
+      currentMileage: Number(currEl.value),
+      mileageThresholdPct: Number(threshEl.value),
+      fuelType
+    });
+    summary.className = `live-calc-strip ${mil.isPoorPerforming ? 'is-alert' : 'is-ok'}`;
+    summary.innerHTML = `<strong>${mil.varianceLabel}</strong> • Floor: <strong>${mil.minAcceptable} <span data-mil-unit>${uLbl}</span></strong> • <strong>${mil.isPoorPerforming ? 'High Fuel Alert' : 'Normal Mileage'}</strong>`;
+  }
+
   function setupModalHandlers() {
     const modalRoot = document.getElementById('modal-root');
     document.getElementById('modal-close-btn').addEventListener('click', ui.closeModal);
@@ -1080,6 +1215,37 @@
     modalRoot.addEventListener('click', (e) => {
       if (e.target === modalRoot || e.target.id === 'cancel-modal-btn') {
         ui.closeModal();
+      }
+    });
+
+    modalRoot.addEventListener('input', (e) => {
+      if (e.target.matches('[data-live-date-pill]')) {
+        updateDateBadgeForInput(e.target);
+        return;
+      }
+      if (e.target.id === 'ops-odometer') {
+        const deltaEl = document.getElementById('ops-odo-delta');
+        if (!deltaEl) return;
+        const base = Number(deltaEl.dataset.baseOdo) || 0;
+        const val = Number(e.target.value);
+        if (!Number.isFinite(val)) return;
+        const diff = val - base;
+        if (diff > 0) {
+          deltaEl.style.color = '#15803d';
+          deltaEl.textContent = `+${diff.toLocaleString('en-IN')} km since last record (${base.toLocaleString('en-IN')} km)`;
+        } else if (diff < 0) {
+          deltaEl.style.color = '#b91c1c';
+          deltaEl.textContent = `${diff.toLocaleString('en-IN')} km below last recorded (${base.toLocaleString('en-IN')} km)`;
+        } else {
+          deltaEl.style.color = '#475569';
+          deltaEl.textContent = `Recorded: ${base.toLocaleString('en-IN')} km`;
+        }
+      }
+    });
+
+    modalRoot.addEventListener('change', (e) => {
+      if (e.target.matches('[data-live-date-pill]')) {
+        updateDateBadgeForInput(e.target);
       }
     });
 

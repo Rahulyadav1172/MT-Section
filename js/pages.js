@@ -565,22 +565,32 @@
 
         <div class="${step === 3 ? '' : 'hidden'}">
           <div class="page-card-head"><h2>Step 3: Compliance Dates &amp; Mileage Baseline</h2></div>
+          ${(() => {
+            const milEval = evaluateMileage(d);
+            const uLbl = d.fuelType === 'Electric' ? 'km/kWh' : 'km/L';
+            return `
           <div class="form-grid-2">
-            <div class="form-group"><label for="vf-orig-mil">Original Mileage When New (km/L)</label><input type="number" step="0.1" min="0.5" id="vf-orig-mil" value="${d.originalMileage}" required /></div>
-            <div class="form-group"><label for="vf-curr-mil">Current Tested Mileage (km/L)</label><input type="number" step="0.1" min="0.5" id="vf-curr-mil" value="${d.currentMileage}" required /></div>
+            <div class="form-group"><label for="vf-orig-mil">Original Mileage When New (<span data-mil-unit>${uLbl}</span>)</label><input type="number" step="0.1" min="0.5" id="vf-orig-mil" value="${d.originalMileage}" required /></div>
+            <div class="form-group"><label for="vf-curr-mil">Current Tested Mileage (<span data-mil-unit>${uLbl}</span>)</label><input type="number" step="0.1" min="0.1" id="vf-curr-mil" value="${d.currentMileage}" required /></div>
             <div class="form-group"><label for="vf-threshold">Mileage Alert Drop Threshold (%)</label><input type="number" step="1" min="5" max="75" id="vf-threshold" value="${d.mileageThresholdPct || 20}" required /></div>
-            <div class="form-group"><label for="vf-svc">Next Servicing Due</label><input type="date" id="vf-svc" value="${escapeHTML(d.serviceExpiry)}" required /></div>
-            <div class="form-group"><label for="vf-ins">Insurance Expiry</label><input type="date" id="vf-ins" value="${escapeHTML(d.insuranceExpiry)}" required /></div>
-            <div class="form-group"><label for="vf-puc">PUC Certificate Expiry</label><input type="date" id="vf-puc" value="${escapeHTML(d.pucExpiry)}" required /></div>
-            <div class="form-group"><label for="vf-fit">Fitness Certificate Expiry</label><input type="date" id="vf-fit" value="${escapeHTML(d.fitnessExpiry)}" required /></div>
-            <div class="form-group"><label for="vf-rc">RC Validity Date</label><input type="date" id="vf-rc" value="${escapeHTML(d.rcExpiry)}" required /></div>
+            <div class="form-group" style="display:flex;align-items:flex-end;">
+              <div id="vf-mil-live-summary" class="live-calc-strip ${milEval.isPoorPerforming ? 'is-alert' : 'is-ok'}" style="width:100%;">
+                <strong>${escapeHTML(milEval.varianceLabel)}</strong> • Floor: <strong>${milEval.minAcceptable} <span data-mil-unit>${uLbl}</span></strong> • <strong>${milEval.isPoorPerforming ? 'High Fuel Alert' : 'Normal Mileage'}</strong>
+              </div>
+            </div>
+            <div class="form-group">${ui.dateLabelWithPill('vf-svc', 'Next Servicing Due', d.serviceExpiry)}<input type="date" id="vf-svc" data-live-date-pill value="${escapeHTML(d.serviceExpiry)}" required /></div>
+            <div class="form-group">${ui.dateLabelWithPill('vf-ins', 'Insurance Expiry', d.insuranceExpiry)}<input type="date" id="vf-ins" data-live-date-pill value="${escapeHTML(d.insuranceExpiry)}" required /></div>
+            <div class="form-group">${ui.dateLabelWithPill('vf-puc', 'PUC Certificate Expiry', d.pucExpiry)}<input type="date" id="vf-puc" data-live-date-pill value="${escapeHTML(d.pucExpiry)}" required /></div>
+            <div class="form-group">${ui.dateLabelWithPill('vf-fit', 'Fitness Certificate Expiry', d.fitnessExpiry)}<input type="date" id="vf-fit" data-live-date-pill value="${escapeHTML(d.fitnessExpiry)}" required /></div>
+            <div class="form-group">${ui.dateLabelWithPill('vf-rc', 'RC Validity Date', d.rcExpiry)}<input type="date" id="vf-rc" data-live-date-pill value="${escapeHTML(d.rcExpiry)}" required /></div>
             <div class="form-group">
               <label for="vf-status">Operational Status</label>
               <select id="vf-status">
                 ${['Active', 'Under Maintenance', 'Reserve'].map((s) => `<option value="${s}" ${d.status === s ? 'selected' : ''}>${s}</option>`).join('')}
               </select>
             </div>
-          </div>
+          </div>`;
+          })()}
         </div>
 
         <div class="${step === 4 ? '' : 'hidden'}">
@@ -608,18 +618,22 @@
     const vehicles = store.state.vehicles;
     const selectedV = (pageState.maintSelectedVehicleId && store.getVehicleById(pageState.maintSelectedVehicleId)) || vehicles[0];
     const poorVehicles = vehicles.filter((v) => evaluateMileage(v).isPoorPerforming);
+    const now = new Date();
+    const fiveYearsAgoISO = new Date(now.getFullYear() - 5, now.getMonth(), now.getDate()).toISOString().slice(0, 10);
     let total5YrSpend = 0;
     let totalJobs = 0;
     vehicles.forEach((v) => {
       (v.maintenanceHistory || []).forEach((j) => {
-        total5YrSpend += Number(j.cost) || 0;
+        const c = Number(j.cost) || 0;
+        if (!j.date || j.date >= fiveYearsAgoISO) total5YrSpend += c;
         totalJobs += 1;
       });
     });
+    const avgPerVehicle = vehicles.length ? Math.round(total5YrSpend / vehicles.length) : 0;
 
     return `
       <div class="expense-kpi-grid" style="margin-bottom:20px;">
-        <div class="expense-kpi-card"><span>5-Yr Fleet Repair Spend</span><strong>₹${formatNumber(total5YrSpend)}</strong></div>
+        <div class="expense-kpi-card"><span>5-Yr Fleet Repair Spend</span><strong>₹${formatNumber(total5YrSpend)}</strong><div style="font-size:0.72rem;color:#64748b;margin-top:2px;">Avg ₹${formatNumber(avgPerVehicle)} / vehicle</div></div>
         <div class="expense-kpi-card"><span>Total Logged Job Cards</span><strong>${totalJobs}</strong></div>
         <div class="expense-kpi-card"><span>Currently in Workshop</span><strong>${store.getKPIs().maintenance}</strong></div>
         <div class="expense-kpi-card" style="background:#fef2f2;border-color:#fca5a5;">
@@ -703,6 +717,7 @@
                     <div class="form-group"><label for="ffl-slip">Fuel Slip Ref</label><input type="text" id="ffl-slip" placeholder="e.g., SLIP-8842" /></div>
                   </div>
                   <div class="form-group"><label for="ffl-notes">Duty / Remarks</label><input type="text" id="ffl-notes" placeholder="e.g., Sector patrol duty" /></div>
+                  <div id="ffl-live-preview" class="hidden live-calc-strip" style="margin-bottom:12px;"></div>
                   <button type="submit" class="btn btn-gold btn-block">Reconcile &amp; Record Fuel Entry</button>
                 </form>`
               : ''
