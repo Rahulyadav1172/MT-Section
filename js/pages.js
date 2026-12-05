@@ -487,7 +487,7 @@
           .join('')}
       </div>
 
-      <form id="vehicle-wizard-form" class="page-card" data-mode="${isEdit ? 'edit' : 'add'}" data-vehicle-id="${escapeHTML(vehicleId || '')}">
+      <form id="vehicle-wizard-form" class="page-card" data-mode="${isEdit ? 'edit' : 'add'}" data-vehicle-id="${escapeHTML(vehicleId || '')}" novalidate>
         <div class="${step === 1 ? '' : 'hidden'}">
           <div class="page-card-head"><h2>Step 1: Vehicle Identification &amp; Class</h2></div>
           <div class="form-grid-2">
@@ -495,7 +495,7 @@
             <div class="form-group"><label for="vf-callsign">Call Sign / Fleet Code</label><input type="text" id="vf-callsign" value="${escapeHTML(d.callSign)}" placeholder="e.g., PRV-0999" required /></div>
             <div class="form-group"><label for="vf-make">Vehicle Make / Brand</label><input type="text" id="vf-make" value="${escapeHTML(d.make)}" required /></div>
             <div class="form-group"><label for="vf-model">Vehicle Model</label><input type="text" id="vf-model" value="${escapeHTML(d.model)}" required /></div>
-            <div class="form-group"><label for="vf-year">Manufacturing Year</label><input type="number" id="vf-year" min="2005" max="2027" value="${d.year}" required /></div>
+            <div class="form-group"><label for="vf-year">Manufacturing Year</label><input type="number" id="vf-year" min="2000" max="2035" value="${d.year}" required /></div>
             <div class="form-group">
               <label for="vf-dept">Department</label>
               <select id="vf-dept">${DEPARTMENTS.map((dep) => `<option value="${escapeHTML(dep)}" ${d.department === dep ? 'selected' : ''}>${escapeHTML(dep)}</option>`).join('')}</select>
@@ -608,10 +608,13 @@
             <h2>Poor Performing / High Fuel Vehicles (${poorVehicles.length})</h2>
           </div>
           <div class="timeline-list">
-            ${poorVehicles
-              .map((v) => {
-                const mil = evaluateMileage(v);
-                return `
+            ${
+              poorVehicles.length === 0
+                ? `<div class="timeline-item" style="color:#15803d;font-weight:600;">All vehicles are operating within expected mileage limits.</div>`
+                : poorVehicles
+                    .map((v) => {
+                      const mil = evaluateMileage(v);
+                      return `
                 <div class="timeline-item" style="border-left-color:#dc2626;background:#fff5f5;display:flex;justify-content:space-between;align-items:center;gap:10px;">
                   <div>
                     <div><span class="reg-plate" style="margin-right:6px;">${escapeHTML(v.regNo)}</span><strong>${escapeHTML(v.fullName)}</strong></div>
@@ -622,8 +625,9 @@
                   <a href="#/fleet/${encodeURIComponent(v.id)}" class="btn btn-primary btn-xs">Inspect</a>
                 </div>
               `;
-              })
-              .join('')}
+                    })
+                    .join('')
+            }
           </div>
         </section>
       </div>
@@ -659,9 +663,11 @@
                   </div>
                   <div class="form-grid-2">
                     <div class="form-group"><label for="ffl-date">Issue Date</label><input type="date" id="ffl-date" value="${todayISO}" required /></div>
-                    <div class="form-group"><label for="ffl-liters">Fuel Issued (Liters)</label><input type="number" step="0.1" min="0.5" id="ffl-liters" value="35" required /></div>
-                    <div class="form-group"><label for="ffl-odo">New Odometer (Prev: <span id="ffl-prev-odo">${formatNumber(targetV.odometer)}</span> km)</label><input type="number" min="0" id="ffl-odo" value="${targetV.odometer + 380}" required /></div>
+                    <div class="form-group"><label for="ffl-liters">Fuel Issued (Liters)</label><input type="number" step="0.1" min="0.5" id="ffl-liters" placeholder="e.g., 35" required /></div>
+                    <div class="form-group"><label for="ffl-odo">New Odometer (Prev: <span id="ffl-prev-odo">${formatNumber(targetV.odometer)}</span> km)</label><input type="number" min="${targetV.odometer}" id="ffl-odo" placeholder="Above ${targetV.odometer} km" required /></div>
+                    <div class="form-group"><label for="ffl-slip">Fuel Slip Ref</label><input type="text" id="ffl-slip" placeholder="e.g., SLIP-8842" /></div>
                   </div>
+                  <div class="form-group"><label for="ffl-notes">Duty / Remarks</label><input type="text" id="ffl-notes" placeholder="e.g., Sector patrol duty" /></div>
                   <button type="submit" class="btn btn-gold btn-block">Reconcile &amp; Record Fuel Entry</button>
                 </form>`
               : ''
@@ -671,10 +677,13 @@
         <section class="page-card">
           <div class="page-card-head"><h2>Flagged Fuel Discrepancies (${summary.flaggedEntries.length})</h2></div>
           <div class="timeline-list">
-            ${summary.flaggedEntries
-              .slice(0, 15)
-              .map(
-                ({ vehicle: v, log: l }) => `
+            ${
+              summary.flaggedEntries.length === 0
+                ? `<div class="timeline-item" style="color:#15803d;font-weight:600;">No fuel discrepancies flagged.</div>`
+                : summary.flaggedEntries
+                    .slice(0, 15)
+                    .map(
+                      ({ vehicle: v, log: l }) => `
               <div class="fuel-log-card is-discrepancy" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
                 <div>
                   <div><span class="reg-plate" style="margin-right:6px;">${escapeHTML(v.regNo)}</span><strong>${escapeHTML(v.fullName)}</strong></div>
@@ -684,8 +693,9 @@
                 <a href="#/fleet/${encodeURIComponent(v.id)}" class="btn btn-primary btn-xs">Open Profile</a>
               </div>
             `
-              )
-              .join('')}
+                    )
+                    .join('')
+            }
           </div>
         </section>
       </div>
@@ -728,9 +738,12 @@
       </div>
 
       <div class="compliance-cards-strip">
-        ${filtered
-          .map(
-            (it) => `
+        ${
+          filtered.length === 0
+            ? `<div class="page-card" style="grid-column:1 / -1;text-align:center;color:#15803d;font-weight:600;">No compliance alerts match the selected filter.</div>`
+            : filtered
+                .map(
+                  (it) => `
           <div class="reminder-item-card tier-${it.tier}">
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <span class="reg-plate" style="font-size:0.76rem;">${escapeHTML(it.regNo)}</span>
@@ -746,8 +759,9 @@
             </div>
           </div>
         `
-          )
-          .join('')}
+                )
+                .join('')
+        }
       </div>
     `;
   }
@@ -828,17 +842,31 @@
               ? `<div class="page-card-head"><h2>Authorized Officers (${userRoles.length})</h2></div>
                  <div class="timeline-list">
                    ${userRoles
-                     .map(
-                       (u) => `
+                     .map((u) => {
+                       const isSelf =
+                         store.state.currentUser &&
+                         u.email &&
+                         store.state.currentUser.email &&
+                         u.email.toLowerCase() === store.state.currentUser.email.toLowerCase();
+                       return `
                      <div class="timeline-item">
-                       <div style="display:flex;justify-content:space-between;align-items:center;">
+                       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
                          <strong>${escapeHTML(u.officer_name || u.email)}</strong>
                          <span class="dept-pill ${u.role === 'super_admin' ? 'dept-up112' : 'dept-civil'}">${escapeHTML(u.role_title || u.role)}</span>
                        </div>
                        <div style="font-size:0.75rem;color:#475569;margin-top:2px;">ID: <code>${escapeHTML(u.username || u.badge_id)}</code> • ${escapeHTML(u.email)}</div>
+                       <div style="margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                         <select class="mt-select mt-select-sm" id="role-select-${escapeHTML(u.id)}" ${isSelf ? 'disabled' : ''}>
+                           <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin</option>
+                           <option value="super_admin" ${u.role === 'super_admin' ? 'selected' : ''}>Super Admin</option>
+                         </select>
+                         <button type="button" class="btn btn-outline btn-xs" data-save-role="${escapeHTML(u.id)}" ${isSelf ? 'disabled title="Active account"' : ''}>
+                           ${isSelf ? 'Current Session' : 'Save Role'}
+                         </button>
+                       </div>
                      </div>
-                   `
-                     )
+                   `;
+                     })
                      .join('')}
                  </div>`
               : ''

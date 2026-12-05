@@ -39,21 +39,31 @@
   };
 
   const listeners = new Set();
+  const errorListeners = new Set();
 
   function subscribe(fn) {
     listeners.add(fn);
     return () => listeners.delete(fn);
   }
 
+  function onSyncError(fn) {
+    errorListeners.add(fn);
+    return () => errorListeners.delete(fn);
+  }
+
   function notify() {
     listeners.forEach((fn) => fn(state));
+  }
+
+  function emitSyncError(message) {
+    errorListeners.forEach((fn) => fn(message));
   }
 
   function loadPersistedData() {
     const activeSbSession = sb && sb.getSession();
     const hasValidToken =
       Boolean(activeSbSession && activeSbSession.access_token) &&
-      (!activeSbSession.expires_at || Number(activeSbSession.expires_at) > Date.now());
+      (Boolean(activeSbSession.refresh_token) || !activeSbSession.expires_at || Number(activeSbSession.expires_at) > Date.now());
 
     if (!hasValidToken) {
       if (sb) sb.signOut();
@@ -232,11 +242,13 @@
 
   function handleSyncError(label, err) {
     console.warn(`${label} error:`, err);
+    const message = `${label}: ${(err && err.message) || 'Could not save changes.'}`;
     state.syncStatus = {
       ...state.syncStatus,
       syncing: false,
-      lastError: `${label}: ${(err && err.message) || 'Supabase request failed.'}`
+      lastError: message
     };
+    emitSyncError(message);
     notify();
   }
 
@@ -530,7 +542,7 @@
     return state.vehicles.find((v) => v.id === id) || null;
   }
 
-  function addVehicle(payload) {
+  async function addVehicle(payload) {
     if (!can('addVehicle')) {
       return { ok: false, error: 'Permission denied: Your role cannot register new fleet vehicles.' };
     }
@@ -579,34 +591,29 @@
       lastUpdated: todayISO
     };
 
+    if (sb) {
+      try {
+        const uploadedPhotos = { ...newVehicle.photos };
+        for (const cat of ['engine', 'interior', 'exterior']) {
+          if (uploadedPhotos[cat]) {
+            uploadedPhotos[cat] = await sb.uploadVehiclePhoto(newVehicle.id, cat, uploadedPhotos[cat]);
+          }
+        }
+        newVehicle.photos = uploadedPhotos;
+        await sb.insertVehicle(newVehicle);
+      } catch (err) {
+        return { ok: false, error: err.message || 'Failed to save vehicle to database.' };
+      }
+    }
+
     state.vehicles.unshift(newVehicle);
     addAudit('Added Vehicle', `Registered ${newVehicle.regNo} (${newVehicle.fullName}) under ${newVehicle.department} / ${newVehicle.vehicleType}.`);
     persistData();
     notify();
-
-    if (sb) {
-      (async () => {
-        try {
-          const uploadedPhotos = { ...newVehicle.photos };
-          for (const cat of ['engine', 'interior', 'exterior']) {
-            if (uploadedPhotos[cat]) {
-              uploadedPhotos[cat] = await sb.uploadVehiclePhoto(newVehicle.id, cat, uploadedPhotos[cat]);
-            }
-          }
-          newVehicle.photos = uploadedPhotos;
-          await sb.insertVehicle(newVehicle);
-          persistData();
-          notify();
-        } catch (err) {
-          handleSyncError('Supabase addVehicle sync', err);
-        }
-      })();
-    }
-
     return { ok: true, vehicle: newVehicle };
   }
 
-  function updateVehicle(id, updates) {
+  async function updateVehicle(id, updates) {
     const v = getVehicleById(id);
     if (!v) return { ok: false, error: 'Vehicle not found.' };
 
@@ -614,35 +621,42 @@
       return { ok: false, error: 'Permission denied: Your role cannot edit master vehicle assignments.' };
     }
 
-    Object.assign(v, updates);
-    if (updates.make || updates.model) {
-      v.fullName = `${v.make} ${v.model}`;
-    }
+    const updatedDocs = {
+      ...(v.documents || {}),
+      ...(updates.documents || {})
+    };
+    ['serviceExpiry', 'rcExpiry', 'insuranceExpiry', 'fitnessExpiry', 'pucExpiry'].forEach((k) => {
+      if (updates[k] !== undefined) updatedDocs[k] = updates[k];
+    });
+
+    const candidate = {
+      ...v,
+      ...updates,
+      documents: updatedDocs,
+      lastUpdated: new Date().toISOString().slice(0, 10)
+    };
+    candidate.fullName = `${candidate.make} ${candidate.model}`;
     if (updates.odometer !== undefined) {
-      v.odometer = Math.max(0, Number(updates.odometer) || 0);
+      candidate.odometer = Math.max(0, Number(updates.odometer) || 0);
     }
-    v.lastUpdated = new Date().toISOString().slice(0, 10);
+
+    if (sb) {
+      try {
+        for (const cat of ['engine', 'interior', 'exterior']) {
+          if (candidate.photos && candidate.photos[cat] && String(candidate.photos[cat].dataUrl || '').startsWith('data:')) {
+            candidate.photos[cat] = await sb.uploadVehiclePhoto(candidate.id, cat, candidate.photos[cat]);
+          }
+        }
+        await sb.updateVehicle(candidate.id, sb.vehicleToDbPayload(candidate));
+      } catch (err) {
+        return { ok: false, error: err.message || 'Failed to update vehicle in database.' };
+      }
+    }
+
+    Object.assign(v, candidate);
     addAudit('Updated Vehicle', `Updated digital profile for ${v.regNo} (${v.department} • ${v.unit}).`);
     persistData();
     notify();
-
-    if (sb) {
-      (async () => {
-        try {
-          for (const cat of ['engine', 'interior', 'exterior']) {
-            if (v.photos && v.photos[cat] && String(v.photos[cat].dataUrl || '').startsWith('data:')) {
-              v.photos[cat] = await sb.uploadVehiclePhoto(v.id, cat, v.photos[cat]);
-            }
-          }
-          await sb.updateVehicle(v.id, sb.vehicleToDbPayload(v));
-          persistData();
-          notify();
-        } catch (err) {
-          handleSyncError('Supabase updateVehicle sync', err);
-        }
-      })();
-    }
-
     return { ok: true, vehicle: v };
   }
 
@@ -895,39 +909,63 @@
     return { ok: true, job, vehicle: v };
   }
 
-  function deleteVehicle(id) {
+  async function deleteVehicle(id) {
     if (!can('deleteVehicle')) {
       return { ok: false, error: 'Restricted: Only Super Admin / SSP can condemn or remove a vehicle from master fleet.' };
     }
     const idx = state.vehicles.findIndex((v) => v.id === id);
     if (idx === -1) return { ok: false, error: 'Vehicle not found.' };
+    const target = state.vehicles[idx];
+    if (sb) {
+      try {
+        await sb.deleteVehicle(target.id);
+      } catch (err) {
+        return { ok: false, error: err.message || 'Failed to delete vehicle from database.' };
+      }
+    }
     const [removed] = state.vehicles.splice(idx, 1);
     addAudit('Condemned / Removed', `Removed ${removed.regNo} (${removed.fullName}) from active district registry.`);
     persistData();
     notify();
-
-    if (sb) {
-      sb.deleteVehicle(removed.id).catch((err) => handleSyncError('Supabase deleteVehicle sync', err));
-    }
-
     return { ok: true, removed };
   }
 
-  function exportFilteredCSV() {
+  async function updateOfficerRole(rowId, newRole) {
+    if (!can('manageUsers')) {
+      return { ok: false, error: 'Restricted: Only Super Admin can update officer roles.' };
+    }
+    const row = state.userRoles.find((u) => u.id === rowId);
+    if (!row) return { ok: false, error: 'Officer record not found.' };
+    if (state.currentUser && row.email && state.currentUser.email && row.email.toLowerCase() === state.currentUser.email.toLowerCase()) {
+      return { ok: false, error: 'Cannot change your own active Super Admin role.' };
+    }
+    try {
+      await sb.updateUserRoleRecord(rowId, { role: newRole });
+      row.role = newRole === 'super_admin' ? 'super_admin' : 'admin';
+      row.role_title = row.role === 'super_admin' ? 'Super Admin' : 'Admin';
+      addAudit('Updated Officer Role', `Changed role for ${row.officer_name || row.email} to ${row.role_title}.`);
+      notify();
+      return { ok: true, officer: row };
+    } catch (err) {
+      return { ok: false, error: err.message || 'Failed to update officer role.' };
+    }
+  }
+
+  function exportFilteredCSV(scope = 'filtered') {
     if (!can('exportData')) {
       return { ok: false, error: 'Permission denied.' };
     }
-    const rows = getFilteredVehicles();
+    const rows = scope === 'all' ? state.vehicles.slice() : getFilteredVehicles();
     global.MTReports.downloadFleetRtcCsv(rows);
     addAudit('RTC/CSV Export', `Exported ${rows.length} fleet records to structured RTC/Excel CSV register.`);
     return { ok: true, count: rows.length };
   }
 
-  function exportFleetPDF() {
+  function exportFleetPDF(scope = 'filtered') {
     if (!can('exportData')) {
       return { ok: false, error: 'Permission denied.' };
     }
-    const rows = getFilteredVehicles();
+    const rows = scope === 'all' ? state.vehicles.slice() : getFilteredVehicles();
     global.MTReports.downloadFleetPdfReport(rows, getKPIs(), getDeptMatrix());
     addAudit('Fleet PDF Export', `Generated official PDF Fleet Audit Report covering ${rows.length} vehicles.`);
     return { ok: true, count: rows.length };
@@ -954,11 +992,13 @@
   global.MTStore = {
     state,
     subscribe,
+    onSyncError,
     loginWithSupabase,
     initSupabaseConnection,
     syncFromSupabase,
     logout,
     can,
+    updateOfficerRole,
     setFilter,
     resetFilters,
     setSortBy,

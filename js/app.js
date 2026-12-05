@@ -296,6 +296,10 @@
           return;
         }
 
+        passwordInput.value = '';
+        passwordInput.type = 'password';
+        document.getElementById('toggle-password-btn').textContent = 'Show';
+
         navigate('/dashboard');
         if (res.syncError) {
           ui.showToast(`Signed in as ${res.user.title}. Database sync warning: ${res.syncError}`, 'warning');
@@ -404,6 +408,13 @@
 
     document.getElementById('logout-btn').addEventListener('click', () => {
       closeDrawer();
+      const loginPwd = document.getElementById('login-password');
+      const toggleBtn = document.getElementById('toggle-password-btn');
+      if (loginPwd) {
+        loginPwd.value = '';
+        loginPwd.type = 'password';
+      }
+      if (toggleBtn) toggleBtn.textContent = 'Show';
       store.logout();
       ui.showToast('Signed out of Ayodhya Police MT Portal.');
     });
@@ -509,7 +520,7 @@
         const vid = delBtn.dataset.deleteVehicle;
         const v = store.getVehicleById(vid);
         if (v && confirm(`Confirm permanent condemnation/removal of ${v.regNo} (${v.fullName})?`)) {
-          const res = store.deleteVehicle(vid);
+          const res = await store.deleteVehicle(vid);
           if (!res.ok) ui.showToast(res.error, 'error');
           else {
             ui.showToast(`Removed ${v.regNo} from fleet registry.`, 'success');
@@ -526,14 +537,14 @@
         return;
       }
 
-      // Reports & Exports
+      // Reports & Exports (Full Fleet from Reports Hub)
       if (e.target.id === 'report-fleet-pdf-btn') {
-        const res = store.exportFleetPDF();
+        const res = store.exportFleetPDF('all');
         if (res.ok) ui.showToast(`Downloaded Fleet PDF Report (${res.count} vehicles).`, 'success');
         return;
       }
       if (e.target.id === 'report-fleet-csv-btn') {
-        const res = store.exportFilteredCSV();
+        const res = store.exportFilteredCSV('all');
         if (res.ok) ui.showToast(`Downloaded RTC / CSV Register (${res.count} vehicles).`, 'success');
         return;
       }
@@ -561,17 +572,23 @@
         ui.openChangePasswordModal();
         return;
       }
+      const saveRoleBtn = e.target.closest('[data-save-role]');
+      if (saveRoleBtn) {
+        const rowId = saveRoleBtn.dataset.saveRole;
+        const sel = document.getElementById(`role-select-${rowId}`);
+        if (!sel) return;
+        saveRoleBtn.disabled = true;
+        const res = await store.updateOfficerRole(rowId, sel.value);
+        saveRoleBtn.disabled = false;
+        if (!res.ok) ui.showToast(res.error, 'error');
+        else ui.showToast(`Updated role for ${res.officer.officer_name || res.officer.email} to ${res.officer.role_title}.`, 'success');
+        return;
+      }
 
       // GPS Page Interactions
       if (currentRoute === '/gps') {
         if (e.target.id === 'gps-collapse-sidebar-btn') {
           gpsMap.gpsUIState.sidebarCollapsed = !gpsMap.gpsUIState.sidebarCollapsed;
-          gpsMap.renderGpsPage();
-          return;
-        }
-        const subTabBtn = e.target.closest('[data-gps-subtab]');
-        if (subTabBtn) {
-          gpsMap.gpsUIState.subTab = subTabBtn.dataset.gpsSubtab;
           gpsMap.renderGpsPage();
           return;
         }
@@ -582,11 +599,6 @@
         }
         if (e.target.id === 'gps-popup-close') {
           gpsMap.gpsUIState.selectedVehicleId = null;
-          gpsMap.renderGpsPage();
-          return;
-        }
-        if (e.target.id === 'wh-switch-to-map-btn') {
-          gpsMap.gpsUIState.subTab = 'map';
           gpsMap.renderGpsPage();
           return;
         }
@@ -605,26 +617,6 @@
           gpsMap.gpsUIState.panX = 0;
           gpsMap.gpsUIState.panY = 0;
           gpsMap.renderGpsPage();
-          return;
-        }
-        const simPingBtn = e.target.closest('[data-gps-ping-sim]');
-        if (simPingBtn) {
-          const v = store.getVehicleById(simPingBtn.dataset.gpsPingSim);
-          const cur = v ? gpsService.getGpsRecord(v.id) : null;
-          if (v && cur) {
-            const res = gpsService.ingestWebhookPayload(store.state.vehicles, {
-              imei: cur.imei,
-              veh_reg: v.regNo,
-              lat: Number((cur.lat + 0.0028).toFixed(5)),
-              lng: Number((cur.lng + 0.0031).toFixed(5)),
-              speed: cur.speedKmh > 0 ? Math.min(65, cur.speedKmh + 6) : 38,
-              ignition: true
-            });
-            if (res.ok) {
-              gpsMap.renderGpsPage();
-              ui.showToast(`Webhook Ping OK: ${v.regNo} updated`, 'success');
-            }
-          }
           return;
         }
         const selBtn = e.target.closest('[data-gps-select]');
@@ -674,7 +666,11 @@
           const prevEl = document.getElementById('ffl-prev-odo');
           const odoInput = document.getElementById('ffl-odo');
           if (prevEl) prevEl.textContent = Number(v.odometer || 0).toLocaleString('en-IN');
-          if (odoInput) odoInput.value = Number(v.odometer || 0) + 350;
+          if (odoInput) {
+            odoInput.min = String(v.odometer || 0);
+            odoInput.value = '';
+            odoInput.placeholder = `Above ${Number(v.odometer || 0)} km`;
+          }
         }
         return;
       }
@@ -693,11 +689,6 @@
       }
       if (e.target.id === 'gps-status-filter') {
         gpsMap.gpsUIState.statusFilter = e.target.value;
-        gpsMap.renderGpsPage();
-        return;
-      }
-      if (e.target.id === 'wh-provider') {
-        gpsMap.gpsUIState.selectedProvider = e.target.value;
         gpsMap.renderGpsPage();
         return;
       }
@@ -765,15 +756,42 @@
       }
     });
 
-    pageContent.addEventListener('submit', (e) => {
+    pageContent.addEventListener('submit', async (e) => {
       e.preventDefault();
 
-      // Add/Edit Vehicle Wizard Submit
+      // Add/Edit Vehicle Wizard Submit with Cross-Step Validation
       if (e.target.id === 'vehicle-wizard-form') {
         syncDraftFromInputs();
         const mode = e.target.dataset.mode;
         const vid = e.target.dataset.vehicleId;
         const d = pages.pageState.formDraft;
+
+        const requiredChecks = [
+          { step: 1, id: 'vf-regno', label: 'Registration Number', ok: Boolean(String(d.regNo || '').trim()) },
+          { step: 1, id: 'vf-callsign', label: 'Call Sign / Fleet Code', ok: Boolean(String(d.callSign || '').trim()) },
+          { step: 1, id: 'vf-make', label: 'Vehicle Make / Brand', ok: Boolean(String(d.make || '').trim()) },
+          { step: 1, id: 'vf-model', label: 'Vehicle Model', ok: Boolean(String(d.model || '').trim()) },
+          { step: 1, id: 'vf-year', label: 'Manufacturing Year (2000–2035)', ok: Number(d.year) >= 2000 && Number(d.year) <= 2035 },
+          { step: 2, id: 'vf-unit', label: 'Current Allocation', ok: Boolean(String(d.unit || '').trim()) },
+          { step: 2, id: 'vf-driver', label: 'Assigned Driver Name', ok: Boolean(String(d.driverName || '').trim()) },
+          { step: 2, id: 'vf-pno', label: 'Badge / PNO Number', ok: Boolean(String(d.driverPNO || '').trim()) },
+          { step: 2, id: 'vf-mobile', label: 'Driver Mobile Number', ok: Boolean(String(d.driverMobile || '').trim()) },
+          { step: 3, id: 'vf-svc', label: 'Next Servicing Due Date', ok: Boolean(d.serviceExpiry) },
+          { step: 3, id: 'vf-ins', label: 'Insurance Expiry Date', ok: Boolean(d.insuranceExpiry) },
+          { step: 3, id: 'vf-puc', label: 'PUC Expiry Date', ok: Boolean(d.pucExpiry) },
+          { step: 3, id: 'vf-fit', label: 'Fitness Expiry Date', ok: Boolean(d.fitnessExpiry) },
+          { step: 3, id: 'vf-rc', label: 'RC Validity Date', ok: Boolean(d.rcExpiry) }
+        ];
+        const invalid = requiredChecks.find((c) => !c.ok);
+        if (invalid) {
+          pages.pageState.formStep = invalid.step;
+          renderCurrentRoute();
+          const field = document.getElementById(invalid.id);
+          if (field) field.focus();
+          ui.showToast(`Please enter ${invalid.label} (Step ${invalid.step}).`, 'error');
+          return;
+        }
+
         const draftPhotos = ui.getDraftFormPhotos();
         const payload = {
           ...d,
@@ -784,24 +802,30 @@
           }
         };
 
-        if (mode === 'add') {
-          const res = store.addVehicle(payload);
-          if (!res.ok) {
-            ui.showToast(res.error, 'error');
-            return;
+        const submitBtn = e.target.querySelector('button[type="submit"]');
+        if (submitBtn) submitBtn.disabled = true;
+        try {
+          if (mode === 'add') {
+            const res = await store.addVehicle(payload);
+            if (!res.ok) {
+              ui.showToast(res.error, 'error');
+              return;
+            }
+            lastFormRouteKey = null;
+            ui.showToast(`Registered ${res.vehicle.regNo} into fleet.`, 'success');
+            navigate(`/fleet/${encodeURIComponent(res.vehicle.id)}`);
+          } else {
+            const res = await store.updateVehicle(vid, payload);
+            if (!res.ok) {
+              ui.showToast(res.error, 'error');
+              return;
+            }
+            lastFormRouteKey = null;
+            ui.showToast(`Saved changes for ${res.vehicle.regNo}.`, 'success');
+            navigate(`/fleet/${encodeURIComponent(vid)}`);
           }
-          lastFormRouteKey = null;
-          ui.showToast(`Registered ${res.vehicle.regNo} into fleet.`, 'success');
-          navigate(`/fleet/${encodeURIComponent(res.vehicle.id)}`);
-        } else {
-          const res = store.updateVehicle(vid, payload);
-          if (!res.ok) {
-            ui.showToast(res.error, 'error');
-            return;
-          }
-          lastFormRouteKey = null;
-          ui.showToast(`Saved changes for ${res.vehicle.regNo}.`, 'success');
-          navigate(`/fleet/${encodeURIComponent(vid)}`);
+        } finally {
+          if (submitBtn) submitBtn.disabled = false;
         }
         return;
       }
@@ -882,10 +906,14 @@
       if (e.target.id === 'fleet-fuel-form') {
         const vid = document.getElementById('ffl-vehicle').value;
         pages.pageState.fuelSelectedVehicleId = vid;
+        const slipEl = document.getElementById('ffl-slip');
+        const notesEl = document.getElementById('ffl-notes');
         const res = store.logFuelEntry(vid, {
           date: document.getElementById('ffl-date').value,
           liters: Number(document.getElementById('ffl-liters').value),
-          odometer: Number(document.getElementById('ffl-odo').value)
+          odometer: Number(document.getElementById('ffl-odo').value),
+          slipNo: slipEl ? slipEl.value : '',
+          notes: notesEl ? notesEl.value : ''
         });
         if (!res.ok) {
           ui.showToast(res.error, 'error');
@@ -898,26 +926,6 @@
           res.entry.reconciliationStatus === 'Discrepancy' ? 'error' : 'success'
         );
         return;
-      }
-
-      // GPS Webhook Simulator Submit
-      if (e.target.id === 'gps-webhook-test-form') {
-        const provider = document.getElementById('wh-provider').value;
-        const apiKey = document.getElementById('wh-apikey').value;
-        const rawText = document.getElementById('wh-payload').value;
-        try {
-          const parsed = JSON.parse(rawText);
-          const res = gpsService.ingestWebhookPayload(store.state.vehicles, parsed, { provider, apiKey });
-          if (!res.ok) {
-            ui.showToast(`HTTP ${res.status}: ${res.error}`, 'error');
-            return;
-          }
-          gpsMap.gpsUIState.selectedVehicleId = res.data.vehicleId;
-          gpsMap.renderGpsPage();
-          ui.showToast(`HTTP 200 OK: Webhook ingested for ${res.data.regNo}`, 'success');
-        } catch (_err) {
-          ui.showToast('Invalid JSON syntax in webhook payload.', 'error');
-        }
       }
     });
 
@@ -1041,7 +1049,7 @@
     if (gpsStreamTimer) clearInterval(gpsStreamTimer);
     gpsStreamTimer = setInterval(() => {
       if (!store.state.currentUser || currentRoute !== '/gps') return;
-      if (!gpsMap.gpsUIState.liveStream || gpsMap.gpsUIState.subTab !== 'map') return;
+      if (!gpsMap.gpsUIState.liveStream) return;
       if (gpsMap.gpsUIState.isDragging) return;
       const searchEl = document.getElementById('gps-search-input');
       if (searchEl && document.activeElement === searchEl) return;
@@ -1070,6 +1078,7 @@
       setAuthCardMode('recovery');
     }
 
+    store.onSyncError((msg) => ui.showToast(msg, 'error'));
     store.subscribe(() => renderCurrentRoute());
     renderCurrentRoute();
     store.initSupabaseConnection();

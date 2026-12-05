@@ -487,14 +487,6 @@ button, input, select, textarea {
   text-decoration: underline;
 }
 
-.login-reset-intro {
-  margin: 0 0 16px;
-  font-size: 0.83rem;
-  line-height: 1.45;
-  color: var(--slate-600);
-  text-align: center;
-}
-
 .login-back-row {
   margin-top: 14px;
   text-align: center;
@@ -2847,53 +2839,6 @@ button, input, select, textarea {
   color: var(--white);
 }
 
-.gps-api-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
-}
-
-.gps-api-panel {
-  background: var(--white);
-  border: 1px solid var(--slate-200);
-  border-radius: var(--radius-md);
-  padding: 16px 18px;
-  box-shadow: var(--shadow-xs);
-}
-
-.gps-api-panel h3 {
-  margin: 0 0 8px;
-  font-size: 1rem;
-  color: var(--navy-900);
-}
-
-.api-meta-box {
-  background: var(--navy-950);
-  color: var(--slate-200);
-  padding: 10px 12px;
-  border-radius: 6px;
-  font-size: 0.77rem;
-  display: grid;
-  gap: 4px;
-}
-
-.api-meta-box code {
-  color: var(--gold-300);
-  font-family: var(--font-mono);
-}
-
-.api-method-tag {
-  display: inline-block;
-  font-size: 0.68rem;
-  font-weight: 800;
-  padding: 2px 6px;
-  border-radius: 4px;
-  font-family: var(--font-mono);
-}
-
-.method-post { background: #dcfce7; color: #15803d; }
-.method-get { background: #dbeafe; color: #1d4ed8; }
-
 /* ==================== MULTI-PAGE ADMIN PORTAL SHELL ==================== */
 .portal-shell {
   min-height: 100vh;
@@ -3336,6 +3281,7 @@ button, input, select, textarea {
 }
 
 .toast-item.toast-error { border-left-color: var(--red-500); }
+.toast-item.toast-warning { border-left-color: var(--amber-600); }
 .toast-item.toast-success { border-left-color: var(--green-600); }
 
 .app-footer {
@@ -3416,8 +3362,7 @@ button, input, select, textarea {
   .reports-hub-grid,
   .fleet-filter-bar-clean,
   .wizard-steps-bar,
-  .gps-workspace-grid,
-  .gps-api-grid {
+  .gps-workspace-grid {
     grid-template-columns: 1fr;
   }
   .portal-sidebar {
@@ -3470,5 +3415,15 @@ button, input, select, textarea {
   .nav-right-cta {
     width: 100%;
     justify-content: flex-end;
+  }
+  .topbar-title {
+    font-size: 1rem;
+    max-width: 155px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .topbar-user-text {
+    display: none;
   }
 }

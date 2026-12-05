@@ -695,7 +695,15 @@
   function showToast(message, variant = 'info') {
     const stack = document.getElementById('toast-container');
     const el = document.createElement('div');
-    el.className = `toast-item ${variant === 'error' ? 'toast-error' : variant === 'success' ? 'toast-success' : ''}`;
+    const variantCls =
+      variant === 'error'
+        ? 'toast-error'
+        : variant === 'success'
+        ? 'toast-success'
+        : variant === 'warning'
+        ? 'toast-warning'
+        : '';
+    el.className = `toast-item ${variantCls}`.trim();
     el.textContent = message;
     stack.appendChild(el);
     setTimeout(() => {

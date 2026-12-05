@@ -54,9 +54,53 @@
     return headers;
   }
 
+  let refreshPromise = null;
+
+  async function refreshAuthSession() {
+    if (!authSession || !authSession.refresh_token) return false;
+    if (refreshPromise) return refreshPromise;
+    refreshPromise = (async () => {
+      try {
+        const { url } = getConfig();
+        if (!url) return false;
+        const res = await fetch(`${url}/auth/v1/token?grant_type=refresh_token`, {
+          method: 'POST',
+          headers: buildHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ refresh_token: authSession.refresh_token })
+        });
+        if (!res.ok) return false;
+        const data = await res.json();
+        saveStoredSession({
+          access_token: data.access_token,
+          refresh_token: data.refresh_token || authSession.refresh_token,
+          expires_at: Date.now() + (data.expires_in || 3600) * 1000,
+          user: data.user || authSession.user
+        });
+        return true;
+      } catch (_e) {
+        return false;
+      } finally {
+        refreshPromise = null;
+      }
+    })();
+    return refreshPromise;
+  }
+
+  async function ensureFreshSession() {
+    if (!authSession || !authSession.refresh_token) return;
+    if (authSession.expires_at && Date.now() > Number(authSession.expires_at) - 60000) {
+      await refreshAuthSession();
+    }
+  }
+
   async function requestJSON(path, options = {}) {
     const { url } = getConfig();
     if (!url) throw new Error('Supabase URL not configured.');
+
+    const isAuthEndpoint = path.startsWith('/auth/v1/token') || path.startsWith('/auth/v1/recover') || path.startsWith('/auth/v1/logout');
+    if (!isAuthEndpoint && !options._retried) {
+      await ensureFreshSession();
+    }
 
     const res = await fetch(`${url}${path}`, {
       ...options,
@@ -65,6 +109,13 @@
         ...(options.headers || {})
       })
     });
+
+    if (res.status === 401 && !isAuthEndpoint && !options._retried && authSession && authSession.refresh_token) {
+      const refreshed = await refreshAuthSession();
+      if (refreshed) {
+        return requestJSON(path, { ...options, _retried: true });
+      }
+    }
 
     const text = await res.text();
     let data = null;
@@ -182,6 +233,21 @@
   async function fetchAllUserRoles() {
     const rows = await requestJSON('/rest/v1/user_roles?select=*&order=created_at.asc');
     return Array.isArray(rows) ? rows : [];
+  }
+
+  async function updateUserRoleRecord(rowId, { role, officerName, badgeId }) {
+    const normalized = role === 'super_admin' ? 'super_admin' : 'admin';
+    const patch = {
+      role: normalized,
+      role_title: normalized === 'super_admin' ? 'Super Admin' : 'Admin'
+    };
+    if (officerName !== undefined) patch.officer_name = officerName;
+    if (badgeId !== undefined) patch.badge_id = badgeId;
+    await requestJSON(`/rest/v1/user_roles?id=eq.${encodeURIComponent(rowId)}`, {
+      method: 'PATCH',
+      headers: { Prefer: 'return=representation' },
+      body: JSON.stringify(patch)
+    });
   }
 
   // ==================== ROW MAPPERS ====================
@@ -439,6 +505,7 @@
 
   async function uploadToBucket(bucketName, objectPath, blobOrDataUrl) {
     const { url } = getConfig();
+    await ensureFreshSession();
     const blob = typeof blobOrDataUrl === 'string' ? dataUrlToBlob(blobOrDataUrl) : blobOrDataUrl;
     const cleanPath = objectPath.replace(/^\/+/, '');
 
@@ -499,6 +566,8 @@
     signOut,
     fetchMyUserRole,
     fetchAllUserRoles,
+    updateUserRoleRecord,
+    refreshAuthSession,
     checkSchemaHealth,
     fetchFleetBundle,
     insertVehicle,

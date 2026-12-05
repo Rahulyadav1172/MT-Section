@@ -145,60 +145,6 @@
     `;
   }
 
-  function getSamplePayloadForProvider(providerId, sampleVehicle) {
-    const reg = sampleVehicle ? sampleVehicle.regNo : 'UP-42-G-0109';
-    const g = sampleVehicle ? gpsService.getGpsRecord(sampleVehicle.id) : null;
-    const lat = g ? Number((g.lat + 0.0042).toFixed(5)) : 26.7945;
-    const lng = g ? Number((g.lng + 0.0051).toFixed(5)) : 82.1992;
-    const imei = g ? g.imei : '86429004100073';
-
-    if (providerId === 'teltonika') {
-      return {
-        imei,
-        regNo: reg,
-        latlng: { lat, lng },
-        sp: 48,
-        ang: 115,
-        io: { din1: 1 },
-        ts: Date.now()
-      };
-    }
-    if (providerId === 'traccar') {
-      return {
-        device: { name: reg, uniqueId: imei },
-        position: {
-          latitude: lat,
-          longitude: lng,
-          speedKmh: 52,
-          course: 85,
-          attributes: { ignition: true },
-          fixTime: new Date().toISOString()
-        }
-      };
-    }
-    if (providerId === 'fleetx') {
-      return {
-        vehicleNumber: reg,
-        gpsDeviceId: imei,
-        location: { lat, lng },
-        currentSpeed: 41,
-        ignitionOn: true,
-        bearing: 210,
-        eventTime: new Date().toISOString()
-      };
-    }
-    return {
-      imei,
-      veh_reg: reg,
-      lat,
-      lng,
-      speed: 46,
-      ignition: true,
-      heading: 72,
-      timestamp: new Date().toISOString()
-    };
-  }
-
   function renderPopupCard(item) {
     if (!item) return '';
     const { vehicle: v, gps: g } = item;
@@ -230,105 +176,6 @@
           </div>
           <div style="margin-top:9px;display:flex;gap:6px;">
             <a href="#/fleet/${encodeURIComponent(v.id)}" class="btn btn-primary btn-xs" style="flex:1;">Open Vehicle Profile</a>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  function renderApiIntegrationView(vehicles) {
-    const cfg = gpsService.REST_API_CONFIG;
-    const providers = Object.values(gpsService.PROVIDER_ADAPTERS);
-    const activeAdapter = gpsService.PROVIDER_ADAPTERS[gpsUIState.selectedProvider] || gpsService.PROVIDER_ADAPTERS.ais140;
-    const sampleVeh = vehicles.find((v) => v.id === gpsUIState.selectedVehicleId) || vehicles[0];
-    const samplePayload = JSON.stringify(getSamplePayloadForProvider(activeAdapter.id, sampleVeh), null, 2);
-    const logs = gpsService.getWebhookLogs();
-
-    return `
-      <div class="gps-api-grid">
-        <div class="gps-api-panel">
-          <h3>REST API &amp; Third-Party Hardware Webhook Contract</h3>
-          <p style="font-size:0.83rem;color:#475569;margin:0 0 12px;">
-            Standardized HTTP/JSON ingestion layer ready to connect with AIS-140, Teltonika, Traccar, or Fleetx GPS hardware servers.
-          </p>
-
-          <div class="api-meta-box">
-            <div><span>Base URL:</span> <code>${escapeHTML(cfg.baseUrl)}</code></div>
-            <div><span>Webhook Ingest Endpoint:</span> <code>${escapeHTML(cfg.webhookUrl)}</code></div>
-            <div><span>Auth Headers:</span> <code>${escapeHTML(cfg.apiKeyHeader)}: ${escapeHTML(cfg.sampleApiKey)}</code> • <code>${escapeHTML(cfg.signatureHeader)}</code></div>
-          </div>
-
-          <h4 style="margin:14px 0 8px;font-size:0.82rem;text-transform:uppercase;color:#0b1f3a;">Available Endpoints</h4>
-          <div class="timeline-list" style="margin-bottom:14px;">
-            ${cfg.endpoints
-              .map(
-                (ep) => `
-              <div class="timeline-item">
-                <div><span class="api-method-tag ${ep.method === 'POST' ? 'method-post' : 'method-get'}">${ep.method}</span> <code style="font-size:0.79rem;font-weight:700;">${escapeHTML(ep.path)}</code></div>
-                <div style="font-size:0.78rem;color:#475569;margin-top:4px;">${escapeHTML(ep.summary)}</div>
-              </div>
-            `
-              )
-              .join('')}
-          </div>
-
-          <h4 style="margin:14px 0 8px;font-size:0.82rem;text-transform:uppercase;color:#0b1f3a;">Supported Hardware Provider Adapters</h4>
-          <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;">
-            ${providers
-              .map(
-                (p) => `
-              <div style="border:1px solid #cbd5e1;border-radius:6px;padding:8px 10px;background:#f8fafc;font-size:0.78rem;">
-                <strong style="color:#0b1f3a;">${escapeHTML(p.name)}</strong>
-                <div style="color:#64748b;font-size:0.72rem;margin-top:2px;">Auth: <code>${escapeHTML(p.authHeader)}</code></div>
-              </div>
-            `
-              )
-              .join('')}
-          </div>
-        </div>
-
-        <div class="gps-api-panel">
-          <h3>Live Webhook Payload Tester &amp; Ingestion Stream</h3>
-          <form id="gps-webhook-test-form">
-            <div class="form-grid-2">
-              <div class="form-group">
-                <label for="wh-provider">Hardware Provider Format</label>
-                <select id="wh-provider">
-                  ${providers
-                    .map((p) => `<option value="${p.id}" ${p.id === activeAdapter.id ? 'selected' : ''}>${escapeHTML(p.name)}</option>`)
-                    .join('')}
-                </select>
-              </div>
-              <div class="form-group">
-                <label for="wh-apikey">X-API-Key Header</label>
-                <input type="text" id="wh-apikey" value="${escapeHTML(cfg.sampleApiKey)}" required />
-              </div>
-            </div>
-            <div class="form-group">
-              <label for="wh-payload">Webhook JSON Payload (Edit lat/lng/speed/regNo to test live map update)</label>
-              <textarea id="wh-payload" rows="8" style="font-family:var(--font-mono);font-size:0.78rem;">${escapeHTML(samplePayload)}</textarea>
-            </div>
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-              <button type="button" id="wh-switch-to-map-btn" class="btn btn-outline btn-sm">View Updated Marker on Map</button>
-              <button type="submit" class="btn btn-gold btn-sm">POST /webhook/ingest (Simulate)</button>
-            </div>
-          </form>
-
-          <h4 style="margin:16px 0 8px;font-size:0.82rem;text-transform:uppercase;color:#0b1f3a;">Recent Webhook Ingestion Stream (${logs.length})</h4>
-          <div class="timeline-list" style="max-height:200px;overflow-y:auto;">
-            ${logs
-              .map(
-                (l) => `
-              <div class="timeline-item" style="padding:7px 10px;">
-                <div style="display:flex;justify-content:space-between;font-size:0.75rem;font-weight:700;">
-                  <span>HTTP ${l.statusCode} • ${escapeHTML(l.provider)} • ${escapeHTML(l.regNo)}</span>
-                  <span style="font-family:var(--font-mono);color:#64748b;">${escapeHTML(l.time)}</span>
-                </div>
-                <div style="font-size:0.75rem;color:#334155;margin-top:2px;">${escapeHTML(l.message)}</div>
-              </div>
-            `
-              )
-              .join('')}
           </div>
         </div>
       </div>
@@ -478,7 +325,6 @@
 
   global.MTGpsMap = {
     gpsUIState,
-    renderGpsPage,
-    getSamplePayloadForProvider
+    renderGpsPage
   };
 })(window);
