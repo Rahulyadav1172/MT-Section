@@ -339,6 +339,13 @@
 
       <div class="profile-page-grid">
         <aside class="page-card" style="text-align:center;">
+          <div style="display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid #e2e8f0;">
+            <img src="assets/up-police-logo.png" alt="Uttar Pradesh Police Emblem" class="up-police-logo up-police-logo-card" />
+            <div style="text-align:left;line-height:1.18;">
+              <div style="font-size:0.64rem;font-weight:800;letter-spacing:0.06em;color:#9a7b1f;">UTTAR PRADESH POLICE</div>
+              <div style="font-size:0.75rem;font-weight:700;color:#0b1f3a;">Ayodhya MT Vehicle Dossier</div>
+            </div>
+          </div>
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
             <span class="dept-pill ${deptClass(v.department)}">${escapeHTML(v.department)}</span>
             <span class="status-badge ${statusClass(v.status)}"><span class="status-dot"></span>${escapeHTML(v.status)}</span>
@@ -754,7 +761,12 @@
     return `
       <div class="reports-hub-grid">
         <section class="page-card">
-          <div class="page-card-head"><h2>Full-Fleet Official Reports (222 Vehicles)</h2></div>
+          <div class="page-card-head">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <img src="assets/up-police-logo.png" alt="Uttar Pradesh Police Emblem" class="up-police-logo up-police-logo-card" />
+              <h2>Full-Fleet Official Reports (${vehicles.length} Vehicles)</h2>
+            </div>
+          </div>
           <p style="font-size:0.86rem;color:#475569;margin-bottom:18px;">
             Generate official Ayodhya Police MT Branch district fleet reports with KPI totals, department matrix, 5-year maintenance cost summaries, and compliance audit columns.
           </p>
@@ -765,7 +777,12 @@
         </section>
 
         <section class="page-card">
-          <div class="page-card-head"><h2>Single-Vehicle History &amp; Maintenance Report</h2></div>
+          <div class="page-card-head">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <img src="assets/up-police-logo.png" alt="Uttar Pradesh Police Emblem" class="up-police-logo up-police-logo-card" />
+              <h2>Single-Vehicle History &amp; Maintenance Report</h2>
+            </div>
+          </div>
           <p style="font-size:0.86rem;color:#475569;margin-bottom:14px;">
             Download a complete vehicle dossier including Engine/Interior/Exterior inspection photos, allocation, driver info, mileage comparison, and 5-year expense ledger.
           </p>
@@ -801,6 +818,10 @@
     }
 
     const logs = store.state.auditLogs;
+    const userRoles = store.state.userRoles || [];
+    const syncStatus = store.state.syncStatus || {};
+    const health = store.state.supabaseHealth || {};
+    const sbConfig = (global.MTSupabase && global.MTSupabase.getConfig()) || {};
     return `
       <div class="dashboard-split-grid" style="margin-top:0;">
         <section class="page-card">
@@ -817,11 +838,39 @@
               )
               .join('')}
           </div>
-          <div class="page-card-head"><h2>Database &amp; System Controls</h2></div>
-          <div style="display:flex;gap:10px;flex-wrap:wrap;">
-            ${store.state.backendMode === 'supabase' ? `<button type="button" id="admin-sync-sb-btn" class="btn btn-primary btn-sm">Sync Live from Supabase</button>` : ''}
-            <button type="button" id="reset-demo-btn" class="btn btn-danger-outline btn-sm">Reset Local 222-Vehicle Dataset</button>
+          <div class="page-card-head"><h2>Supabase Live Backend &amp; Controls</h2></div>
+          <div style="font-size:0.82rem;color:#334155;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;margin-bottom:14px;display:grid;gap:6px;">
+            <div><strong>Endpoint:</strong> <code>${escapeHTML(sbConfig.url || 'Not configured')}</code></div>
+            <div><strong>Schema Status:</strong> ${health.schemaReady ? '<span style="color:#15803d;font-weight:700;">Ready (PostgreSQL + RLS Active)</span>' : '<span style="color:#b45309;font-weight:700;">Pending — Execute supabase/schema.sql in SQL Editor</span>'}</div>
+            <div><strong>Storage Buckets:</strong> <code>vehicle-photos</code>, <code>repair-bills</code></div>
+            <div><strong>Last Synced:</strong> ${escapeHTML(syncStatus.lastSyncedAt || 'Pending')}</div>
+            ${syncStatus.lastError ? `<div style="color:#b91c1c;"><strong>Sync Alert:</strong> ${escapeHTML(syncStatus.lastError)}</div>` : ''}
           </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px;">
+            <button type="button" id="admin-sync-sb-btn" class="btn btn-primary btn-sm" ${syncStatus.syncing ? 'disabled' : ''}>
+              ${syncStatus.syncing ? 'Syncing...' : 'Sync Live from Supabase'}
+            </button>
+          </div>
+          ${
+            userRoles.length > 0
+              ? `<div class="page-card-head"><h2>Authorized Officers (${userRoles.length})</h2></div>
+                 <div class="timeline-list">
+                   ${userRoles
+                     .map(
+                       (u) => `
+                     <div class="timeline-item">
+                       <div style="display:flex;justify-content:space-between;align-items:center;">
+                         <strong>${escapeHTML(u.officer_name || u.email)}</strong>
+                         <span class="dept-pill ${u.role === 'super_admin' ? 'dept-up112' : 'dept-civil'}">${escapeHTML(u.role_title || u.role)}</span>
+                       </div>
+                       <div style="font-size:0.75rem;color:#475569;margin-top:2px;">ID: <code>${escapeHTML(u.username || u.badge_id)}</code> • ${escapeHTML(u.email)}</div>
+                     </div>
+                   `
+                     )
+                     .join('')}
+                 </div>`
+              : ''
+          }
         </section>
 
         <section class="page-card">

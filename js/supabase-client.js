@@ -85,10 +85,28 @@
   }
 
   // ==================== SUPABASE AUTH ====================
-  async function signInWithPassword(email, password) {
+  async function resolveLoginEmail(ident) {
+    const clean = String(ident || '').trim();
+    if (clean.includes('@')) return clean;
+    try {
+      const resolved = await requestJSON('/rest/v1/rpc/resolve_officer_email', {
+        method: 'POST',
+        body: JSON.stringify({ login_ident: clean })
+      });
+      if (typeof resolved === 'string' && resolved.includes('@')) {
+        return resolved.trim();
+      }
+    } catch (_e) {
+      // Fallback to default department email domain if RPC is not deployed yet
+    }
+    return `${clean.toLowerCase()}@ayodhyapolice.in`;
+  }
+
+  async function signInWithPassword(ident, password) {
+    const email = await resolveLoginEmail(ident);
     const data = await requestJSON('/auth/v1/token?grant_type=password', {
       method: 'POST',
-      body: JSON.stringify({ email: email.trim(), password })
+      body: JSON.stringify({ email, password })
     });
     saveStoredSession({
       access_token: data.access_token,
@@ -116,6 +134,11 @@
       `/rest/v1/user_roles?user_id=eq.${encodeURIComponent(userId)}&select=*&limit=1`
     );
     return Array.isArray(rows) && rows[0] ? rows[0] : null;
+  }
+
+  async function fetchAllUserRoles() {
+    const rows = await requestJSON('/rest/v1/user_roles?select=*&order=created_at.asc');
+    return Array.isArray(rows) ? rows : [];
   }
 
   // ==================== ROW MAPPERS ====================
@@ -429,6 +452,7 @@
     signInWithPassword,
     signOut,
     fetchMyUserRole,
+    fetchAllUserRoles,
     checkSchemaHealth,
     fetchFleetBundle,
     insertVehicle,

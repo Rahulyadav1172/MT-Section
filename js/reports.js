@@ -308,20 +308,73 @@
     }
   }
 
+  let cachedLogoJpegDataUrl = null;
+
+  /**
+   * Load the Uttar Pradesh Police emblem and flatten onto a navy masthead-backed JPEG for PDF XObject embedding.
+   */
+  async function loadLogoJpegDataUrl(bgColor) {
+    if (cachedLogoJpegDataUrl) return cachedLogoJpegDataUrl;
+    try {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      const loaded = await new Promise((resolve) => {
+        img.onload = () => resolve(true);
+        img.onerror = () => resolve(false);
+        img.src = 'assets/up-police-logo.png';
+      });
+      if (!loaded || !img.naturalWidth) return null;
+      const size = 180;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = bgColor || '#0B1F3A';
+      ctx.fillRect(0, 0, size, size);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(size / 2, size / 2, size / 2 - 4, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, size, size);
+      ctx.drawImage(img, 4, 4, size - 8, size - 8);
+      ctx.restore();
+      cachedLogoJpegDataUrl = canvas.toDataURL('image/jpeg', 0.94);
+      return cachedLogoJpegDataUrl;
+    } catch (_e) {
+      return null;
+    }
+  }
+
+  /**
+   * Draw the standardized Ayodhya Police Navy & Gold PDF masthead with embedded official crest.
+   */
+  function drawPdfMasthead(pdf, title, subtitle, logoJpeg) {
+    pdf.fillRect(0, pdf.pageH - 76, pdf.pageW, 76, 0.043, 0.122, 0.227);
+    pdf.fillRect(0, pdf.pageH - 80, pdf.pageW, 4, 0.831, 0.686, 0.216);
+    const hasLogo = logoJpeg ? pdf.drawJpeg(logoJpeg, pdf.margin, pdf.pageH - 65, 54, 54) : false;
+    const textX = hasLogo ? pdf.margin + 64 : pdf.margin;
+    pdf.text(textX, pdf.pageH - 25, 'UTTAR PRADESH POLICE • MOTOR TRANSPORT (MT) BRANCH, AYODHYA', 8.5, true, [0.95, 0.83, 0.48]);
+    pdf.text(textX, pdf.pageH - 45, title, 14, true, [1, 1, 1]);
+    pdf.text(textX, pdf.pageH - 62, subtitle, 8.8, false, [0.85, 0.9, 0.96]);
+    pdf.y = pdf.pageH - 96;
+  }
+
   // ==================== 1. SINGLE VEHICLE OFFICIAL PDF REPORT ====================
   async function downloadVehiclePdfReport(v) {
     if (!v) return;
     const pdf = new PdfDocument(`Vehicle Report - ${v.regNo}`);
     const evalDocs = evaluateVehicleDocs(v);
     const mil = evaluateMileage(v);
+    const logoJpeg = await loadLogoJpegDataUrl('#0B1F3A');
 
-    // Official Navy & Gold Masthead
-    pdf.fillRect(0, pdf.pageH - 76, pdf.pageW, 76, 0.043, 0.122, 0.227);
-    pdf.fillRect(0, pdf.pageH - 80, pdf.pageW, 4, 0.831, 0.686, 0.216);
-    pdf.text(pdf.margin, pdf.pageH - 26, 'UTTAR PRADESH POLICE • MOTOR TRANSPORT (MT) BRANCH, AYODHYA', 8.5, true, [0.95, 0.83, 0.48]);
-    pdf.text(pdf.margin, pdf.pageH - 46, 'OFFICIAL VEHICLE HISTORY & MAINTENANCE REPORT', 14.5, true, [1, 1, 1]);
-    pdf.text(pdf.margin, pdf.pageH - 63, `Reg. No: ${v.regNo} | Call Sign: ${v.callSign} | Portal: mt.ayodhyapolice.in`, 9, false, [0.85, 0.9, 0.96]);
-    pdf.y = pdf.pageH - 96;
+    // Official Navy & Gold Masthead with UP Police Emblem
+    drawPdfMasthead(
+      pdf,
+      'OFFICIAL VEHICLE HISTORY & MAINTENANCE REPORT',
+      `Reg. No: ${v.regNo} | Call Sign: ${v.callSign} | Portal: mt.ayodhyapolice.in`,
+      logoJpeg
+    );
 
     // 1. Vehicle Profile, Allocation & Driver Info
     pdf.sectionHeader('1. Vehicle Digital Profile, Allocation & Assigned Driver');
@@ -453,9 +506,10 @@
   }
 
   // ==================== 2. FLEET-WIDE OFFICIAL PDF REPORT ====================
-  function downloadFleetPdfReport(vehicles, kpis, matrix) {
+  async function downloadFleetPdfReport(vehicles, kpis, matrix) {
     const pdf = new PdfDocument('District Fleet Audit Report');
     const today = new Date().toISOString().slice(0, 10);
+    const logoJpeg = await loadLogoJpegDataUrl('#0B1F3A');
 
     let total5YrExpense = 0;
     let poorCount = 0;
@@ -464,12 +518,12 @@
       if (evaluateMileage(v).isPoorPerforming) poorCount += 1;
     });
 
-    pdf.fillRect(0, pdf.pageH - 76, pdf.pageW, 76, 0.043, 0.122, 0.227);
-    pdf.fillRect(0, pdf.pageH - 80, pdf.pageW, 4, 0.831, 0.686, 0.216);
-    pdf.text(pdf.margin, pdf.pageH - 26, 'UTTAR PRADESH POLICE • MOTOR TRANSPORT (MT) BRANCH, AYODHYA', 8.5, true, [0.95, 0.83, 0.48]);
-    pdf.text(pdf.margin, pdf.pageH - 46, 'FLEET INVENTORY, MAINTENANCE & AUDIT REPORT', 14.5, true, [1, 1, 1]);
-    pdf.text(pdf.margin, pdf.pageH - 63, `Report Date: ${today} | Scope: ${vehicles.length} Vehicles | Portal: mt.ayodhyapolice.in`, 9, false, [0.85, 0.9, 0.96]);
-    pdf.y = pdf.pageH - 96;
+    drawPdfMasthead(
+      pdf,
+      'FLEET INVENTORY, MAINTENANCE & AUDIT REPORT',
+      `Report Date: ${today} | Scope: ${vehicles.length} Vehicles | Portal: mt.ayodhyapolice.in`,
+      logoJpeg
+    );
 
     pdf.sectionHeader('1. Executive Fleet Summary');
     pdf.keyValueGrid([

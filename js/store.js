@@ -5,18 +5,20 @@
 (function (global) {
   'use strict';
 
-  const STORAGE_KEY = 'ayodhya_mt_fleet_v1';
   const SESSION_KEY = 'ayodhya_mt_session_v1';
+  const CACHE_KEY = 'ayodhya_mt_cache_v1';
 
-  const { DEPARTMENTS, VEHICLE_TYPES, ROLES, normalizeRoleId, createInitialDataset, evaluateVehicleDocs, evaluateMileage, evaluateFuelEntry } = global.MTData;
+  const { DEPARTMENTS, VEHICLE_TYPES, ROLES, normalizeRoleId, evaluateVehicleDocs, evaluateMileage, evaluateFuelEntry } = global.MTData;
   const sb = global.MTSupabase;
 
   const state = {
-    currentUser: null, // role object
-    backendMode: 'local', // 'local' | 'supabase'
+    currentUser: null, // authenticated role object
+    backendMode: 'supabase',
     supabaseHealth: { reachable: false, schemaReady: false, checked: false },
+    syncStatus: { syncing: false, lastSyncedAt: null, lastError: null },
     vehicles: [],
     auditLogs: [],
+    userRoles: [],
     filters: {
       department: 'all',
       vehicleType: 'all',
@@ -48,44 +50,21 @@
   }
 
   function loadPersistedData() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed.vehicles) && parsed.vehicles.length > 0) {
-          state.vehicles = parsed.vehicles.map((v, idx) => {
-            const origM = v.originalMileage || (v.vehicleType === 'Two-Wheeler (Motorcycle)' ? 45 : v.vehicleType === 'Heavy' ? 5.2 : 13.5);
-            const currM = v.currentMileage || Number((origM * (idx % 12 === 11 ? 0.72 : 0.92)).toFixed(1));
-            const docs = v.documents || {};
-            const defaultSvc = new Date(Date.now() + ((idx % 40) - 3) * 86400000).toISOString().slice(0, 10);
-            return {
-              ...v,
-              driverMobile:
-                v.driverMobile ||
-                '+91 94544 ' + String(10000 + (((idx + 1) * 3571) % 89999)).padStart(5, '0'),
-              photos: v.photos || { engine: null, interior: null, exterior: null },
-              documents: {
-                serviceExpiry: docs.serviceExpiry || defaultSvc,
-                rcExpiry: docs.rcExpiry,
-                insuranceExpiry: docs.insuranceExpiry,
-                fitnessExpiry: docs.fitnessExpiry,
-                pucExpiry: docs.pucExpiry
-              },
-              fuelLogs: Array.isArray(v.fuelLogs) ? v.fuelLogs : [],
-              originalMileage: origM,
-              currentMileage: currM,
-              mileageThresholdPct: v.mileageThresholdPct || 20
-            };
-          });
-          state.auditLogs = Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [];
-        } else {
-          seedFresh();
-        }
-      } else {
-        seedFresh();
-      }
-    } catch (_err) {
-      seedFresh();
+    const activeSbSession = sb && sb.getSession();
+    const hasValidToken =
+      Boolean(activeSbSession && activeSbSession.access_token) &&
+      (!activeSbSession.expires_at || Number(activeSbSession.expires_at) > Date.now());
+
+    if (!hasValidToken) {
+      if (sb) sb.signOut();
+      try {
+        localStorage.removeItem(SESSION_KEY);
+        localStorage.removeItem(CACHE_KEY);
+      } catch (_e) {}
+      state.currentUser = null;
+      state.vehicles = [];
+      state.auditLogs = [];
+      return;
     }
 
     try {
@@ -97,13 +76,21 @@
           state.currentUser = parsedSess.customOfficer
             ? { ...ROLES[roleId], ...parsedSess.customOfficer }
             : ROLES[roleId];
-          if (parsedSess.backendMode === 'supabase' && sb && sb.getSession()) {
-            state.backendMode = 'supabase';
-          }
         }
       }
     } catch (_err) {
       state.currentUser = null;
+    }
+
+    if (state.currentUser) {
+      try {
+        const cached = localStorage.getItem(CACHE_KEY);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed.vehicles)) state.vehicles = parsed.vehicles;
+          if (Array.isArray(parsed.auditLogs)) state.auditLogs = parsed.auditLogs;
+        }
+      } catch (_err) {}
     }
   }
 
@@ -111,7 +98,7 @@
     if (!sb) return;
     const health = await sb.checkSchemaHealth();
     state.supabaseHealth = { ...health, checked: true };
-    if (state.backendMode === 'supabase' && health.schemaReady && sb.getSession()) {
+    if (state.currentUser && health.schemaReady && sb.getSession()) {
       await syncFromSupabase();
     } else {
       notify();
@@ -119,37 +106,59 @@
   }
 
   async function syncFromSupabase(filters = {}) {
-    if (!sb || state.backendMode !== 'supabase') return { ok: false };
+    if (!sb || !sb.getSession()) return { ok: false, error: 'Authentication required.' };
+    state.syncStatus = { ...state.syncStatus, syncing: true, lastError: null };
+    notify();
     try {
       const bundle = await sb.fetchFleetBundle(filters);
       if (Array.isArray(bundle.vehicles)) {
         state.vehicles = bundle.vehicles;
-        if (bundle.auditLogs && bundle.auditLogs.length > 0) {
-          state.auditLogs = bundle.auditLogs;
-        }
-        persistData();
-        notify();
+        state.auditLogs = Array.isArray(bundle.auditLogs) ? bundle.auditLogs : [];
       }
-      return { ok: true, count: bundle.vehicles.length };
+      if (can('manageUsers') && sb.fetchAllUserRoles) {
+        try {
+          state.userRoles = await sb.fetchAllUserRoles();
+        } catch (_e) {}
+      }
+      state.supabaseHealth = { reachable: true, schemaReady: true, checked: true };
+      state.syncStatus = {
+        syncing: false,
+        lastSyncedAt: new Date().toISOString().slice(0, 19).replace('T', ' '),
+        lastError: null
+      };
+      persistData();
+      notify();
+      return { ok: true, count: state.vehicles.length };
     } catch (err) {
-      return { ok: false, error: err.message };
+      const msg = err.message || 'Failed to sync with Supabase PostgreSQL.';
+      state.syncStatus = { ...state.syncStatus, syncing: false, lastError: msg };
+      if (err.status === 401) {
+        logout();
+        return { ok: false, error: 'Session expired. Please sign in again.' };
+      }
+      notify();
+      return { ok: false, error: msg };
     }
   }
 
-  async function loginWithSupabase(email, password) {
+  async function loginWithSupabase(ident, password) {
     if (!sb) return { ok: false, error: 'Supabase client not loaded.' };
     try {
-      const authData = await sb.signInWithPassword(email, password);
+      const authData = await sb.signInWithPassword(ident, password);
       const userId = authData.user && authData.user.id;
       const roleRow = userId ? await sb.fetchMyUserRole(userId) : null;
       const metaRole = authData.user && authData.user.user_metadata ? authData.user.user_metadata.role : null;
       const detectedRoleId = normalizeRoleId((roleRow && roleRow.role) || metaRole) || 'admin';
       const baseRole = ROLES[detectedRoleId];
+      const userEmail = (authData.user && authData.user.email) || (roleRow && roleRow.email) || ident;
       const userObj = {
         ...baseRole,
-        officerName: (roleRow && roleRow.officer_name) || (authData.user && authData.user.user_metadata && authData.user.user_metadata.officer_name) || email,
-        badgeId: (roleRow && roleRow.badge_id) || 'SUPABASE-AUTH',
-        email
+        officerName:
+          (roleRow && roleRow.officer_name) ||
+          (authData.user && authData.user.user_metadata && authData.user.user_metadata.officer_name) ||
+          userEmail,
+        badgeId: (roleRow && roleRow.badge_id) || 'UPP-AUTH',
+        email: userEmail
       };
 
       state.currentUser = userObj;
@@ -159,32 +168,28 @@
           SESSION_KEY,
           JSON.stringify({
             roleId: userObj.id,
-            backendMode: 'supabase',
-            customOfficer: { officerName: userObj.officerName, badgeId: userObj.badgeId, email }
+            customOfficer: { officerName: userObj.officerName, badgeId: userObj.badgeId, email: userEmail }
           })
         );
       } catch (_e) {}
 
-      await syncFromSupabase();
-      addAudit('Supabase Auth Sign-In', `Auto-detected role ${userObj.title} for ${userObj.officerName}.`);
+      const syncRes = await syncFromSupabase();
+      if (!syncRes.ok && syncRes.error) {
+        state.syncStatus.lastError = syncRes.error;
+      }
+      addAudit('Portal Sign-In', `Authenticated ${userObj.officerName} (${userObj.title}) via Supabase Auth.`);
       notify();
-      return { ok: true, user: userObj };
+      return { ok: true, user: userObj, syncError: syncRes.ok ? null : syncRes.error };
     } catch (err) {
-      return { ok: false, error: err.message || 'Supabase Auth sign-in failed.' };
+      return { ok: false, error: err.message || 'Authentication failed. Check Officer ID / Email & Password.' };
     }
   }
 
-  function seedFresh() {
-    const seeded = createInitialDataset();
-    state.vehicles = seeded.vehicles;
-    state.auditLogs = seeded.auditLogs;
-    persistData();
-  }
-
   function persistData() {
+    if (!state.currentUser) return;
     try {
       localStorage.setItem(
-        STORAGE_KEY,
+        CACHE_KEY,
         JSON.stringify({
           vehicles: state.vehicles,
           auditLogs: state.auditLogs
@@ -195,55 +200,16 @@
     }
   }
 
-  function resetDemoData() {
-    seedFresh();
-    resetFilters();
-    addAudit('System Reset', 'Restored official 222-vehicle Ayodhya Police MT baseline dataset.');
-    notify();
-  }
-
-  // ==================== AUTH & AUTO-ROLE DETECTION ====================
-  function login(usernameOrEmail, password) {
-    const ident = String(usernameOrEmail || '').trim().toLowerCase();
-    const matchedRole = Object.values(ROLES).find((r) => {
-      const aliases = [r.username, ...(r.aliases || [])].map((a) => a.toLowerCase());
-      return aliases.includes(ident) && password === r.password;
-    });
-
-    if (!matchedRole) {
-      return {
-        ok: false,
-        error: 'Invalid Officer ID / Email or Password. Please check your credentials and try again.'
-      };
-    }
-
-    state.currentUser = matchedRole;
-    try {
-      localStorage.setItem(SESSION_KEY, JSON.stringify({ roleId: matchedRole.id }));
-    } catch (_e) {}
-    addAudit('User Sign-In', `Auto-detected role ${matchedRole.title} for ${matchedRole.officerName}.`);
-    notify();
-    return { ok: true, user: matchedRole };
-  }
-
-  function switchRoleQuick(rawRoleId) {
-    const roleId = normalizeRoleId(rawRoleId);
-    const role = roleId ? ROLES[roleId] : null;
-    if (!role) return;
-    state.currentUser = role;
-    try {
-      localStorage.setItem(SESSION_KEY, JSON.stringify({ roleId: role.id }));
-    } catch (_e) {}
-    addAudit('Role Switch', `Switched active portal session to ${role.title}.`);
-    notify();
-  }
-
   function logout() {
     state.currentUser = null;
-    state.backendMode = 'local';
+    state.vehicles = [];
+    state.auditLogs = [];
+    state.userRoles = [];
+    state.syncStatus = { syncing: false, lastSyncedAt: null, lastError: null };
     if (sb) sb.signOut();
     try {
       localStorage.removeItem(SESSION_KEY);
+      localStorage.removeItem(CACHE_KEY);
     } catch (_e) {}
     notify();
   }
@@ -251,6 +217,16 @@
   function can(permission) {
     if (!state.currentUser) return false;
     return Boolean(state.currentUser.permissions[permission]);
+  }
+
+  function handleSyncError(label, err) {
+    console.warn(`${label} error:`, err);
+    state.syncStatus = {
+      ...state.syncStatus,
+      syncing: false,
+      lastError: `${label}: ${(err && err.message) || 'Supabase request failed.'}`
+    };
+    notify();
   }
 
   function addAudit(action, details) {
@@ -268,7 +244,7 @@
     });
     if (state.auditLogs.length > 100) state.auditLogs.length = 100;
     persistData();
-    if (state.backendMode === 'supabase' && sb) {
+    if (sb && sb.getSession()) {
       sb.insertAuditLog(actor, action, details);
     }
   }
@@ -597,7 +573,7 @@
     persistData();
     notify();
 
-    if (state.backendMode === 'supabase' && sb) {
+    if (sb) {
       (async () => {
         try {
           const uploadedPhotos = { ...newVehicle.photos };
@@ -611,7 +587,7 @@
           persistData();
           notify();
         } catch (err) {
-          console.warn('Supabase addVehicle sync error:', err);
+          handleSyncError('Supabase addVehicle sync', err);
         }
       })();
     }
@@ -639,7 +615,7 @@
     persistData();
     notify();
 
-    if (state.backendMode === 'supabase' && sb) {
+    if (sb) {
       (async () => {
         try {
           for (const cat of ['engine', 'interior', 'exterior']) {
@@ -651,7 +627,7 @@
           persistData();
           notify();
         } catch (err) {
-          console.warn('Supabase updateVehicle sync error:', err);
+          handleSyncError('Supabase updateVehicle sync', err);
         }
       })();
     }
@@ -673,7 +649,7 @@
     persistData();
     notify();
 
-    if (state.backendMode === 'supabase' && sb) {
+    if (sb) {
       (async () => {
         try {
           for (const cat of ['engine', 'interior', 'exterior']) {
@@ -685,7 +661,7 @@
           persistData();
           notify();
         } catch (err) {
-          console.warn('Supabase uploadVehiclePhoto sync error:', err);
+          handleSyncError('Supabase uploadVehiclePhoto sync', err);
         }
       })();
     }
@@ -711,7 +687,7 @@
     persistData();
     notify();
 
-    if (state.backendMode === 'supabase' && sb) {
+    if (sb) {
       sb.updateVehicle(v.id, {
         status: v.status,
         odometer: v.odometer,
@@ -720,7 +696,7 @@
         insurance_expiry: v.documents.insuranceExpiry,
         fitness_expiry: v.documents.fitnessExpiry,
         puc_expiry: v.documents.pucExpiry
-      }).catch((err) => console.warn('Supabase operational sync error:', err));
+      }).catch((err) => handleSyncError('Supabase operational sync', err));
     }
 
     return { ok: true, vehicle: v };
@@ -746,12 +722,12 @@
     persistData();
     notify();
 
-    if (state.backendMode === 'supabase' && sb) {
+    if (sb) {
       sb.updateVehicle(v.id, {
         original_mileage: v.originalMileage,
         current_mileage: v.currentMileage,
         mileage_threshold_pct: v.mileageThresholdPct
-      }).catch((err) => console.warn('Supabase mileage sync error:', err));
+      }).catch((err) => handleSyncError('Supabase mileage sync', err));
     }
 
     return { ok: true, vehicle: v, mileage: evalMil };
@@ -812,10 +788,10 @@
     persistData();
     notify();
 
-    if (state.backendMode === 'supabase' && sb) {
+    if (sb) {
       sb.insertFuelLog(v.id, entry)
         .then(() => sb.updateVehicle(v.id, { odometer: v.odometer }))
-        .catch((err) => console.warn('Supabase fuel log sync error:', err));
+        .catch((err) => handleSyncError('Supabase fuel log sync', err));
     }
 
     return { ok: true, entry, vehicle: v };
@@ -886,7 +862,7 @@
     persistData();
     notify();
 
-    if (state.backendMode === 'supabase' && sb) {
+    if (sb) {
       (async () => {
         try {
           if (job.jobCardFile) {
@@ -900,7 +876,7 @@
           persistData();
           notify();
         } catch (err) {
-          console.warn('Supabase maintenance log sync error:', err);
+          handleSyncError('Supabase maintenance log sync', err);
         }
       })();
     }
@@ -919,8 +895,8 @@
     persistData();
     notify();
 
-    if (state.backendMode === 'supabase' && sb) {
-      sb.deleteVehicle(removed.id).catch((err) => console.warn('Supabase deleteVehicle sync error:', err));
+    if (sb) {
+      sb.deleteVehicle(removed.id).catch((err) => handleSyncError('Supabase deleteVehicle sync', err));
     }
 
     return { ok: true, removed };
@@ -967,11 +943,9 @@
   global.MTStore = {
     state,
     subscribe,
-    login,
     loginWithSupabase,
     initSupabaseConnection,
     syncFromSupabase,
-    switchRoleQuick,
     logout,
     can,
     setFilter,
@@ -984,7 +958,6 @@
     setReminderFilter,
     toggleReminderCenter,
     getComplianceReminders,
-    resetDemoData,
     getKPIs,
     getDeptMatrix,
     getFilteredVehicles,

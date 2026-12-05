@@ -239,9 +239,7 @@
       submitBtn.textContent = 'Signing In...';
 
       try {
-        const res = ident.includes('@')
-          ? await store.loginWithSupabase(ident, pwd)
-          : store.login(ident, pwd);
+        const res = await store.loginWithSupabase(ident, pwd);
 
         if (!res.ok) {
           errorBox.textContent = res.error;
@@ -250,7 +248,11 @@
         }
 
         navigate('/dashboard');
-        ui.showToast(`Signed in as ${res.user.title}`, 'success');
+        if (res.syncError) {
+          ui.showToast(`Signed in as ${res.user.title}. Database sync warning: ${res.syncError}`, 'warning');
+        } else {
+          ui.showToast(`Signed in as ${res.user.title}`, 'success');
+        }
       } finally {
         submitBtn.disabled = false;
         submitBtn.textContent = 'Sign In';
@@ -434,13 +436,6 @@
         const res = await store.syncFromSupabase();
         if (res.ok) ui.showToast(`Synced ${res.count} vehicles from Supabase PostgreSQL.`, 'success');
         else ui.showToast(res.error || 'Sync failed.', 'error');
-        return;
-      }
-      if (e.target.id === 'reset-demo-btn') {
-        if (confirm('Restore the baseline 222-vehicle Ayodhya Police MT dataset?')) {
-          store.resetDemoData();
-          ui.showToast('Restored baseline 222-vehicle fleet.', 'success');
-        }
         return;
       }
 

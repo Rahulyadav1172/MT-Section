@@ -157,6 +157,25 @@ AS $$
   SELECT role FROM public.user_roles WHERE user_id = auth.uid() LIMIT 1;
 $$;
 
+-- Resolve Officer ID (username / badge_id) to Supabase Auth email for Officer ID login
+CREATE OR REPLACE FUNCTION public.resolve_officer_email(login_ident TEXT)
+RETURNS TEXT
+LANGUAGE SQL
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT email
+  FROM public.user_roles
+  WHERE LOWER(username) = LOWER(TRIM(login_ident))
+     OR LOWER(badge_id) = LOWER(TRIM(login_ident))
+     OR LOWER(email) = LOWER(TRIM(login_ident))
+  LIMIT 1;
+$$;
+
+REVOKE ALL ON FUNCTION public.resolve_officer_email(TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.resolve_officer_email(TEXT) TO anon, authenticated;
+
 CREATE OR REPLACE FUNCTION public.touch_updated_at()
 RETURNS TRIGGER
 LANGUAGE plpgsql

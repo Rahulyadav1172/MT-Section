@@ -240,6 +240,47 @@ button, input, select, textarea {
   margin-bottom: 10px;
 }
 
+.up-police-logo {
+  display: block;
+  border-radius: 50%;
+  background: var(--white);
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.up-police-logo-login {
+  width: 82px;
+  height: 82px;
+  padding: 2px;
+  box-shadow: 0 6px 18px rgba(11, 31, 58, 0.16);
+}
+
+.up-police-logo-sidebar {
+  width: 42px;
+  height: 42px;
+  padding: 1.5px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
+}
+
+.up-police-logo-modal {
+  width: 30px;
+  height: 30px;
+  padding: 1px;
+  box-shadow: 0 1px 4px rgba(11, 31, 58, 0.18);
+}
+
+.up-police-logo-footer {
+  width: 18px;
+  height: 18px;
+}
+
+.up-police-logo-card {
+  width: 34px;
+  height: 34px;
+  padding: 1px;
+  box-shadow: 0 2px 6px rgba(11, 31, 58, 0.14);
+}
+
 .login-emblem-eyebrow {
   margin: 0 0 4px;
   font-size: 0.7rem;
@@ -407,56 +448,6 @@ button, input, select, textarea {
   color: var(--red-700);
   font-size: 0.83rem;
   font-weight: 600;
-}
-
-.demo-credentials-panel {
-  margin-top: 20px;
-  padding-top: 16px;
-  border-top: 1px dashed var(--slate-200);
-}
-
-.demo-header {
-  font-size: 0.75rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--slate-500);
-  margin-bottom: 8px;
-}
-
-.demo-btn-row {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-}
-
-.demo-fill-btn {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  padding: 8px 9px;
-  border: 1px solid var(--slate-200);
-  border-radius: var(--radius-sm);
-  background: var(--navy-50);
-  cursor: pointer;
-  text-align: left;
-  transition: all 0.14s ease;
-}
-
-.demo-fill-btn:hover {
-  border-color: var(--gold-500);
-  background: var(--gold-100);
-}
-
-.demo-fill-btn strong {
-  font-size: 0.75rem;
-  color: var(--navy-900);
-}
-
-.demo-fill-btn span {
-  font-size: 0.69rem;
-  color: var(--slate-600);
-  font-family: var(--font-mono);
 }
 
 /* ==================== TOP UTILITY & HEADER (AMAZON / GEM STYLE) ==================== */
@@ -1819,10 +1810,16 @@ button, input, select, textarea {
   padding: 16px 22px;
   border-bottom: 1px solid var(--slate-200);
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
   background: var(--navy-50);
+}
+
+.modal-header-brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
 }
 
 .modal-eyebrow {
@@ -3080,7 +3077,10 @@ button, input, select, textarea {
   background: var(--white);
   font-size: 0.78rem;
   color: var(--slate-500);
-  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
 }
 
 /* ==================== PAGE CARDS, CHARTS & WORKFLOWS ==================== */
@@ -3399,8 +3399,7 @@ button, input, select, textarea {
   .photo-upload-grid,
   .expense-kpi-grid,
   .mileage-bar-row,
-  .role-selector-grid,
-  .demo-btn-row {
+  .role-selector-grid {
     grid-template-columns: 1fr;
   }
   .alert-btn-text,
