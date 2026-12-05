@@ -394,8 +394,12 @@
                       <input type="number" step="0.1" min="0.1" id="mil-curr" value="${mil.current}" required />
                     </div>
                     <div class="form-group" style="margin-bottom:8px;">
-                      <label for="mil-threshold">Alert Drop Threshold (%)</label>
-                      <input type="number" step="1" min="5" max="75" id="mil-threshold" value="${mil.thresholdPct}" required />
+                      <div class="form-label-row">
+                        <label for="mil-drop-pct">Mileage Drop (%)</label>
+                        <span id="mil-box-pill" class="date-days-pill ${mil.isPoorPerforming ? 'is-exp' : 'is-ok'}">${mil.isPoorPerforming ? 'Alert' : 'Normal'}</span>
+                      </div>
+                      <input type="text" id="mil-drop-pct" class="live-calc-input ${mil.isPoorPerforming ? 'is-alert' : 'is-ok'}" value="${escapeHTML(mil.varianceLabel)}" readonly tabindex="-1" />
+                      <input type="hidden" id="mil-threshold" value="${mil.thresholdPct}" />
                     </div>
                   </div>
                   <div style="display:flex;justify-content:flex-end;">

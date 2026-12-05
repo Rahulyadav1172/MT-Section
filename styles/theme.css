@@ -543,6 +543,23 @@ button, input, select, textarea {
   color: var(--slate-500);
 }
 
+.form-group input.live-calc-input {
+  font-weight: 700;
+  cursor: default;
+}
+
+.form-group input.live-calc-input.is-ok {
+  background: #f0fdf4;
+  border-color: #86efac;
+  color: #166534;
+}
+
+.form-group input.live-calc-input.is-alert {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #b91c1c;
+}
+
 /* ==================== TOP UTILITY & HEADER (AMAZON / GEM STYLE) ==================== */
 .top-utility-strip {
   background: var(--navy-950);

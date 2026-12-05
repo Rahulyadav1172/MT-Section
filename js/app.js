@@ -1141,23 +1141,46 @@
     previewEl.innerHTML = `<strong style="color:${color};">${check.reconciliationStatus}:</strong> Distance <strong>${check.distance} km</strong> • Eff: <strong>${check.efficiency} ${unitLabel}</strong> (Exp: ${check.expectedLiters} L) — ${check.reason}`;
   }
 
+  function applyMileageInputBox(dropInputEl, pillEl, mil, includeFloor, unitLabel) {
+    if (dropInputEl) {
+      dropInputEl.value = mil.varianceLabel;
+      dropInputEl.className = `live-calc-input ${mil.isPoorPerforming ? 'is-alert' : 'is-ok'}`;
+    }
+    if (pillEl) {
+      pillEl.className = `date-days-pill ${mil.isPoorPerforming ? 'is-exp' : 'is-ok'}`;
+      if (includeFloor) {
+        pillEl.innerHTML = `${mil.isPoorPerforming ? 'High Fuel Alert' : 'Normal'} • Floor ${mil.minAcceptable} <span data-mil-unit>${unitLabel}</span>`;
+      } else {
+        pillEl.textContent = mil.isPoorPerforming ? 'Alert' : 'Normal';
+      }
+    }
+  }
+
   function updateProfileMileageLive() {
     const origEl = document.getElementById('mil-orig');
     const currEl = document.getElementById('mil-curr');
     const threshEl = document.getElementById('mil-threshold');
     const box = document.getElementById('mil-compare-box');
-    if (!origEl || !currEl || !threshEl || !box) return;
+    if (!origEl || !currEl || !box) return;
     const unitLabel = box.dataset.unitLabel || 'km/L';
     const mil = global.MTData.evaluateMileage({
       originalMileage: Number(origEl.value),
       currentMileage: Number(currEl.value),
-      mileageThresholdPct: Number(threshEl.value),
+      mileageThresholdPct: threshEl ? Number(threshEl.value) : 20,
       fuelType: unitLabel === 'km/kWh' ? 'Electric' : 'Diesel'
     });
     const maxScale = Math.max(mil.original, mil.current, 1) * 1.15;
     const origW = Math.min(100, Math.round((mil.original / maxScale) * 100));
     const floorW = Math.min(100, Math.round((mil.minAcceptable / maxScale) * 100));
     const currW = Math.min(100, Math.round((mil.current / maxScale) * 100));
+
+    applyMileageInputBox(
+      document.getElementById('mil-drop-pct'),
+      document.getElementById('mil-box-pill'),
+      mil,
+      false,
+      unitLabel
+    );
 
     const badge = document.getElementById('mil-live-badge');
     if (badge) {
@@ -1194,18 +1217,18 @@
     const currEl = document.getElementById('vf-curr-mil');
     const threshEl = document.getElementById('vf-threshold');
     const fuelEl = document.getElementById('vf-fuel');
-    const summary = document.getElementById('vf-mil-live-summary');
-    if (!origEl || !currEl || !threshEl || !summary) return;
+    const dropInput = document.getElementById('vf-drop-pct');
+    const statusPill = document.getElementById('vf-mil-status-pill');
+    if (!origEl || !currEl || !dropInput) return;
     const fuelType = fuelEl ? fuelEl.value : 'Diesel';
     const uLbl = fuelType === 'Electric' ? 'km/kWh' : 'km/L';
     const mil = global.MTData.evaluateMileage({
       originalMileage: Number(origEl.value),
       currentMileage: Number(currEl.value),
-      mileageThresholdPct: Number(threshEl.value),
+      mileageThresholdPct: threshEl ? Number(threshEl.value) : 20,
       fuelType
     });
-    summary.className = `live-calc-strip ${mil.isPoorPerforming ? 'is-alert' : 'is-ok'}`;
-    summary.innerHTML = `<strong>${mil.varianceLabel}</strong> • Floor: <strong>${mil.minAcceptable} <span data-mil-unit>${uLbl}</span></strong> • <strong>${mil.isPoorPerforming ? 'High Fuel Alert' : 'Normal Mileage'}</strong>`;
+    applyMileageInputBox(dropInput, statusPill, mil, true, uLbl);
   }
 
   function setupModalHandlers() {

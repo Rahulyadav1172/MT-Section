@@ -572,23 +572,25 @@
           <div class="form-grid-2">
             <div class="form-group"><label for="vf-orig-mil">Original Mileage When New (<span data-mil-unit>${uLbl}</span>)</label><input type="number" step="0.1" min="0.5" id="vf-orig-mil" value="${d.originalMileage}" required /></div>
             <div class="form-group"><label for="vf-curr-mil">Current Tested Mileage (<span data-mil-unit>${uLbl}</span>)</label><input type="number" step="0.1" min="0.1" id="vf-curr-mil" value="${d.currentMileage}" required /></div>
-            <div class="form-group"><label for="vf-threshold">Mileage Alert Drop Threshold (%)</label><input type="number" step="1" min="5" max="75" id="vf-threshold" value="${d.mileageThresholdPct || 20}" required /></div>
-            <div class="form-group" style="display:flex;align-items:flex-end;">
-              <div id="vf-mil-live-summary" class="live-calc-strip ${milEval.isPoorPerforming ? 'is-alert' : 'is-ok'}" style="width:100%;">
-                <strong>${escapeHTML(milEval.varianceLabel)}</strong> • Floor: <strong>${milEval.minAcceptable} <span data-mil-unit>${uLbl}</span></strong> • <strong>${milEval.isPoorPerforming ? 'High Fuel Alert' : 'Normal Mileage'}</strong>
+            <div class="form-group">
+              <div class="form-label-row">
+                <label for="vf-drop-pct">Mileage Drop / Variance (%)</label>
+                <span id="vf-mil-status-pill" class="date-days-pill ${milEval.isPoorPerforming ? 'is-exp' : 'is-ok'}">${milEval.isPoorPerforming ? 'High Fuel Alert' : 'Normal'} • Floor ${milEval.minAcceptable} <span data-mil-unit>${uLbl}</span></span>
               </div>
+              <input type="text" id="vf-drop-pct" class="live-calc-input ${milEval.isPoorPerforming ? 'is-alert' : 'is-ok'}" value="${escapeHTML(milEval.varianceLabel)}" readonly tabindex="-1" />
+              <input type="hidden" id="vf-threshold" value="${d.mileageThresholdPct || 20}" />
             </div>
-            <div class="form-group">${ui.dateLabelWithPill('vf-svc', 'Next Servicing Due', d.serviceExpiry)}<input type="date" id="vf-svc" data-live-date-pill value="${escapeHTML(d.serviceExpiry)}" required /></div>
-            <div class="form-group">${ui.dateLabelWithPill('vf-ins', 'Insurance Expiry', d.insuranceExpiry)}<input type="date" id="vf-ins" data-live-date-pill value="${escapeHTML(d.insuranceExpiry)}" required /></div>
-            <div class="form-group">${ui.dateLabelWithPill('vf-puc', 'PUC Certificate Expiry', d.pucExpiry)}<input type="date" id="vf-puc" data-live-date-pill value="${escapeHTML(d.pucExpiry)}" required /></div>
-            <div class="form-group">${ui.dateLabelWithPill('vf-fit', 'Fitness Certificate Expiry', d.fitnessExpiry)}<input type="date" id="vf-fit" data-live-date-pill value="${escapeHTML(d.fitnessExpiry)}" required /></div>
-            <div class="form-group">${ui.dateLabelWithPill('vf-rc', 'RC Validity Date', d.rcExpiry)}<input type="date" id="vf-rc" data-live-date-pill value="${escapeHTML(d.rcExpiry)}" required /></div>
             <div class="form-group">
               <label for="vf-status">Operational Status</label>
               <select id="vf-status">
                 ${['Active', 'Under Maintenance', 'Reserve'].map((s) => `<option value="${s}" ${d.status === s ? 'selected' : ''}>${s}</option>`).join('')}
               </select>
             </div>
+            <div class="form-group">${ui.dateLabelWithPill('vf-svc', 'Next Servicing Due', d.serviceExpiry)}<input type="date" id="vf-svc" data-live-date-pill value="${escapeHTML(d.serviceExpiry)}" required /></div>
+            <div class="form-group">${ui.dateLabelWithPill('vf-ins', 'Insurance Expiry', d.insuranceExpiry)}<input type="date" id="vf-ins" data-live-date-pill value="${escapeHTML(d.insuranceExpiry)}" required /></div>
+            <div class="form-group">${ui.dateLabelWithPill('vf-puc', 'PUC Certificate Expiry', d.pucExpiry)}<input type="date" id="vf-puc" data-live-date-pill value="${escapeHTML(d.pucExpiry)}" required /></div>
+            <div class="form-group">${ui.dateLabelWithPill('vf-fit', 'Fitness Certificate Expiry', d.fitnessExpiry)}<input type="date" id="vf-fit" data-live-date-pill value="${escapeHTML(d.fitnessExpiry)}" required /></div>
+            <div class="form-group">${ui.dateLabelWithPill('vf-rc', 'RC Validity Date', d.rcExpiry)}<input type="date" id="vf-rc" data-live-date-pill value="${escapeHTML(d.rcExpiry)}" required /></div>
           </div>`;
           })()}
         </div>
