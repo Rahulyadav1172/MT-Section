@@ -146,7 +146,19 @@
     try {
       const authData = await sb.signInWithPassword(ident, password);
       const userId = authData.user && authData.user.id;
-      const roleRow = userId ? await sb.fetchMyUserRole(userId) : null;
+      let roleRow = null;
+      if (userId) {
+        try {
+          roleRow = await sb.fetchMyUserRole(userId);
+        } catch (roleErr) {
+          if (String(roleErr.message || '').toLowerCase().includes('permission denied')) {
+            throw new Error(
+              'Database table permissions missing (42501). Please run the updated supabase/schema.sql in Supabase SQL Editor and retry.'
+            );
+          }
+          throw roleErr;
+        }
+      }
       const metaRole = authData.user && authData.user.user_metadata ? authData.user.user_metadata.role : null;
       const detectedRoleId = normalizeRoleId((roleRow && roleRow.role) || metaRole) || 'admin';
       const baseRole = ROLES[detectedRoleId];
