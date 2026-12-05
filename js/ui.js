@@ -679,7 +679,6 @@
               <div id="ops-odo-delta" data-base-odo="${v.odometer}" class="live-calc-note">Recorded: ${formatNumber(v.odometer)} km</div>
             </div>
             <div class="form-group">${dateLabelWithPill('ops-svc', 'Next Servicing Due', svcDate)}<input type="date" id="ops-svc" data-live-date-pill value="${escapeHTML(svcDate)}" required /></div>
-            <div class="form-group">${dateLabelWithPill('ops-ins', 'Insurance Expiry', v.documents.insuranceExpiry)}<input type="date" id="ops-ins" data-live-date-pill value="${escapeHTML(v.documents.insuranceExpiry)}" required /></div>
             <div class="form-group">${dateLabelWithPill('ops-puc', 'PUC Expiry', v.documents.pucExpiry)}<input type="date" id="ops-puc" data-live-date-pill value="${escapeHTML(v.documents.pucExpiry)}" required /></div>
             <div class="form-group">${dateLabelWithPill('ops-fit', 'Fitness Expiry', v.documents.fitnessExpiry)}<input type="date" id="ops-fit" data-live-date-pill value="${escapeHTML(v.documents.fitnessExpiry)}" required /></div>
             <div class="form-group">${dateLabelWithPill('ops-rc', 'RC Validity', v.documents.rcExpiry)}<input type="date" id="ops-rc" data-live-date-pill value="${escapeHTML(v.documents.rcExpiry)}" required /></div>

@@ -449,7 +449,6 @@
         mileageThresholdPct: v.mileageThresholdPct || 20,
         serviceExpiry: v.documents.serviceExpiry || plusDays(90),
         rcExpiry: v.documents.rcExpiry,
-        insuranceExpiry: v.documents.insuranceExpiry,
         fitnessExpiry: v.documents.fitnessExpiry,
         pucExpiry: v.documents.pucExpiry
       };
@@ -479,7 +478,6 @@
         mileageThresholdPct: 20,
         serviceExpiry: plusDays(90),
         rcExpiry: plusDays(730),
-        insuranceExpiry: plusDays(365),
         fitnessExpiry: plusDays(365),
         pucExpiry: plusDays(180)
       };
@@ -587,7 +585,6 @@
               </select>
             </div>
             <div class="form-group">${ui.dateLabelWithPill('vf-svc', 'Next Servicing Due', d.serviceExpiry)}<input type="date" id="vf-svc" data-live-date-pill value="${escapeHTML(d.serviceExpiry)}" required /></div>
-            <div class="form-group">${ui.dateLabelWithPill('vf-ins', 'Insurance Expiry', d.insuranceExpiry)}<input type="date" id="vf-ins" data-live-date-pill value="${escapeHTML(d.insuranceExpiry)}" required /></div>
             <div class="form-group">${ui.dateLabelWithPill('vf-puc', 'PUC Certificate Expiry', d.pucExpiry)}<input type="date" id="vf-puc" data-live-date-pill value="${escapeHTML(d.pucExpiry)}" required /></div>
             <div class="form-group">${ui.dateLabelWithPill('vf-fit', 'Fitness Certificate Expiry', d.fitnessExpiry)}<input type="date" id="vf-fit" data-live-date-pill value="${escapeHTML(d.fitnessExpiry)}" required /></div>
             <div class="form-group">${ui.dateLabelWithPill('vf-rc', 'RC Validity Date', d.rcExpiry)}<input type="date" id="vf-rc" data-live-date-pill value="${escapeHTML(d.rcExpiry)}" required /></div>
@@ -782,7 +779,6 @@
           <select id="reminder-type-select" class="mt-select mt-select-sm">
             <option value="all" ${activeType === 'all' ? 'selected' : ''}>All Categories</option>
             <option value="serviceExpiry" ${activeType === 'serviceExpiry' ? 'selected' : ''}>Servicing (${counts.byType.serviceExpiry})</option>
-            <option value="insuranceExpiry" ${activeType === 'insuranceExpiry' ? 'selected' : ''}>Insurance (${counts.byType.insuranceExpiry})</option>
             <option value="pucExpiry" ${activeType === 'pucExpiry' ? 'selected' : ''}>PUC (${counts.byType.pucExpiry})</option>
             <option value="fitnessExpiry" ${activeType === 'fitnessExpiry' ? 'selected' : ''}>Fitness (${counts.byType.fitnessExpiry})</option>
             <option value="rcExpiry" ${activeType === 'rcExpiry' ? 'selected' : ''}>RC (${counts.byType.rcExpiry})</option>

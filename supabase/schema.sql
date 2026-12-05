@@ -59,7 +59,6 @@ CREATE TABLE IF NOT EXISTS public.vehicles (
   photos JSONB NOT NULL DEFAULT '{"engine": null, "interior": null, "exterior": null}'::jsonb,
   service_expiry DATE NOT NULL,
   rc_expiry DATE NOT NULL,
-  insurance_expiry DATE NOT NULL,
   fitness_expiry DATE NOT NULL,
   puc_expiry DATE NOT NULL,
   gps_lat NUMERIC(9,6) DEFAULT 26.774500,
@@ -71,7 +70,8 @@ CREATE TABLE IF NOT EXISTS public.vehicles (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX IF NOT EXISTS idx_vehicles_dept_type ON public.vehicles (department, vehicle_type);
+-- Remove insurance column safely if upgrading an existing database
+ALTER TABLE public.vehicles DROP COLUMN IF EXISTS insurance_expiry;
 CREATE INDEX IF NOT EXISTS idx_vehicles_status ON public.vehicles (status);
 CREATE INDEX IF NOT EXISTS idx_vehicles_poor_perf ON public.vehicles (is_poor_performing);
 
@@ -118,11 +118,11 @@ CREATE TABLE IF NOT EXISTS public.fuel_logs (
 CREATE INDEX IF NOT EXISTS idx_fuel_vehicle_date ON public.fuel_logs (vehicle_id, issue_date DESC);
 CREATE INDEX IF NOT EXISTS idx_fuel_status ON public.fuel_logs (reconciliation_status);
 
--- 1.5 Automated Compliance Reminders (Servicing, Insurance, PUC, Fitness, RC)
+-- 1.5 Automated Compliance Reminders (Servicing, PUC, Fitness, RC)
 CREATE TABLE IF NOT EXISTS public.compliance_alerts (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   vehicle_id TEXT NOT NULL REFERENCES public.vehicles(id) ON DELETE CASCADE,
-  alert_type TEXT NOT NULL CHECK (alert_type IN ('Servicing', 'Insurance', 'PUC', 'Fitness', 'RC')),
+  alert_type TEXT NOT NULL CHECK (alert_type IN ('Servicing', 'PUC', 'Fitness', 'RC')),
   expiry_date DATE NOT NULL,
   days_remaining INTEGER NOT NULL,
   tier TEXT NOT NULL CHECK (tier IN ('expired', '7d', '15d', '30d', 'valid')),
@@ -130,6 +130,11 @@ CREATE TABLE IF NOT EXISTS public.compliance_alerts (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (vehicle_id, alert_type)
 );
+
+-- Clean up any legacy Insurance alerts on existing databases
+DELETE FROM public.compliance_alerts WHERE alert_type = 'Insurance';
+ALTER TABLE public.compliance_alerts DROP CONSTRAINT IF EXISTS compliance_alerts_alert_type_check;
+ALTER TABLE public.compliance_alerts ADD CONSTRAINT compliance_alerts_alert_type_check CHECK (alert_type IN ('Servicing', 'PUC', 'Fitness', 'RC'));
 
 CREATE INDEX IF NOT EXISTS idx_compliance_tier ON public.compliance_alerts (tier, days_remaining);
 
@@ -285,7 +290,6 @@ DECLARE
 BEGIN
   FOR rec IN
     SELECT 'Servicing' AS a_type, NEW.service_expiry AS a_date UNION ALL
-    SELECT 'Insurance', NEW.insurance_expiry UNION ALL
     SELECT 'PUC', NEW.puc_expiry UNION ALL
     SELECT 'Fitness', NEW.fitness_expiry UNION ALL
     SELECT 'RC', NEW.rc_expiry
@@ -314,7 +318,7 @@ $$;
 
 DROP TRIGGER IF EXISTS trg_sync_compliance ON public.vehicles;
 CREATE TRIGGER trg_sync_compliance
-  AFTER INSERT OR UPDATE OF service_expiry, insurance_expiry, puc_expiry, fitness_expiry, rc_expiry
+  AFTER INSERT OR UPDATE OF service_expiry, puc_expiry, fitness_expiry, rc_expiry
   ON public.vehicles
   FOR EACH ROW EXECUTE FUNCTION public.sync_vehicle_compliance_alerts();
 
@@ -499,7 +503,6 @@ DECLARE
   v_curr_m NUMERIC(5,2);
   v_svc DATE;
   v_rc DATE;
-  v_ins DATE;
   v_fit DATE;
   v_puc DATE;
   yr INTEGER;
@@ -592,22 +595,21 @@ BEGIN
       v_mob := '+91 94544 ' || LPAD((10000 + ((s_idx * 3571) % 89999))::TEXT, 5, '0');
 
       v_rc := CURRENT_DATE + (420 + (s_idx * 19) % 700);
-      v_ins := CURRENT_DATE + (CASE WHEN s_idx % 37 = 0 AND s_idx % 2 = 0 THEN -5 WHEN s_idx % 29 = 0 THEN 4 WHEN s_idx % 19 = 0 THEN 22 ELSE 120 + (s_idx % 180) END);
       v_fit := CURRENT_DATE + (CASE WHEN s_idx % 23 = 0 AND s_idx % 2 = 0 THEN 11 ELSE 140 + (s_idx % 200) END);
       v_puc := CURRENT_DATE + (CASE WHEN s_idx % 29 = 0 AND s_idx % 3 = 1 THEN 5 WHEN s_idx % 19 = 0 AND s_idx % 2 = 0 THEN 20 ELSE 85 + (s_idx % 120) END);
-      v_svc := CURRENT_DATE + (CASE WHEN s_idx % 37 = 0 AND s_idx % 2 = 1 THEN -3 WHEN s_idx % 29 = 0 AND s_idx % 3 = 0 THEN 3 WHEN s_idx % 23 = 0 AND s_idx % 2 = 1 THEN 12 ELSE 60 + (s_idx % 90) END);
+      v_svc := CURRENT_DATE + (CASE WHEN s_idx % 37 = 0 THEN -4 WHEN s_idx % 29 = 0 AND s_idx % 3 = 0 THEN 3 WHEN s_idx % 23 = 0 AND s_idx % 2 = 1 THEN 12 ELSE 60 + (s_idx % 90) END);
 
       INSERT INTO public.vehicles (
         id, reg_no, call_sign, department, vehicle_type, make, model, full_name,
         manufacturing_year, fuel_type, allocation_unit, driver_name, driver_pno, driver_mobile,
         status, odometer, original_mileage, current_mileage, mileage_threshold_pct,
-        chassis_no, service_expiry, rc_expiry, insurance_expiry, fitness_expiry, puc_expiry
+        chassis_no, service_expiry, rc_expiry, fitness_expiry, puc_expiry
       ) VALUES (
         v_id, v_reg, v_call, blueprint.dept, blueprint.vtype, v_make, v_model, v_make || ' ' || v_model,
         v_year, v_fuel, v_unit, v_driver, v_pno, v_mob,
         v_status, v_odo, v_orig_m, v_curr_m, 20.0,
         'MA1AYD' || v_year || LPAD((s_idx * 13)::TEXT, 6, '0'),
-        v_svc, v_rc, v_ins, v_fit, v_puc
+        v_svc, v_rc, v_fit, v_puc
       )
       ON CONFLICT (reg_no) DO NOTHING;
 

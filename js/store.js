@@ -29,7 +29,7 @@
       search: ''
     },
     reminderTier: 'all', // 'all' | 'expired' | '7d' | '15d' | '30d'
-    reminderType: 'all', // 'all' | 'serviceExpiry' | 'insuranceExpiry' | 'pucExpiry' | 'fitnessExpiry'
+    reminderType: 'all', // 'all' | 'serviceExpiry' | 'pucExpiry' | 'fitnessExpiry' | 'rcExpiry'
     showReminderCenter: true,
     sortBy: 'reg_asc',
     viewMode: 'grid', // 'grid' | 'table'
@@ -341,7 +341,6 @@
       '30d': 0,
       byType: {
         serviceExpiry: 0,
-        insuranceExpiry: 0,
         pucExpiry: 0,
         fitnessExpiry: 0,
         rcExpiry: 0
@@ -582,7 +581,6 @@
       documents: {
         serviceExpiry: payload.serviceExpiry || payload.fitnessExpiry,
         rcExpiry: payload.rcExpiry,
-        insuranceExpiry: payload.insuranceExpiry,
         fitnessExpiry: payload.fitnessExpiry,
         pucExpiry: payload.pucExpiry
       },
@@ -625,7 +623,7 @@
       ...(v.documents || {}),
       ...(updates.documents || {})
     };
-    ['serviceExpiry', 'rcExpiry', 'insuranceExpiry', 'fitnessExpiry', 'pucExpiry'].forEach((k) => {
+    ['serviceExpiry', 'rcExpiry', 'fitnessExpiry', 'pucExpiry'].forEach((k) => {
       if (updates[k] !== undefined) updatedDocs[k] = updates[k];
     });
 
@@ -705,7 +703,6 @@
           odometer: nextOdo,
           service_expiry: nextDocs.serviceExpiry,
           rc_expiry: nextDocs.rcExpiry,
-          insurance_expiry: nextDocs.insuranceExpiry,
           fitness_expiry: nextDocs.fitnessExpiry,
           puc_expiry: nextDocs.pucExpiry
         });

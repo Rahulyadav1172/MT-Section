@@ -55,7 +55,6 @@
       currentMileage: val('vf-curr-mil') !== undefined ? Number(val('vf-curr-mil')) : undefined,
       mileageThresholdPct: val('vf-threshold') !== undefined ? Number(val('vf-threshold')) : undefined,
       serviceExpiry: val('vf-svc'),
-      insuranceExpiry: val('vf-ins'),
       pucExpiry: val('vf-puc'),
       fitnessExpiry: val('vf-fit'),
       rcExpiry: val('vf-rc'),
@@ -894,7 +893,6 @@
           { step: 2, id: 'vf-pno', label: 'Badge / PNO Number', ok: Boolean(String(d.driverPNO || '').trim()) },
           { step: 2, id: 'vf-mobile', label: 'Driver Mobile Number', ok: Boolean(String(d.driverMobile || '').trim()) },
           { step: 3, id: 'vf-svc', label: 'Next Servicing Due Date', ok: Boolean(d.serviceExpiry) },
-          { step: 3, id: 'vf-ins', label: 'Insurance Expiry Date', ok: Boolean(d.insuranceExpiry) },
           { step: 3, id: 'vf-puc', label: 'PUC Expiry Date', ok: Boolean(d.pucExpiry) },
           { step: 3, id: 'vf-fit', label: 'Fitness Expiry Date', ok: Boolean(d.fitnessExpiry) },
           { step: 3, id: 'vf-rc', label: 'RC Validity Date', ok: Boolean(d.rcExpiry) }
@@ -1319,7 +1317,6 @@
             odometer: Number(document.getElementById('ops-odometer').value),
             documents: {
               serviceExpiry: document.getElementById('ops-svc').value,
-              insuranceExpiry: document.getElementById('ops-ins').value,
               pucExpiry: document.getElementById('ops-puc').value,
               fitnessExpiry: document.getElementById('ops-fit').value,
               rcExpiry: document.getElementById('ops-rc').value

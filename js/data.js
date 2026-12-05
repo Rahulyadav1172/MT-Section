@@ -210,7 +210,6 @@
     const docs = vehicle.documents || {};
     const entries = [
       { key: 'serviceExpiry', label: 'Servicing Due', shortLabel: 'Servicing', date: docs.serviceExpiry || addDaysISO(refDate, 90) },
-      { key: 'insuranceExpiry', label: 'Insurance Policy', shortLabel: 'Insurance', date: docs.insuranceExpiry },
       { key: 'pucExpiry', label: 'PUC Certificate', shortLabel: 'PUC', date: docs.pucExpiry },
       { key: 'fitnessExpiry', label: 'Fitness Certificate', shortLabel: 'Fitness', date: docs.fitnessExpiry },
       { key: 'rcExpiry', label: 'RC / Registration', shortLabel: 'RC', date: docs.rcExpiry }

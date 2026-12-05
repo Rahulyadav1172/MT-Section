@@ -279,7 +279,6 @@
       documents: {
         serviceExpiry: row.service_expiry,
         rcExpiry: row.rc_expiry,
-        insuranceExpiry: row.insurance_expiry,
         fitnessExpiry: row.fitness_expiry,
         pucExpiry: row.puc_expiry
       },
@@ -344,7 +343,6 @@
       photos: v.photos || { engine: null, interior: null, exterior: null },
       service_expiry: v.documents.serviceExpiry,
       rc_expiry: v.documents.rcExpiry,
-      insurance_expiry: v.documents.insuranceExpiry,
       fitness_expiry: v.documents.fitnessExpiry,
       puc_expiry: v.documents.pucExpiry
     };

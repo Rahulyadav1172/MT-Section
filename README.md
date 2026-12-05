@@ -9,7 +9,7 @@ Official Fleet Management Portal (`mt.ayodhyapolice.in`) for monitoring and mana
 - **Add / Edit Vehicle (`/fleet/add`)**: 4-step wizard with Engine, Interior, and Exterior condition photo upload & preview cards.
 - **Maintenance & Repairs (`/maintenance`)**: Workshop job cards, 3–5 year expense history, PDF/Image bill uploads, and automatic **Poor Performing / High Fuel Consumption** flagging.
 - **Fuel & Logbook Reconciliation (`/fuel`)**: Fuel issued (liters), odometer progression, efficiency calculation, and discrepancy/misuse detection.
-- **Compliance & Alerts (`/alerts`)**: Automated reminders for Servicing, Insurance, PUC, and Fitness Certificates expiring within 30, 15, and 7 days.
+- **Compliance & Alerts (`/alerts`)**: Automated reminders for Servicing, PUC, Fitness, and RC Certificates expiring within 30, 15, and 7 days.
 - **Live GPS Tracking (`/gps`)**: Interactive Ayodhya District GIS map with color-coded department markers, telemetry popup cards, and REST API / Webhook hardware ingestion tester (`AIS-140`, `Teltonika`, `Traccar`, `Fleetx`).
 - **Reports & Exports (`/reports`)**: One-click pure-JS A4 PDF reports (with embedded vehicle photos) and UTF-8 BOM RTC/Excel CSV exports.
 - **User & Audit Management (`/admin`)**: Restricted to `Super Admin` for RBAC governance, system audit logs, and database sync.
