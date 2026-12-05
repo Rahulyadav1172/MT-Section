@@ -71,8 +71,9 @@ CREATE TABLE IF NOT EXISTS public.vehicles (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Remove insurance column safely if upgrading an existing database
-ALTER TABLE public.vehicles DROP COLUMN IF EXISTS insurance_expiry;
+-- Drop dependent legacy compliance trigger before removing insurance_expiry column
+DROP TRIGGER IF EXISTS trg_sync_compliance ON public.vehicles;
+ALTER TABLE public.vehicles DROP COLUMN IF EXISTS insurance_expiry CASCADE;
 ALTER TABLE public.vehicles ADD COLUMN IF NOT EXISTS transfer_history JSONB NOT NULL DEFAULT '[]'::jsonb;
 UPDATE public.vehicles SET fuel_type = 'Petrol' WHERE fuel_type NOT IN ('Diesel', 'Petrol');
 ALTER TABLE public.vehicles DROP CONSTRAINT IF EXISTS vehicles_fuel_type_check;
