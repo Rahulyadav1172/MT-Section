@@ -353,11 +353,7 @@
       (gpsUIState.selectedVehicleId ? liveList.find((x) => x.vehicle.id === gpsUIState.selectedVehicleId) : null);
 
     container.innerHTML = `
-      <div class="gps-page-header">
-        <div>
-          <p class="eyebrow-gold" style="color:#a67c14;margin-bottom:2px;">REAL-TIME TELEMETRY • AYODHYA DISTRICT COMMAND</p>
-          <h1 style="margin:0;font-size:1.35rem;color:#0b1f3a;">Live GPS Fleet Tracking</h1>
-        </div>
+      <div class="gps-page-header" style="justify-content:flex-end;">
         <div class="gps-header-controls">
           <button type="button" id="gps-collapse-sidebar-btn" class="btn btn-outline btn-sm">
             ${gpsUIState.sidebarCollapsed ? 'Show Vehicle List' : 'Hide Vehicle List'}
@@ -409,9 +405,6 @@
                   <option value="Stopped" ${gpsUIState.statusFilter === 'Stopped' ? 'selected' : ''}>Stopped (${stats.stopped})</option>
                 </select>
               </div>
-              <div style="font-size:0.75rem;color:#64748b;margin-top:6px;font-weight:600;">
-                Showing ${liveList.length} live markers (Click a unit to locate)
-              </div>
             </div>
 
             <div class="gps-unit-list">
@@ -431,7 +424,6 @@
                 `;
                 })
                 .join('')}
-              ${liveList.length > 60 ? `<div style="padding:8px;text-align:center;font-size:0.74rem;color:#64748b;">Use search/filters above to narrow ${liveList.length} vehicles</div>` : ''}
             </div>
           </aside>
 
@@ -441,7 +433,6 @@
               <span><i class="legend-dot dot-civil"></i> Civil Police</span>
               <span><i class="legend-dot dot-traffic"></i> Traffic Police</span>
               <span><i class="legend-dot dot-up112"></i> UP 112 (PRV)</span>
-              <span style="color:#64748b;margin-left:auto;">Drag to pan • Scroll or +/- to zoom</span>
             </div>
 
             <div class="gps-map-viewport" id="gps-map-viewport">

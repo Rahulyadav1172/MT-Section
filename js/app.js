@@ -754,9 +754,13 @@
         const expectedKmpl = Number(form.dataset.expectedKmpl) || 12;
         const liters = Number(document.getElementById('fl-liters').value);
         const newOdo = Number(document.getElementById('fl-odo').value);
-        if (!liters || !Number.isFinite(newOdo)) return;
+        if (!liters || !Number.isFinite(newOdo)) {
+          preview.classList.add('hidden');
+          return;
+        }
         const check = global.MTData.evaluateFuelEntry({ prevOdometer: prevOdo, newOdometer: newOdo, liters, expectedKmpl });
         const color = check.reconciliationStatus === 'Discrepancy' ? '#b91c1c' : check.reconciliationStatus === 'Minor Variance' ? '#b45309' : '#15803d';
+        preview.classList.remove('hidden');
         preview.innerHTML = `<strong style="color:${color};">${check.reconciliationStatus}:</strong> Distance <strong>${check.distance} km</strong> • Eff: <strong>${check.efficiency} km/L</strong> (Exp: ${check.expectedLiters} L) — ${check.reason}`;
       }
     });

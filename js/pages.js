@@ -224,7 +224,6 @@
         totalFiltered === 0
           ? `<div class="empty-state-box">
               <h3>No Matching Vehicles</h3>
-              <p>Clear your search or filter selections to view the fleet.</p>
               <button type="button" id="fleet-reset-empty-btn" class="btn btn-primary btn-sm">Show All Vehicles</button>
             </div>`
           : store.state.viewMode === 'table'
@@ -761,15 +760,12 @@
     return `
       <div class="reports-hub-grid">
         <section class="page-card">
-          <div class="page-card-head">
+          <div class="page-card-head" style="margin-bottom:16px;">
             <div style="display:flex;align-items:center;gap:10px;">
               <img src="assets/up-police-logo.png" alt="Uttar Pradesh Police Emblem" class="up-police-logo up-police-logo-card" />
               <h2>Full-Fleet Official Reports (${vehicles.length} Vehicles)</h2>
             </div>
           </div>
-          <p style="font-size:0.86rem;color:#475569;margin-bottom:18px;">
-            Generate official Ayodhya Police MT Branch district fleet reports with KPI totals, department matrix, 5-year maintenance cost summaries, and compliance audit columns.
-          </p>
           <div style="display:grid;gap:10px;">
             <button type="button" id="report-fleet-pdf-btn" class="btn btn-gold btn-lg">&#128196; Download Full Fleet Audit Report (PDF)</button>
             <button type="button" id="report-fleet-csv-btn" class="btn btn-primary btn-lg">&#128202; Download Structured RTC / Excel (CSV)</button>
@@ -777,15 +773,12 @@
         </section>
 
         <section class="page-card">
-          <div class="page-card-head">
+          <div class="page-card-head" style="margin-bottom:16px;">
             <div style="display:flex;align-items:center;gap:10px;">
               <img src="assets/up-police-logo.png" alt="Uttar Pradesh Police Emblem" class="up-police-logo up-police-logo-card" />
               <h2>Single-Vehicle History &amp; Maintenance Report</h2>
             </div>
           </div>
-          <p style="font-size:0.86rem;color:#475569;margin-bottom:14px;">
-            Download a complete vehicle dossier including Engine/Interior/Exterior inspection photos, allocation, driver info, mileage comparison, and 5-year expense ledger.
-          </p>
           <div class="form-group">
             <label for="report-vehicle-select">Select Vehicle</label>
             <select id="report-vehicle-select" class="mt-select">
@@ -823,19 +816,6 @@
     return `
       <div class="dashboard-split-grid" style="margin-top:0;">
         <section class="page-card">
-          <div class="page-card-head"><h2>Role-Based Access Control (2-Role Model)</h2></div>
-          <div class="timeline-list" style="margin-bottom:18px;">
-            ${Object.values(ROLES)
-              .map(
-                (r) => `
-              <div class="timeline-item">
-                <strong>${escapeHTML(r.title)} (${escapeHTML(r.id)})</strong>
-                <div style="font-size:0.79rem;color:#475569;margin-top:3px;">${escapeHTML(r.description)}</div>
-              </div>
-            `
-              )
-              .join('')}
-          </div>
           <div class="page-card-head"><h2>Account &amp; Fleet Controls</h2></div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px;">
             <button type="button" id="admin-sync-sb-btn" class="btn btn-primary btn-sm" ${syncStatus.syncing ? 'disabled' : ''}>

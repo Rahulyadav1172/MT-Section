@@ -10,9 +10,9 @@
   const store = global.MTStore;
 
   const PHOTO_CATEGORIES = [
-    { key: 'engine', label: 'Engine Condition', badge: 'Engine', hint: 'Clear photo of engine bay, battery & hoses' },
-    { key: 'interior', label: 'Interior Condition', badge: 'Interior', hint: 'Dashboard, seats, siren/VHF & cabin' },
-    { key: 'exterior', label: 'Exterior Condition', badge: 'Exterior', hint: 'Full body, livery, number plate & tyres' }
+    { key: 'engine', label: 'Engine Condition', badge: 'Engine', hint: 'No photo' },
+    { key: 'interior', label: 'Interior Condition', badge: 'Interior', hint: 'No photo' },
+    { key: 'exterior', label: 'Exterior Condition', badge: 'Exterior', hint: 'No photo' }
   ];
 
   let draftFormPhotos = { engine: null, interior: null, exterior: null };
@@ -255,7 +255,7 @@
 
   function renderPaginationHTML(currentPage, totalPages, totalFiltered) {
     if (totalPages <= 1) {
-      return `<span style="font-size:0.8rem;color:#64748b;">Displaying all ${totalFiltered} matching records</span>`;
+      return '';
     }
     const pages = [];
     for (let p = 1; p <= totalPages; p++) {
@@ -354,24 +354,13 @@
     return `
       <div class="dossier-section">
         <h3>Comparative Mileage Analysis (Original vs Current)</h3>
-        ${
-          mil.isPoorPerforming
-            ? `<div class="poor-perf-banner" role="alert">
-                <div>
-                  <strong style="font-size:0.9rem;display:block;">&#9888; FLAGGED: POOR PERFORMING / HIGH FUEL CONSUMPTION</strong>
-                  <span style="font-size:0.8rem;">
-                    Current mileage (<strong>${mil.current} ${mil.unitLabel}</strong>) dropped by <strong>${mil.dropPct}%</strong> from original (<strong>${mil.original} ${mil.unitLabel}</strong>), exceeding the <strong>${mil.thresholdPct}%</strong> drop threshold (floor: ${mil.minAcceptable} ${mil.unitLabel}).
-                  </span>
-                </div>
-                <span class="poor-perf-pill">HIGH FUEL ALERT</span>
-              </div>`
-            : `<div class="healthy-perf-banner">
-                <div>
-                  <strong style="font-size:0.86rem;display:block;">&#10003; Normal Fuel Efficiency</strong>
-                  <span style="font-size:0.79rem;">Mileage variance is <strong>${mil.dropPct}%</strong> (within ${mil.thresholdPct}% threshold; floor ${mil.minAcceptable} ${mil.unitLabel}).</span>
-                </div>
-              </div>`
-        }
+        <div style="margin-bottom:10px;">
+          ${
+            mil.isPoorPerforming
+              ? `<span class="poor-perf-pill">&#9888; High Fuel Alert (-${mil.dropPct}% vs Original)</span>`
+              : `<span class="photo-count-pill complete">&#10003; Normal Mileage (-${mil.dropPct}% variance)</span>`
+          }
+        </div>
 
         <div class="mileage-compare-box ${mil.isPoorPerforming ? 'is-flagged' : ''}">
           <div class="mileage-bars-wrap">
@@ -555,7 +544,7 @@
                   <div class="form-group"><label for="fl-slip">Fuel Slip Ref</label><input type="text" id="fl-slip" placeholder="e.g., SLIP-8842" /></div>
                 </div>
                 <div class="form-group"><label for="fl-notes">Duty / Remarks</label><input type="text" id="fl-notes" placeholder="e.g., Sector patrol duty" /></div>
-                <div id="fl-live-preview" style="font-size:0.79rem;color:#334155;margin-bottom:10px;padding:7px 10px;background:#fff;border:1px solid #e2e8f0;border-radius:6px;">Enter liters &amp; odometer to preview reconciliation.</div>
+                <div id="fl-live-preview" class="hidden" style="font-size:0.79rem;color:#334155;margin-bottom:10px;padding:7px 10px;background:#fff;border:1px solid #e2e8f0;border-radius:6px;"></div>
                 <div style="display:flex;justify-content:flex-end;"><button type="submit" class="btn btn-gold btn-sm">Reconcile &amp; Save Fuel Entry</button></div>
               </form>`
             : ''
