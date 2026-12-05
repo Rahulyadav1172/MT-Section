@@ -7,6 +7,7 @@
 
   const DEPARTMENTS = ['Civil Police', 'Traffic Police', 'UP 112 (PRV)'];
   const VEHICLE_TYPES = ['Heavy', 'Medium', 'Light (Small)', 'Two-Wheeler (Motorcycle)'];
+  const FUEL_TYPES = ['Diesel', 'Petrol'];
 
   const ROLES = {
     super_admin: {
@@ -99,7 +100,7 @@
       'Light (Small)': [
         { make: 'Maruti Suzuki', model: 'Ciaz Staff Sedan', fuel: 'Petrol', seats: '5', cc: '1462 cc' },
         { make: 'Maruti Suzuki', model: 'Swift Dzire Gazetted Car', fuel: 'Petrol', seats: '5', cc: '1197 cc' },
-        { make: 'Maruti Suzuki', model: 'Eeco Utility Van', fuel: 'Petrol/CNG', seats: '7', cc: '1197 cc' },
+        { make: 'Maruti Suzuki', model: 'Eeco Utility Van', fuel: 'Petrol', seats: '7', cc: '1197 cc' },
         { make: 'Maruti Suzuki', model: 'Gypsy King Field 4x4', fuel: 'Petrol', seats: '8', cc: '1298 cc' }
       ],
       'Two-Wheeler (Motorcycle)': [
@@ -117,12 +118,12 @@
       'Medium': [
         { make: 'Toyota', model: 'Innova Crysta Traffic Interceptor', fuel: 'Diesel', seats: '7', cc: '2393 cc' },
         { make: 'Mahindra', model: 'Scorpio Traffic Radar Van', fuel: 'Diesel', seats: '7', cc: '2184 cc' },
-        { make: 'Maruti Suzuki', model: 'Ertiga Highway Patrol', fuel: 'Petrol/CNG', seats: '7', cc: '1462 cc' }
+        { make: 'Maruti Suzuki', model: 'Ertiga Highway Patrol', fuel: 'Petrol', seats: '7', cc: '1462 cc' }
       ],
       'Light (Small)': [
         { make: 'Maruti Suzuki', model: 'Baleno Traffic Enforcement', fuel: 'Petrol', seats: '5', cc: '1197 cc' },
-        { make: 'Tata', model: 'Tigor EV City Traffic', fuel: 'Electric', seats: '5', cc: 'EV 26 kWh' },
-        { make: 'Maruti Suzuki', model: 'WagonR Booth Patrol', fuel: 'CNG', seats: '5', cc: '998 cc' }
+        { make: 'Tata', model: 'Tigor Sedan City Traffic', fuel: 'Petrol', seats: '5', cc: '1199 cc' },
+        { make: 'Maruti Suzuki', model: 'WagonR Booth Patrol', fuel: 'Petrol', seats: '5', cc: '998 cc' }
       ],
       'Two-Wheeler (Motorcycle)': [
         { make: 'Royal Enfield', model: 'Bullet 350 Traffic Pilot', fuel: 'Petrol', seats: '2', cc: '349 cc' },
@@ -194,15 +195,56 @@
     ]
   };
 
+  function getISTDateISO(refDate = new Date()) {
+    const d = refDate instanceof Date ? refDate : new Date(refDate);
+    if (Number.isNaN(d.getTime())) return '';
+    try {
+      return new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).format(d);
+    } catch (_e) {
+      const istMs = d.getTime() + 330 * 60 * 1000;
+      return new Date(istMs).toISOString().slice(0, 10);
+    }
+  }
+
+  function formatISTDateTime(input = new Date()) {
+    const d = input instanceof Date ? input : new Date(input);
+    if (Number.isNaN(d.getTime())) return String(input || '').slice(0, 16).replace('T', ' ');
+    try {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false
+      }).formatToParts(d);
+      const map = {};
+      parts.forEach((p) => (map[p.type] = p.value));
+      const hh = map.hour === '24' ? '00' : map.hour;
+      return `${map.year}-${map.month}-${map.day} ${hh}:${map.minute}`;
+    } catch (_e) {
+      const istMs = d.getTime() + 330 * 60 * 1000;
+      return new Date(istMs).toISOString().slice(0, 16).replace('T', ' ');
+    }
+  }
+
   function addDaysISO(baseDate, offsetDays) {
-    const d = new Date(baseDate.getTime());
-    d.setDate(d.getDate() + offsetDays);
+    const baseISO = getISTDateISO(baseDate);
+    const d = new Date(baseISO + 'T00:00:00Z');
+    d.setUTCDate(d.getUTCDate() + offsetDays);
     return d.toISOString().slice(0, 10);
   }
 
   function daysBetweenISO(targetISO, refDate) {
-    const t = new Date(targetISO + 'T00:00:00');
-    const r = new Date(refDate.toISOString().slice(0, 10) + 'T00:00:00');
+    if (!targetISO) return NaN;
+    const t = new Date(String(targetISO).slice(0, 10) + 'T00:00:00Z');
+    const r = new Date(getISTDateISO(refDate) + 'T00:00:00Z');
     return Math.round((t - r) / (1000 * 60 * 60 * 24));
   }
 
@@ -327,12 +369,15 @@
 
   function evaluateMileage(vehicle) {
     const original = Math.max(0.1, Number(vehicle.originalMileage) || 14);
-    const current = Math.max(0, Number(vehicle.currentMileage) || original);
+    const rawCurr = vehicle.currentMileage;
+    const parsedCurr = Number(rawCurr);
+    const hasCurr = rawCurr !== undefined && rawCurr !== null && rawCurr !== '' && Number.isFinite(parsedCurr);
+    const current = hasCurr ? Math.max(0, parsedCurr) : original;
     const thresholdPct = Math.max(1, Math.min(80, Number(vehicle.mileageThresholdPct) || 20));
     const dropPct = Number((((original - current) / original) * 100).toFixed(1));
     const minAcceptable = Number((original * (1 - thresholdPct / 100)).toFixed(1));
     const isPoorPerforming = dropPct >= thresholdPct || current < minAcceptable;
-    const unitLabel = vehicle.fuelType === 'Electric' ? 'km/kWh' : 'km/L';
+    const unitLabel = 'km/L';
     const varianceLabel =
       dropPct > 0 ? `-${dropPct}% drop` : dropPct < 0 ? `+${Math.abs(dropPct)}% better` : '0% variance';
 
@@ -361,6 +406,7 @@
   global.MTData = {
     DEPARTMENTS,
     VEHICLE_TYPES,
+    FUEL_TYPES,
     ROLES,
     normalizeRoleId,
     UNITS,
@@ -369,6 +415,9 @@
     evaluateMileage,
     evaluateFuelEntry,
     formatDaysLeftBadge,
-    daysBetweenISO
+    daysBetweenISO,
+    getISTDateISO,
+    formatISTDateTime,
+    addDaysISO
   };
 })(window);

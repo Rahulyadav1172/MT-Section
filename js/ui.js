@@ -5,7 +5,7 @@
 (function (global) {
   'use strict';
 
-  const { evaluateVehicleDocs, evaluateMileage, formatDaysLeftBadge } = global.MTData;
+  const { evaluateVehicleDocs, evaluateMileage, formatDaysLeftBadge, getISTDateISO, addDaysISO } = global.MTData;
   const { renderVehicleSVG } = global.MTIllustrations;
   const store = global.MTStore;
 
@@ -187,10 +187,13 @@
                 </div>
               </div>
 
-              <div class="vehicle-card-footer">
-                <a href="#/fleet/${encodeURIComponent(v.id)}" class="btn btn-primary btn-sm">
-                  Open Vehicle Profile &rarr;
+              <div class="vehicle-card-footer" style="display:flex;flex-wrap:wrap;gap:6px;">
+                <a href="#/fleet/${encodeURIComponent(v.id)}" class="btn btn-primary btn-sm" style="flex:1 1 auto;">
+                  Open Profile &rarr;
                 </a>
+                <button type="button" class="btn btn-outline btn-xs" data-open-ops="${escapeHTML(v.id)}" title="Update Status & Compliance Dates">Status</button>
+                <button type="button" class="btn btn-outline btn-xs" data-export-vehicle-pdf="${escapeHTML(v.id)}" title="Download PDF Dossier">PDF</button>
+                <button type="button" class="btn btn-outline btn-xs" data-print-duty="${escapeHTML(v.id)}" title="Print MT Duty Slip">Duty Slip</button>
               </div>
             </article>
           `;
@@ -295,7 +298,7 @@
                 <span>${escapeHTML(cat.label)}</span>
                 <span class="photo-cat-badge">${escapeHTML(cat.badge)}</span>
               </div>
-              <div class="photo-thumb-box" ${photo && mode === 'profile' ? `data-zoom-photo="${escapeHTML(vehicleId)}:${cat.key}" title="Click to enlarge"` : ''}>
+              <div class="photo-thumb-box ${photo ? 'is-zoomable' : ''}" ${photo ? `data-zoom-photo="${escapeHTML(mode === 'form' ? '__draft__' : vehicleId)}:${cat.key}" title="Click to enlarge"` : ''}>
                 ${
                   photo
                     ? `<img src="${escapeHTML(photo.dataUrl)}" alt="${escapeHTML(cat.label)}" />`
@@ -384,7 +387,7 @@
           ${
             canLog
               ? `<form id="mileage-analysis-form" data-vehicle-id="${escapeHTML(v.id)}" style="margin-top:12px;padding-top:12px;border-top:1px dashed #cbd5e1;">
-                  <div class="form-grid-2" style="grid-template-columns:repeat(3,1fr);">
+                  <div class="form-grid-3">
                     <div class="form-group" style="margin-bottom:8px;">
                       <label for="mil-orig">Original Mileage (${mil.unitLabel})</label>
                       <input type="number" step="0.1" min="0.5" id="mil-orig" value="${mil.original}" required />
@@ -418,9 +421,9 @@
     const byYear = {};
     let totalCost = 0;
     let fiveYearCost = 0;
-    const now = new Date();
-    const currentYear = String(now.getFullYear());
-    const fiveYearsAgoISO = new Date(now.getFullYear() - 5, now.getMonth(), now.getDate()).toISOString().slice(0, 10);
+    const todayISO = getISTDateISO(new Date());
+    const currentYear = todayISO.slice(0, 4);
+    const fiveYearsAgoISO = addDaysISO(new Date(), -365 * 5);
 
     sorted.forEach((item) => {
       const dStr = item.date || '';
@@ -449,18 +452,19 @@
 
   function renderExpenseHistoryPanel(v, yearFilter = 'all', canLog = true) {
     const exp = computeExpenseSummary(v.maintenanceHistory, v.odometer);
+    const effectiveFilter = yearFilter !== 'all' && !exp.years.includes(yearFilter) ? 'all' : yearFilter;
     const filteredItems =
-      yearFilter === 'all' ? exp.sorted : exp.sorted.filter((j) => (j.date || '').startsWith(yearFilter));
+      effectiveFilter === 'all' ? exp.sorted : exp.sorted.filter((j) => (j.date || '').startsWith(effectiveFilter));
     const filteredTotal = filteredItems.reduce((sum, j) => sum + (Number(j.cost) || 0), 0);
-    const todayISO = new Date().toISOString().slice(0, 10);
+    const todayISO = getISTDateISO(new Date());
 
     return `
       <div class="dossier-section">
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
           <h3 style="margin:0;border:none;padding:0;">3-to-5-Year Repair &amp; Maintenance Expense History</h3>
           <select id="expense-year-filter" class="mt-select mt-select-sm" data-vehicle-id="${escapeHTML(v.id)}">
-            <option value="all" ${yearFilter === 'all' ? 'selected' : ''}>All Years (${exp.years.length} yrs • ${exp.sorted.length} records)</option>
-            ${exp.years.map((yr) => `<option value="${yr}" ${yearFilter === yr ? 'selected' : ''}>Year ${yr} (₹${formatNumber(exp.byYear[yr])})</option>`).join('')}
+            <option value="all" ${effectiveFilter === 'all' ? 'selected' : ''}>All Years (${exp.years.length} yrs • ${exp.sorted.length} records)</option>
+            ${exp.years.map((yr) => `<option value="${yr}" ${effectiveFilter === yr ? 'selected' : ''}>Year ${yr} (₹${formatNumber(exp.byYear[yr])})</option>`).join('')}
           </select>
         </div>
 
@@ -468,7 +472,7 @@
           <div class="expense-kpi-card"><span>5-Yr Rolling Spend</span><strong>₹${formatNumber(exp.fiveYearCost)}</strong></div>
           <div class="expense-kpi-card"><span>Year ${exp.currentYear} Spend</span><strong>₹${formatNumber(exp.thisYearCost)}</strong></div>
           <div class="expense-kpi-card"><span>Avg Expense / Year</span><strong>₹${formatNumber(exp.avgAnnual)}</strong></div>
-          <div class="expense-kpi-card"><span>${yearFilter === 'all' ? 'Repair Cost / km' : `Filtered (${yearFilter})`}</span><strong>${yearFilter === 'all' ? `₹${exp.costPerKm.toFixed(2)}/km` : `₹${formatNumber(filteredTotal)} (${filteredItems.length})`}</strong></div>
+          <div class="expense-kpi-card"><span>${effectiveFilter === 'all' ? 'Repair Cost / km' : `Filtered (${effectiveFilter})`}</span><strong>${effectiveFilter === 'all' ? `₹${exp.costPerKm.toFixed(2)}/km` : `₹${formatNumber(filteredTotal)} (${filteredItems.length})`}</strong></div>
         </div>
 
         ${
@@ -511,14 +515,18 @@
         }
 
         <div class="timeline-list">
-          ${filteredItems
-            .map(
-              (j) => `
+          ${
+            filteredItems.length === 0
+              ? `<div class="timeline-item" style="color:#64748b;text-align:center;">No maintenance job cards logged for this period.</div>`
+              : filteredItems
+                  .map(
+                    (j) => `
             <div class="timeline-item">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-weight:700;color:#0b1f3a;">
                 <span>${escapeHTML(j.id)} • ${escapeHTML(j.date)}</span>
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                   <span>₹${formatNumber(j.cost)} (${escapeHTML(j.state)})</span>
+                  <button type="button" class="btn btn-outline btn-xs" data-print-job="${escapeHTML(v.id)}:${escapeHTML(j.id)}">Print Card</button>
                   ${
                     canLog && j.state === 'In Progress'
                       ? `<button type="button" class="btn btn-primary btn-xs" data-complete-job="${escapeHTML(v.id)}:${escapeHTML(j.id)}">Mark Completed</button>`
@@ -538,8 +546,9 @@
               }
             </div>
           `
-            )
-            .join('')}
+                  )
+                  .join('')
+          }
         </div>
       </div>
     `;
@@ -548,19 +557,21 @@
   function renderFuelLogbookPanel(v, canLog) {
     const logs = v.fuelLogs || [];
     const expectedKmpl = Number(v.currentMileage) || Number(v.originalMileage) || 12;
-    const unitLabel = v.fuelType === 'Electric' ? 'km/kWh' : 'km/L';
-    const todayISO = new Date().toISOString().slice(0, 10);
+    const prevOdo = logs.length > 0 ? Math.max(Number(v.odometer) || 0, ...logs.map((f) => Number(f.odometer) || 0)) : Number(v.odometer) || 0;
+    const canDeleteFuel = store.can('deleteVehicle');
+    const unitLabel = 'km/L';
+    const todayISO = getISTDateISO(new Date());
 
     return `
       <div class="dossier-section">
         <h3>Fuel &amp; Logbook Reconciliation</h3>
         ${
           canLog
-            ? `<form id="fuel-log-form" data-vehicle-id="${escapeHTML(v.id)}" data-prev-odo="${v.odometer}" data-expected-kmpl="${expectedKmpl}" style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:14px;margin-bottom:14px;">
+            ? `<form id="fuel-log-form" data-vehicle-id="${escapeHTML(v.id)}" data-prev-odo="${prevOdo}" data-expected-kmpl="${expectedKmpl}" style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:14px;margin-bottom:14px;">
                 <div class="form-grid-2">
                   <div class="form-group"><label for="fl-date">Issue Date</label><input type="date" id="fl-date" value="${todayISO}" required /></div>
                   <div class="form-group"><label for="fl-liters">Fuel Issued (Liters)</label><input type="number" step="0.1" min="0.5" id="fl-liters" placeholder="e.g., 35" required /></div>
-                  <div class="form-group"><label for="fl-odo">New Odometer (Prev: ${formatNumber(v.odometer)} km)</label><input type="number" min="0" id="fl-odo" value="${v.odometer + 350}" required /></div>
+                  <div class="form-group"><label for="fl-odo">New Odometer (Prev: ${formatNumber(prevOdo)} km)</label><input type="number" min="${prevOdo + 1}" id="fl-odo" placeholder="Above ${formatNumber(prevOdo)} km" required /></div>
                   <div class="form-group"><label for="fl-slip">Fuel Slip Ref</label><input type="text" id="fl-slip" placeholder="e.g., SLIP-8842" /></div>
                 </div>
                 <div class="form-group"><label for="fl-notes">Duty / Remarks</label><input type="text" id="fl-notes" placeholder="e.g., Sector patrol duty" /></div>
@@ -570,15 +581,21 @@
             : ''
         }
         <div class="timeline-list">
-          ${logs
-            .map((l) => {
-              const cardCls = l.reconciliationStatus === 'Discrepancy' ? 'is-discrepancy' : l.reconciliationStatus === 'Minor Variance' ? 'is-minor' : '';
-              const badgeCls = l.reconciliationStatus === 'Discrepancy' ? 'fuel-status-discrepancy' : l.reconciliationStatus === 'Minor Variance' ? 'fuel-status-minor' : 'fuel-status-verified';
-              return `
+          ${
+            logs.length === 0
+              ? `<div class="timeline-item" style="color:#64748b;text-align:center;">No fuel logbook entries recorded for this vehicle yet.</div>`
+              : logs
+                  .map((l) => {
+                    const cardCls = l.reconciliationStatus === 'Discrepancy' ? 'is-discrepancy' : l.reconciliationStatus === 'Minor Variance' ? 'is-minor' : '';
+                    const badgeCls = l.reconciliationStatus === 'Discrepancy' ? 'fuel-status-discrepancy' : l.reconciliationStatus === 'Minor Variance' ? 'fuel-status-minor' : 'fuel-status-verified';
+                    return `
               <div class="fuel-log-card ${cardCls}">
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
                   <strong>${escapeHTML(l.id)} • ${escapeHTML(l.date)} • ${escapeHTML(l.slipNo)}</strong>
-                  <span class="fuel-status-badge ${badgeCls}">${escapeHTML(l.reconciliationStatus)}</span>
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <span class="fuel-status-badge ${badgeCls}">${escapeHTML(l.reconciliationStatus)}</span>
+                    ${canDeleteFuel ? `<button type="button" class="btn btn-outline btn-xs" data-edit-fuel="${escapeHTML(v.id)}:${escapeHTML(l.id)}">Edit</button><button type="button" class="btn btn-danger-outline btn-xs" data-del-fuel="${escapeHTML(v.id)}:${escapeHTML(l.id)}">Del</button>` : ''}
+                  </div>
                 </div>
                 <div style="margin-top:5px;display:flex;flex-wrap:wrap;gap:12px;font-size:0.79rem;">
                   <span>Fuel: <strong>${l.liters} L</strong></span>
@@ -588,33 +605,83 @@
                 <div style="margin-top:4px;font-size:0.76rem;color:${l.reconciliationStatus === 'Discrepancy' ? '#b91c1c' : '#475569'};font-weight:${l.reconciliationStatus === 'Discrepancy' ? '700' : '500'};">${escapeHTML(l.reason)}</div>
               </div>
             `;
-            })
-            .join('')}
+                  })
+                  .join('')
+          }
         </div>
       </div>
     `;
   }
 
   // ==================== LIGHTBOX & QUICK RENEWAL MODALS ====================
+  let lastModalOpener = null;
+  let pendingConfirmCallback = null;
+
   function openModal({ eyebrow, title, bodyHTML }) {
+    const modalRoot = document.getElementById('modal-root');
+    if (modalRoot.classList.contains('hidden')) {
+      lastModalOpener = document.activeElement;
+    }
     document.getElementById('modal-eyebrow').textContent = eyebrow || 'Ayodhya Police MT Branch';
     document.getElementById('modal-title').textContent = title || 'Details';
     document.getElementById('modal-body').innerHTML = bodyHTML;
-    document.getElementById('modal-root').classList.remove('hidden');
+    modalRoot.classList.remove('hidden');
+    const dialog = document.getElementById('modal-dialog-box');
+    const firstFocusable = dialog && dialog.querySelector('input:not([type="hidden"]), select, textarea, button, a[href]');
+    if (firstFocusable) firstFocusable.focus();
   }
 
   function closeModal() {
     document.getElementById('modal-root').classList.add('hidden');
+    pendingConfirmCallback = null;
+    if (lastModalOpener && typeof lastModalOpener.focus === 'function' && document.contains(lastModalOpener)) {
+      lastModalOpener.focus();
+    }
+    lastModalOpener = null;
+  }
+
+  function openConfirmModal({ eyebrow = 'Confirm Action', title, message, confirmLabel = 'Confirm', dangerous = false, onConfirm }) {
+    openModal({
+      eyebrow,
+      title,
+      bodyHTML: `
+        <p style="margin:0 0 18px;font-size:0.9rem;color:#334155;line-height:1.5;">${escapeHTML(message)}</p>
+        <div class="modal-actions-bar">
+          <button type="button" class="btn btn-outline btn-sm" id="cancel-modal-btn">Cancel</button>
+          <button type="button" class="btn ${dangerous ? 'btn-danger-outline' : 'btn-primary'} btn-sm" id="confirm-modal-ok-btn">${escapeHTML(confirmLabel)}</button>
+        </div>
+      `
+    });
+    pendingConfirmCallback = onConfirm;
+  }
+
+  async function runPendingConfirm() {
+    const fn = pendingConfirmCallback;
+    closeModal();
+    if (typeof fn === 'function') {
+      await fn();
+    }
   }
 
   function openPhotoLightbox(vehicleId, category) {
-    const v = store.getVehicleById(vehicleId);
-    if (!v || !v.photos || !v.photos[category]) return;
-    const photo = v.photos[category];
+    let photo = null;
+    let headerReg = 'Draft Vehicle';
+    let headerName = 'Condition Photo Preview';
+    if (vehicleId === '__draft__') {
+      photo = draftFormPhotos && draftFormPhotos[category];
+    } else {
+      const v = store.getVehicleById(vehicleId);
+      if (v && v.photos) {
+        photo = v.photos[category];
+        headerReg = v.regNo;
+        headerName = v.fullName;
+      }
+    }
+    if (!photo) return;
     const catMeta = PHOTO_CATEGORIES.find((c) => c.key === category) || { label: category };
     openModal({
-      eyebrow: `Vehicle Digital Profile • ${v.regNo}`,
-      title: `${catMeta.label} — ${v.fullName}`,
+      eyebrow: `Vehicle Digital Profile • ${headerReg}`,
+      title: `${catMeta.label} — ${headerName}`,
       bodyHTML: `
         <div class="lightbox-stage">
           <img src="${escapeHTML(photo.dataUrl)}" alt="${escapeHTML(catMeta.label)}" />
@@ -658,7 +725,7 @@
   function openOperationalUpdateModal(vehicleId) {
     const v = store.getVehicleById(vehicleId);
     if (!v) return;
-    const svcDate = v.documents.serviceExpiry || v.documents.fitnessExpiry;
+    const svcDate = v.documents.serviceExpiry || addDaysISO(new Date(), 90);
     openModal({
       eyebrow: 'Operational & Compliance Renewal',
       title: `Update ${v.regNo} (${v.fullName})`,
@@ -723,6 +790,70 @@
     });
   }
 
+  function openEditOfficerModal(rowId) {
+    const u = (store.state.userRoles || []).find((r) => String(r.id) === String(rowId));
+    if (!u) return;
+    const isSelf =
+      store.state.currentUser &&
+      u.email &&
+      store.state.currentUser.email &&
+      u.email.toLowerCase() === store.state.currentUser.email.toLowerCase();
+    openModal({
+      eyebrow: 'User & RBAC Directory',
+      title: `Edit Officer — ${u.officer_name || u.email}`,
+      bodyHTML: `
+        <form id="officer-edit-form" data-row-id="${escapeHTML(u.id)}">
+          <div class="form-group">
+            <label for="eo-name">Officer Full Name</label>
+            <input type="text" id="eo-name" value="${escapeHTML(u.officer_name || '')}" required />
+          </div>
+          <div class="form-group">
+            <label for="eo-badge">Badge / PNO / Officer ID</label>
+            <input type="text" id="eo-badge" value="${escapeHTML(u.badge_id || '')}" required />
+          </div>
+          <div class="form-group">
+            <label for="eo-role">Portal Role</label>
+            <select id="eo-role" ${isSelf ? 'disabled' : ''}>
+              <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin</option>
+              <option value="super_admin" ${u.role === 'super_admin' ? 'selected' : ''}>Super Admin</option>
+            </select>
+          </div>
+          <div class="modal-actions-bar">
+            <button type="button" class="btn btn-outline btn-sm" id="cancel-modal-btn">Cancel</button>
+            <button type="submit" class="btn btn-primary btn-sm">Save Officer Profile</button>
+          </div>
+        </form>
+      `
+    });
+  }
+
+  function openFuelEditModal(vehicleId, logId) {
+    const v = store.getVehicleById(vehicleId);
+    if (!v) return;
+    const log = (v.fuelLogs || []).find((f) => f.id === logId);
+    if (!log) return;
+    openModal({
+      eyebrow: `Fuel Log Correction • ${v.regNo}`,
+      title: `Edit Slip ${log.slipNo} (${log.id})`,
+      bodyHTML: `
+        <form id="fuel-edit-form" data-vehicle-id="${escapeHTML(v.id)}" data-log-id="${escapeHTML(log.id)}">
+          <div class="form-grid-2">
+            <div class="form-group"><label for="fe-date">Issue Date</label><input type="date" id="fe-date" value="${escapeHTML(log.date)}" required /></div>
+            <div class="form-group"><label for="fe-slip">Slip Number</label><input type="text" id="fe-slip" value="${escapeHTML(log.slipNo)}" required /></div>
+            <div class="form-group"><label for="fe-liters">Fuel Issued (Liters)</label><input type="number" step="0.1" min="0.5" id="fe-liters" value="${log.liters}" required /></div>
+            <div class="form-group"><label for="fe-prev-odo">Previous Odometer (km)</label><input type="number" min="0" id="fe-prev-odo" value="${log.prevOdometer}" required /></div>
+            <div class="form-group"><label for="fe-new-odo">New Odometer (km)</label><input type="number" min="0" id="fe-new-odo" value="${log.odometer}" required /></div>
+            <div class="form-group"><label for="fe-notes">Duty / Remarks</label><input type="text" id="fe-notes" value="${escapeHTML(log.notes || '')}" /></div>
+          </div>
+          <div class="modal-actions-bar">
+            <button type="button" class="btn btn-outline btn-sm" id="cancel-modal-btn">Cancel</button>
+            <button type="submit" class="btn btn-primary btn-sm">Save Correction &amp; Recalculate</button>
+          </div>
+        </form>
+      `
+    });
+  }
+
   function showToast(message, variant = 'info') {
     const stack = document.getElementById('toast-container');
     const el = document.createElement('div');
@@ -764,10 +895,14 @@
     refreshFormPhotoSection,
     openModal,
     closeModal,
+    openConfirmModal,
+    runPendingConfirm,
     openPhotoLightbox,
     openAttachmentViewer,
     openOperationalUpdateModal,
     openChangePasswordModal,
+    openEditOfficerModal,
+    openFuelEditModal,
     showToast
   };
 })(window);

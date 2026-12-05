@@ -6,19 +6,25 @@
 (function (global) {
   'use strict';
 
-  const { DEPARTMENTS, VEHICLE_TYPES, UNITS, ROLES, evaluateVehicleDocs, evaluateMileage } = global.MTData;
+  const { DEPARTMENTS, VEHICLE_TYPES, FUEL_TYPES, UNITS, ROLES, evaluateVehicleDocs, evaluateMileage, getISTDateISO, addDaysISO } = global.MTData;
   const { renderVehicleSVG } = global.MTIllustrations;
   const store = global.MTStore;
   const ui = global.MTUI;
   const { escapeHTML, formatNumber, deptClass, statusClass } = ui;
 
   const pageState = {
+    lastProfileVehicleId: null,
     profileTab: 'overview', // 'overview' | 'allocation' | 'maintenance' | 'mileage'
     expenseYear: 'all',
     formStep: 1,
     formDraft: {},
     maintSelectedVehicleId: null,
     fuelSelectedVehicleId: null,
+    fuelFilterDept: 'all',
+    fuelFilterStatus: 'all',
+    fuelSearch: '',
+    alertsDept: 'all',
+    alertsSearch: '',
     reportSelectedVehicleId: null,
     auditSearch: ''
   };
@@ -209,6 +215,23 @@
           </select>
         </div>
         <div>
+          <label for="fleet-doc-select">Compliance</label>
+          <select id="fleet-doc-select" class="mt-select">
+            <option value="all" ${f.docHealth === 'all' ? 'selected' : ''}>All Docs</option>
+            <option value="expired" ${f.docHealth === 'expired' ? 'selected' : ''}>Expired Docs</option>
+            <option value="expiring" ${f.docHealth === 'expiring' ? 'selected' : ''}>Expiring (&le;30d)</option>
+            <option value="7d" ${f.docHealth === '7d' ? 'selected' : ''}>Due &le;7 Days</option>
+            <option value="valid" ${f.docHealth === 'valid' ? 'selected' : ''}>All Valid</option>
+          </select>
+        </div>
+        <div>
+          <label for="fleet-fuel-select">Fuel</label>
+          <select id="fleet-fuel-select" class="mt-select">
+            <option value="all" ${f.fuelType === 'all' ? 'selected' : ''}>All Fuel</option>
+            ${FUEL_TYPES.map((fl) => `<option value="${fl}" ${f.fuelType === fl ? 'selected' : ''}>${fl}</option>`).join('')}
+          </select>
+        </div>
+        <div>
           <label for="fleet-sort-select">Sort By</label>
           <select id="fleet-sort-select" class="mt-select">
             <option value="reg_asc" ${store.state.sortBy === 'reg_asc' ? 'selected' : ''}>Reg. Number (A–Z)</option>
@@ -224,7 +247,7 @@
         </div>
       </section>
 
-      <!-- Results Toolbar (Cards | Register Switcher always visible) -->
+      <!-- Results Toolbar (Cards | Register Switcher + Filtered Export) -->
       <div class="results-toolbar">
         <div class="results-summary">
           <span class="results-count-strong">
@@ -232,6 +255,12 @@
           </span>
         </div>
         <div class="results-controls">
+          ${
+            totalFiltered > 0 && store.can('exportData')
+              ? `<button type="button" id="fleet-export-csv-btn" class="btn btn-outline btn-xs" title="Export filtered fleet to CSV">CSV (${totalFiltered})</button>
+                 <button type="button" id="fleet-export-pdf-btn" class="btn btn-outline btn-xs" title="Export filtered fleet to PDF">PDF (${totalFiltered})</button>`
+              : ''
+          }
           <div class="per-page-wrap">
             <label for="per-page-select">Show:</label>
             <select id="per-page-select" class="mt-select mt-select-sm">
@@ -242,8 +271,8 @@
             </select>
           </div>
           <div class="view-toggle-group" role="group" aria-label="View Mode">
-            <button type="button" id="view-grid-btn" class="view-toggle-btn ${store.state.viewMode === 'grid' ? 'active' : ''}">Cards</button>
-            <button type="button" id="view-table-btn" class="view-toggle-btn ${store.state.viewMode === 'table' ? 'active' : ''}">Register</button>
+            <button type="button" id="view-grid-btn" class="view-toggle-btn ${store.state.viewMode === 'grid' ? 'active' : ''}" aria-pressed="${store.state.viewMode === 'grid'}">Cards</button>
+            <button type="button" id="view-table-btn" class="view-toggle-btn ${store.state.viewMode === 'table' ? 'active' : ''}" aria-pressed="${store.state.viewMode === 'table'}">Register</button>
           </div>
         </div>
       </div>
@@ -276,6 +305,12 @@
           <a href="#/fleet" class="btn btn-primary btn-sm">&larr; Back to Fleet Directory</a>
         </div>
       `;
+    }
+
+    if (pageState.lastProfileVehicleId !== v.id) {
+      pageState.lastProfileVehicleId = v.id;
+      pageState.profileTab = 'overview';
+      pageState.expenseYear = 'all';
     }
 
     const evalDocs = evaluateVehicleDocs(v);
@@ -335,8 +370,33 @@
           <div><span style="color:#64748b;">Assigned Driver Name:</span><br><strong>${escapeHTML(v.driverName)}</strong></div>
           <div><span style="color:#64748b;">Driver Badge / PNO Number:</span><br><strong style="font-family:var(--font-mono);">${escapeHTML(v.driverPNO)}</strong></div>
           <div><span style="color:#64748b;">Driver Mobile Number:</span><br><strong style="font-family:var(--font-mono);">${escapeHTML(v.driverMobile || 'N/A')}</strong></div>
+          <div><span style="color:#64748b;">Engine &amp; Seating Capacity:</span><br><strong>${escapeHTML(v.engineCC || '1999 cc')} • ${escapeHTML(v.seating || '5')} Seats</strong></div>
           <div><span style="color:#64748b;">Chassis / VIN &amp; Fuel:</span><br><strong style="font-family:var(--font-mono);font-size:0.82rem;">${escapeHTML(v.chassisNo)}</strong> • ${escapeHTML(v.fuelType)}</div>
         </div>
+        ${
+          Array.isArray(v.transferHistory) && v.transferHistory.length > 0
+            ? `<div style="margin-top:18px;">
+                <h3 style="margin:0 0 10px;font-size:0.88rem;color:#0b1f3a;text-transform:uppercase;">Station &amp; Driver Handover History</h3>
+                <div class="timeline-list">
+                  ${v.transferHistory
+                    .map(
+                      (t) => `
+                    <div class="timeline-item">
+                      <div style="display:flex;justify-content:space-between;gap:8px;font-weight:700;color:#0b1f3a;">
+                        <span>${escapeHTML(t.fromUnit || '-')} &rarr; ${escapeHTML(t.toUnit || '-')}</span>
+                        <span style="font-family:var(--font-mono);font-size:0.74rem;color:#64748b;">${escapeHTML(t.timestamp || t.date || '')}</span>
+                      </div>
+                      <div style="font-size:0.78rem;color:#334155;margin-top:3px;">
+                        Driver: <strong>${escapeHTML(t.fromDriver || '-')}</strong> &rarr; <strong>${escapeHTML(t.toDriver || '-')}</strong> (PNO: ${escapeHTML(t.pno || '-')})
+                      </div>
+                    </div>
+                  `
+                    )
+                    .join('')}
+                </div>
+              </div>`
+            : ''
+        }
       </div>
     `;
 
@@ -359,6 +419,7 @@
       <div style="margin-bottom:16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
         <a href="#/fleet" class="btn btn-outline btn-sm">&larr; Back to Fleet Directory</a>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline btn-sm" data-print-duty="${escapeHTML(v.id)}">&#128424; Print Duty Slip</button>
           <button type="button" class="btn btn-gold btn-sm" data-export-vehicle-pdf="${escapeHTML(v.id)}">&#128196; Download PDF Report</button>
           <button type="button" class="btn btn-outline btn-sm" data-export-vehicle-csv="${escapeHTML(v.id)}">&#128202; Download RTC / CSV</button>
         </div>
@@ -369,7 +430,7 @@
           <div style="display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid #e2e8f0;">
             <img src="assets/up-police-logo.png" alt="Uttar Pradesh Police Emblem" class="up-police-logo up-police-logo-card" />
             <div style="text-align:left;line-height:1.18;">
-              <div style="font-size:0.64rem;font-weight:800;letter-spacing:0.06em;color:#9a7b1f;">UTTAR PRADESH POLICE</div>
+              <div style="font-size:0.64rem;font-weight:800;letter-spacing:0.06em;color:#855f0a;">UTTAR PRADESH POLICE</div>
               <div style="font-size:0.75rem;font-weight:700;color:#0b1f3a;">Ayodhya MT Vehicle Dossier</div>
             </div>
           </div>
@@ -400,11 +461,11 @@
         </aside>
 
         <div>
-          <div class="profile-tabs-bar" role="tablist">
-            <button type="button" class="profile-tab-btn ${tab === 'overview' ? 'active' : ''}" data-vp-tab="overview">Overview &amp; Photos</button>
-            <button type="button" class="profile-tab-btn ${tab === 'allocation' ? 'active' : ''}" data-vp-tab="allocation">Allocation &amp; Driver</button>
-            <button type="button" class="profile-tab-btn ${tab === 'maintenance' ? 'active' : ''}" data-vp-tab="maintenance">Maintenance History</button>
-            <button type="button" class="profile-tab-btn ${tab === 'mileage' ? 'active' : ''}" data-vp-tab="mileage">
+          <div class="profile-tabs-bar" role="tablist" aria-label="Vehicle Profile Sections">
+            <button type="button" role="tab" aria-selected="${tab === 'overview'}" class="profile-tab-btn ${tab === 'overview' ? 'active' : ''}" data-vp-tab="overview">Overview &amp; Photos</button>
+            <button type="button" role="tab" aria-selected="${tab === 'allocation'}" class="profile-tab-btn ${tab === 'allocation' ? 'active' : ''}" data-vp-tab="allocation">Allocation &amp; Driver</button>
+            <button type="button" role="tab" aria-selected="${tab === 'maintenance'}" class="profile-tab-btn ${tab === 'maintenance' ? 'active' : ''}" data-vp-tab="maintenance">Maintenance History</button>
+            <button type="button" role="tab" aria-selected="${tab === 'mileage'}" class="profile-tab-btn ${tab === 'mileage' ? 'active' : ''}" data-vp-tab="mileage">
               Mileage Comparison ${mil.isPoorPerforming ? `<span style="background:#dc2626;color:#fff;font-size:0.64rem;padding:1px 6px;border-radius:999px;">ALERT</span>` : ''}
             </button>
           </div>
@@ -417,12 +478,7 @@
   // ==================== PAGE 3: STEP-BY-STEP ADD / EDIT VEHICLE (/fleet/add) ====================
   function initFormDraft(vehicleId = null) {
     const v = vehicleId ? store.getVehicleById(vehicleId) : null;
-    const today = new Date();
-    const plusDays = (n) => {
-      const d = new Date(today.getTime());
-      d.setDate(d.getDate() + n);
-      return d.toISOString().slice(0, 10);
-    };
+    const plusDays = (n) => addDaysISO(new Date(), n);
 
     if (v) {
       pageState.formDraft = {
@@ -537,10 +593,10 @@
             <div class="form-group">
               <label for="vf-fuel">Fuel Type</label>
               <select id="vf-fuel">
-                ${['Diesel', 'Petrol', 'CNG', 'Electric'].map((fl) => `<option value="${fl}" ${d.fuelType === fl ? 'selected' : ''}>${fl}</option>`).join('')}
+                ${FUEL_TYPES.map((fl) => `<option value="${fl}" ${(d.fuelType === 'Diesel' ? 'Diesel' : 'Petrol') === fl ? 'selected' : ''}>${fl}</option>`).join('')}
               </select>
             </div>
-            <div class="form-group"><label for="vf-cc">Engine Capacity (CC / kWh)</label><input type="text" id="vf-cc" value="${escapeHTML(d.engineCC || '1999 cc')}" placeholder="e.g., 2184 cc" /></div>
+            <div class="form-group"><label for="vf-cc">Engine Capacity (CC)</label><input type="text" id="vf-cc" value="${escapeHTML(d.engineCC || '1999 cc')}" placeholder="e.g., 2184 cc" /></div>
             <div class="form-group"><label for="vf-seating">Seating Capacity</label><input type="text" id="vf-seating" value="${escapeHTML(d.seating || '5')}" placeholder="e.g., 7" /></div>
           </div>
         </div>
@@ -565,7 +621,7 @@
           <div class="page-card-head"><h2>Step 3: Compliance Dates &amp; Mileage Baseline</h2></div>
           ${(() => {
             const milEval = evaluateMileage(d);
-            const uLbl = d.fuelType === 'Electric' ? 'km/kWh' : 'km/L';
+            const uLbl = 'km/L';
             return `
           <div class="form-grid-2">
             <div class="form-group"><label for="vf-orig-mil">Original Mileage When New (<span data-mil-unit>${uLbl}</span>)</label><input type="number" step="0.1" min="0.5" id="vf-orig-mil" value="${d.originalMileage}" required /></div>
@@ -617,8 +673,11 @@
     const vehicles = store.state.vehicles;
     const selectedV = (pageState.maintSelectedVehicleId && store.getVehicleById(pageState.maintSelectedVehicleId)) || vehicles[0];
     const poorVehicles = vehicles.filter((v) => evaluateMileage(v).isPoorPerforming);
-    const now = new Date();
-    const fiveYearsAgoISO = new Date(now.getFullYear() - 5, now.getMonth(), now.getDate()).toISOString().slice(0, 10);
+    const inWorkshopVehicles = vehicles.filter(
+      (v) => v.status === 'Under Maintenance' || (v.maintenanceHistory || []).some((j) => j.state === 'In Progress')
+    );
+    const canLogMaint = store.can('logMaintenance');
+    const fiveYearsAgoISO = addDaysISO(new Date(), -365 * 5);
     let total5YrSpend = 0;
     let totalJobs = 0;
     vehicles.forEach((v) => {
@@ -632,9 +691,9 @@
 
     return `
       <div class="expense-kpi-grid" style="margin-bottom:20px;">
-        <div class="expense-kpi-card"><span>5-Yr Fleet Repair Spend</span><strong>₹${formatNumber(total5YrSpend)}</strong><div style="font-size:0.72rem;color:#64748b;margin-top:2px;">Avg ₹${formatNumber(avgPerVehicle)} / vehicle</div></div>
+        <div class="expense-kpi-card"><span>5-Yr Fleet Repair Spend</span><strong>₹${formatNumber(total5YrSpend)}</strong><div style="font-size:0.72rem;color:#475569;margin-top:2px;">Avg ₹${formatNumber(avgPerVehicle)} / vehicle</div></div>
         <div class="expense-kpi-card"><span>Total Logged Job Cards</span><strong>${totalJobs}</strong></div>
-        <div class="expense-kpi-card"><span>Currently in Workshop</span><strong>${store.getKPIs().maintenance}</strong></div>
+        <div class="expense-kpi-card" style="background:#fffbeb;border-color:#fde68a;"><span>Workshop Queue</span><strong style="color:#b45309;">${inWorkshopVehicles.length} Vehicles</strong></div>
         <div class="expense-kpi-card" style="background:#fef2f2;border-color:#fca5a5;">
           <span>Poor Mileage / High Fuel</span><strong style="color:#dc2626;">${poorVehicles.length} Flagged</strong>
         </div>
@@ -648,50 +707,144 @@
               ${vehicles.map((v) => `<option value="${escapeHTML(v.id)}" ${selectedV && v.id === selectedV.id ? 'selected' : ''}>${escapeHTML(v.regNo)} — ${escapeHTML(v.fullName)}</option>`).join('')}
             </select>
           </div>
-          ${selectedV ? ui.renderExpenseHistoryPanel(selectedV, 'all', store.can('logMaintenance')) : ''}
+          ${selectedV ? ui.renderExpenseHistoryPanel(selectedV, pageState.expenseYear, canLogMaint) : ''}
         </section>
 
-        <section class="page-card">
-          <div class="page-card-head">
-            <h2>Poor Performing / High Fuel Vehicles (${poorVehicles.length})</h2>
-          </div>
-          <div class="timeline-list">
-            ${
-              poorVehicles.length === 0
-                ? `<div class="timeline-item" style="color:#15803d;font-weight:600;">All vehicles are operating within expected mileage limits.</div>`
-                : poorVehicles
-                    .map((v) => {
-                      const mil = evaluateMileage(v);
-                      return `
-                <div class="timeline-item" style="border-left-color:#dc2626;background:#fff5f5;display:flex;justify-content:space-between;align-items:center;gap:10px;">
-                  <div>
-                    <div><span class="reg-plate" style="margin-right:6px;">${escapeHTML(v.regNo)}</span><strong>${escapeHTML(v.fullName)}</strong></div>
-                    <div style="font-size:0.76rem;color:#b91c1c;font-weight:700;margin-top:3px;">
-                      Current: ${mil.current} vs Original: ${mil.original} ${mil.unitLabel} (-${mil.dropPct}% drop)
+        <div style="display:grid;gap:18px;align-content:start;">
+          <section class="page-card">
+            <div class="page-card-head">
+              <h2>Active Workshop Queue (${inWorkshopVehicles.length})</h2>
+            </div>
+            <div class="timeline-list" style="max-height:320px;overflow-y:auto;">
+              ${
+                inWorkshopVehicles.length === 0
+                  ? `<div class="timeline-item" style="color:#15803d;font-weight:600;">No vehicles currently in workshop or with open job cards.</div>`
+                  : inWorkshopVehicles
+                      .map((v) => {
+                        const openJob = (v.maintenanceHistory || []).find((j) => j.state === 'In Progress');
+                        return `
+                  <div class="timeline-item" style="border-left-color:#d97706;background:#fffbeb;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+                    <div>
+                      <div><span class="reg-plate" style="margin-right:6px;">${escapeHTML(v.regNo)}</span><strong>${escapeHTML(v.fullName)}</strong></div>
+                      <div style="font-size:0.75rem;color:#475569;margin-top:3px;">
+                        ${escapeHTML(v.unit)} • ${openJob ? `${escapeHTML(openJob.id)}: ${escapeHTML(openJob.work)}` : 'Status: Under Maintenance'}
+                      </div>
+                    </div>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                      ${openJob && canLogMaint ? `<button type="button" class="btn btn-primary btn-xs" data-complete-job="${escapeHTML(v.id)}:${escapeHTML(openJob.id)}">Complete</button>` : ''}
+                      ${openJob ? `<button type="button" class="btn btn-outline btn-xs" data-print-job="${escapeHTML(v.id)}:${escapeHTML(openJob.id)}">Print Card</button>` : ''}
+                      <a href="#/fleet/${encodeURIComponent(v.id)}" class="btn btn-outline btn-xs">Profile</a>
                     </div>
                   </div>
-                  <a href="#/fleet/${encodeURIComponent(v.id)}" class="btn btn-primary btn-xs">Inspect</a>
-                </div>
-              `;
-                    })
-                    .join('')
-            }
-          </div>
-        </section>
+                `;
+                      })
+                      .join('')
+              }
+            </div>
+          </section>
+
+          <section class="page-card">
+            <div class="page-card-head">
+              <h2>Poor Performing / High Fuel Vehicles (${poorVehicles.length})</h2>
+            </div>
+            <div class="timeline-list" style="max-height:320px;overflow-y:auto;">
+              ${
+                poorVehicles.length === 0
+                  ? `<div class="timeline-item" style="color:#15803d;font-weight:600;">All vehicles are operating within expected mileage limits.</div>`
+                  : poorVehicles
+                      .map((v) => {
+                        const mil = evaluateMileage(v);
+                        return `
+                  <div class="timeline-item" style="border-left-color:#dc2626;background:#fff5f5;display:flex;justify-content:space-between;align-items:center;gap:10px;">
+                    <div>
+                      <div><span class="reg-plate" style="margin-right:6px;">${escapeHTML(v.regNo)}</span><strong>${escapeHTML(v.fullName)}</strong></div>
+                      <div style="font-size:0.76rem;color:#b91c1c;font-weight:700;margin-top:3px;">
+                        Current: ${mil.current} vs Original: ${mil.original} ${mil.unitLabel} (-${mil.dropPct}% drop)
+                      </div>
+                    </div>
+                    <a href="#/fleet/${encodeURIComponent(v.id)}" class="btn btn-primary btn-xs">Inspect</a>
+                  </div>
+                `;
+                      })
+                      .join('')
+              }
+            </div>
+          </section>
+        </div>
       </div>
     `;
   }
 
   // ==================== PAGE 5: FUEL & LOGBOOK (/fuel) ====================
+  function getVehiclePrevOdo(v) {
+    if (!v) return 0;
+    const logs = Array.isArray(v.fuelLogs) ? v.fuelLogs : [];
+    return logs.length > 0 ? Math.max(Number(v.odometer) || 0, ...logs.map((f) => Number(f.odometer) || 0)) : Number(v.odometer) || 0;
+  }
+
+  function renderFuelLedgerListHTML(allFuelRows) {
+    const q = String(pageState.fuelSearch || '').trim().toLowerCase();
+    const dept = pageState.fuelFilterDept || 'all';
+    const status = pageState.fuelFilterStatus || 'all';
+    const canDeleteFuel = store.can('deleteVehicle');
+
+    const filtered = allFuelRows.filter(({ vehicle: v, log: l }) => {
+      if (dept !== 'all' && v.department !== dept) return false;
+      if (status !== 'all' && l.reconciliationStatus !== status) return false;
+      if (q) {
+        const hay = `${v.regNo} ${v.fullName} ${v.unit} ${l.slipNo} ${l.notes} ${l.reason}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    if (filtered.length === 0) {
+      return `<div class="timeline-item" style="color:#64748b;text-align:center;">No fuel logbook entries match your filters.</div>`;
+    }
+    return filtered
+      .slice(0, 50)
+      .map(({ vehicle: v, log: l }) => {
+        const isDisc = l.reconciliationStatus === 'Discrepancy';
+        const isMin = l.reconciliationStatus === 'Minor Variance';
+        const badgeCls = isDisc ? 'fuel-status-discrepancy' : isMin ? 'fuel-status-minor' : 'fuel-status-verified';
+        const cardCls = isDisc ? 'is-discrepancy' : isMin ? 'is-minor' : '';
+        return `
+          <div class="fuel-log-card ${cardCls}" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div>
+              <div>
+                <span class="reg-plate" style="margin-right:6px;">${escapeHTML(v.regNo)}</span>
+                <strong>${escapeHTML(l.slipNo)}</strong> • ${escapeHTML(l.date)}
+                <span class="fuel-status-badge ${badgeCls}" style="margin-left:6px;">${escapeHTML(l.reconciliationStatus)}</span>
+              </div>
+              <div style="font-size:0.76rem;margin-top:3px;">${l.liters} L • ${formatNumber(l.prevOdometer)} &rarr; ${formatNumber(l.odometer)} km (${l.distance} km @ <strong>${l.efficiency} km/L</strong>)</div>
+              <div style="font-size:0.73rem;color:${isDisc ? '#b91c1c' : '#475569'};font-weight:${isDisc ? '700' : '500'};">${escapeHTML(l.reason)}</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              ${canDeleteFuel ? `<button type="button" class="btn btn-outline btn-xs" data-edit-fuel="${escapeHTML(v.id)}:${escapeHTML(l.id)}">Edit</button><button type="button" class="btn btn-danger-outline btn-xs" data-del-fuel="${escapeHTML(v.id)}:${escapeHTML(l.id)}">Del</button>` : ''}
+              <a href="#/fleet/${encodeURIComponent(v.id)}" class="btn btn-primary btn-xs">Profile</a>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
   function renderFuelPage() {
     const vehicles = store.state.vehicles;
     const summary = store.getFuelReconciliationSummary();
     const targetV = (pageState.fuelSelectedVehicleId && store.getVehicleById(pageState.fuelSelectedVehicleId)) || vehicles[0];
-    const todayISO = new Date().toISOString().slice(0, 10);
+    const targetPrevOdo = getVehiclePrevOdo(targetV);
+    const todayISO = getISTDateISO(new Date());
+
+    const allFuelRows = [];
+    vehicles.forEach((v) => {
+      (v.fuelLogs || []).forEach((log) => allFuelRows.push({ vehicle: v, log }));
+    });
+    allFuelRows.sort((a, b) => String(b.log.date || '').localeCompare(String(a.log.date || '')) || (Number(b.log.odometer) || 0) - (Number(a.log.odometer) || 0));
 
     return `
       <div class="expense-kpi-grid" style="margin-bottom:20px;">
-        <div class="expense-kpi-card"><span>Total Fuel Logs</span><strong>${summary.totalLogs}</strong></div>
+        <div class="expense-kpi-card"><span>Total Fuel Logs</span><strong>${summary.totalLogs} (${summary.totalLiters} L)</strong></div>
         <div class="expense-kpi-card"><span>Verified Normal Runs</span><strong style="color:#15803d;">${summary.verifiedCount}</strong></div>
         <div class="expense-kpi-card"><span>Minor Variances</span><strong style="color:#b45309;">${summary.minorCount}</strong></div>
         <div class="expense-kpi-card" style="background:#fef2f2;border-color:#fca5a5;"><span>Flagged Discrepancies</span><strong style="color:#dc2626;">${summary.discrepancyCount}</strong></div>
@@ -706,13 +859,13 @@
                   <div class="form-group">
                     <label for="ffl-vehicle">Select Vehicle</label>
                     <select id="ffl-vehicle" required>
-                      ${vehicles.map((v) => `<option value="${escapeHTML(v.id)}" ${v.id === targetV.id ? 'selected' : ''}>${escapeHTML(v.regNo)} — ${escapeHTML(v.fullName)} (Prev: ${formatNumber(v.odometer)} km)</option>`).join('')}
+                      ${vehicles.map((v) => `<option value="${escapeHTML(v.id)}" ${v.id === targetV.id ? 'selected' : ''}>${escapeHTML(v.regNo)} — ${escapeHTML(v.fullName)} (Prev: ${formatNumber(getVehiclePrevOdo(v))} km)</option>`).join('')}
                     </select>
                   </div>
                   <div class="form-grid-2">
                     <div class="form-group"><label for="ffl-date">Issue Date</label><input type="date" id="ffl-date" value="${todayISO}" required /></div>
                     <div class="form-group"><label for="ffl-liters">Fuel Issued (Liters)</label><input type="number" step="0.1" min="0.5" id="ffl-liters" placeholder="e.g., 35" required /></div>
-                    <div class="form-group"><label for="ffl-odo">New Odometer (Prev: <span id="ffl-prev-odo">${formatNumber(targetV.odometer)}</span> km)</label><input type="number" min="${targetV.odometer}" id="ffl-odo" placeholder="Above ${targetV.odometer} km" required /></div>
+                    <div class="form-group"><label for="ffl-odo">New Odometer (Prev: <span id="ffl-prev-odo">${formatNumber(targetPrevOdo)}</span> km)</label><input type="number" min="${targetPrevOdo + 1}" id="ffl-odo" placeholder="Above ${targetPrevOdo} km" required /></div>
                     <div class="form-group"><label for="ffl-slip">Fuel Slip Ref</label><input type="text" id="ffl-slip" placeholder="e.g., SLIP-8842" /></div>
                   </div>
                   <div class="form-group"><label for="ffl-notes">Duty / Remarks</label><input type="text" id="ffl-notes" placeholder="e.g., Sector patrol duty" /></div>
@@ -724,27 +877,25 @@
         </section>
 
         <section class="page-card">
-          <div class="page-card-head"><h2>Flagged Fuel Discrepancies (${summary.flaggedEntries.length})</h2></div>
-          <div class="timeline-list">
-            ${
-              summary.flaggedEntries.length === 0
-                ? `<div class="timeline-item" style="color:#15803d;font-weight:600;">No fuel discrepancies flagged.</div>`
-                : summary.flaggedEntries
-                    .slice(0, 15)
-                    .map(
-                      ({ vehicle: v, log: l }) => `
-              <div class="fuel-log-card is-discrepancy" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-                <div>
-                  <div><span class="reg-plate" style="margin-right:6px;">${escapeHTML(v.regNo)}</span><strong>${escapeHTML(v.fullName)}</strong></div>
-                  <div style="font-size:0.76rem;margin-top:3px;">${escapeHTML(l.date)} • ${l.liters} L • ${l.distance} km (${l.efficiency} km/L)</div>
-                  <div style="font-size:0.74rem;color:#b91c1c;font-weight:700;">${escapeHTML(l.reason)}</div>
-                </div>
-                <a href="#/fleet/${encodeURIComponent(v.id)}" class="btn btn-primary btn-xs">Open Profile</a>
-              </div>
-            `
-                    )
-                    .join('')
-            }
+          <div class="page-card-head">
+            <h2>Fleet Fuel Logbook (${allFuelRows.length})</h2>
+            <button type="button" id="fuel-export-csv-btn" class="btn btn-outline btn-xs">Export Fuel CSV</button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1.2fr;gap:8px;margin-bottom:12px;" class="form-grid-3">
+            <select id="fuel-filter-dept" class="mt-select mt-select-sm">
+              <option value="all" ${pageState.fuelFilterDept === 'all' ? 'selected' : ''}>All Depts</option>
+              ${DEPARTMENTS.map((d) => `<option value="${escapeHTML(d)}" ${pageState.fuelFilterDept === d ? 'selected' : ''}>${escapeHTML(d)}</option>`).join('')}
+            </select>
+            <select id="fuel-filter-status" class="mt-select mt-select-sm">
+              <option value="all" ${pageState.fuelFilterStatus === 'all' ? 'selected' : ''}>All Statuses</option>
+              <option value="Discrepancy" ${pageState.fuelFilterStatus === 'Discrepancy' ? 'selected' : ''}>Discrepancy (${summary.discrepancyCount})</option>
+              <option value="Minor Variance" ${pageState.fuelFilterStatus === 'Minor Variance' ? 'selected' : ''}>Minor Variance (${summary.minorCount})</option>
+              <option value="Verified" ${pageState.fuelFilterStatus === 'Verified' ? 'selected' : ''}>Verified (${summary.verifiedCount})</option>
+            </select>
+            <input type="search" id="fuel-filter-search" class="mt-select mt-select-sm" style="cursor:text;" placeholder="Search Reg No, Slip..." value="${escapeHTML(pageState.fuelSearch || '')}" />
+          </div>
+          <div id="fuel-ledger-list" class="timeline-list" style="max-height:420px;overflow-y:auto;">
+            ${renderFuelLedgerListHTML(allFuelRows)}
           </div>
         </section>
       </div>
@@ -756,15 +907,28 @@
     const { items, counts } = store.getComplianceReminders();
     const activeTier = store.state.reminderTier;
     const activeType = store.state.reminderType;
+    const activeDept = pageState.alertsDept || 'all';
+    const searchQ = String(pageState.alertsSearch || '').trim().toLowerCase();
 
-    const filtered = items.filter((it) => {
+    const tierFiltered = items.filter((it) => {
       if (activeTier === 'expired' && it.tier !== 'expired') return false;
       if (activeTier === '7d' && (it.daysLeft < 0 || it.daysLeft > 7)) return false;
       if (activeTier === '15d' && (it.daysLeft < 0 || it.daysLeft > 15)) return false;
       if (activeTier === '30d' && (it.daysLeft < 0 || it.daysLeft > 30)) return false;
-      if (activeType !== 'all' && it.docKey !== activeType) return false;
+      if (activeDept !== 'all' && it.department !== activeDept) return false;
+      if (searchQ) {
+        const hay = `${it.regNo} ${it.fullName} ${it.unit} ${it.docLabel}`.toLowerCase();
+        if (!hay.includes(searchQ)) return false;
+      }
       return true;
     });
+
+    const catCounts = { serviceExpiry: 0, pucExpiry: 0, fitnessExpiry: 0, rcExpiry: 0 };
+    tierFiltered.forEach((it) => {
+      if (catCounts[it.docKey] !== undefined) catCounts[it.docKey] += 1;
+    });
+
+    const filtered = activeType === 'all' ? tierFiltered : tierFiltered.filter((it) => it.docKey === activeType);
 
     return `
       <div class="page-card" style="margin-bottom:18px;">
@@ -776,13 +940,21 @@
             <button type="button" class="tier-pill-btn tier-15d ${activeTier === '15d' ? 'active' : ''}" data-reminder-tier="15d">&le; 15 Days (${counts['15d']})</button>
             <button type="button" class="tier-pill-btn tier-30d ${activeTier === '30d' ? 'active' : ''}" data-reminder-tier="30d">&le; 30 Days (${counts['30d']})</button>
           </div>
-          <select id="reminder-type-select" class="mt-select mt-select-sm">
-            <option value="all" ${activeType === 'all' ? 'selected' : ''}>All Categories</option>
-            <option value="serviceExpiry" ${activeType === 'serviceExpiry' ? 'selected' : ''}>Servicing (${counts.byType.serviceExpiry})</option>
-            <option value="pucExpiry" ${activeType === 'pucExpiry' ? 'selected' : ''}>PUC (${counts.byType.pucExpiry})</option>
-            <option value="fitnessExpiry" ${activeType === 'fitnessExpiry' ? 'selected' : ''}>Fitness (${counts.byType.fitnessExpiry})</option>
-            <option value="rcExpiry" ${activeType === 'rcExpiry' ? 'selected' : ''}>RC (${counts.byType.rcExpiry})</option>
-          </select>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <input type="search" id="alerts-search-input" class="mt-select mt-select-sm" style="cursor:text;min-width:170px;" placeholder="Search Reg No, Unit..." value="${escapeHTML(pageState.alertsSearch || '')}" />
+            <select id="alerts-dept-select" class="mt-select mt-select-sm">
+              <option value="all" ${activeDept === 'all' ? 'selected' : ''}>All Depts</option>
+              ${DEPARTMENTS.map((d) => `<option value="${escapeHTML(d)}" ${activeDept === d ? 'selected' : ''}>${escapeHTML(d)}</option>`).join('')}
+            </select>
+            <select id="reminder-type-select" class="mt-select mt-select-sm">
+              <option value="all" ${activeType === 'all' ? 'selected' : ''}>All Categories (${tierFiltered.length})</option>
+              <option value="serviceExpiry" ${activeType === 'serviceExpiry' ? 'selected' : ''}>Servicing (${catCounts.serviceExpiry})</option>
+              <option value="pucExpiry" ${activeType === 'pucExpiry' ? 'selected' : ''}>PUC (${catCounts.pucExpiry})</option>
+              <option value="fitnessExpiry" ${activeType === 'fitnessExpiry' ? 'selected' : ''}>Fitness (${catCounts.fitnessExpiry})</option>
+              <option value="rcExpiry" ${activeType === 'rcExpiry' ? 'selected' : ''}>RC (${catCounts.rcExpiry})</option>
+            </select>
+            ${filtered.length > 0 && store.can('exportData') ? `<button type="button" id="alerts-export-csv-btn" class="btn btn-outline btn-xs">Export CSV (${filtered.length})</button>` : ''}
+          </div>
         </div>
       </div>
 
@@ -832,6 +1004,8 @@
           <div style="display:grid;gap:10px;">
             <button type="button" id="report-fleet-pdf-btn" class="btn btn-gold btn-lg">&#128196; Download Full Fleet Audit Report (PDF)</button>
             <button type="button" id="report-fleet-csv-btn" class="btn btn-primary btn-lg">&#128202; Download Structured RTC / Excel (CSV)</button>
+            <button type="button" id="report-alerts-csv-btn" class="btn btn-outline btn-sm">&#9888; Export Active Compliance Alerts (CSV)</button>
+            <button type="button" id="report-fuel-csv-btn" class="btn btn-outline btn-sm">&#9981; Export Complete Fuel Ledger (CSV)</button>
           </div>
         </section>
 
@@ -853,12 +1027,37 @@
               ? `<div style="display:grid;gap:10px;">
                   <button type="button" class="btn btn-gold btn-lg" data-export-vehicle-pdf="${escapeHTML(selectedV.id)}">&#128196; Download ${escapeHTML(selectedV.regNo)} PDF Report</button>
                   <button type="button" class="btn btn-outline btn-lg" data-export-vehicle-csv="${escapeHTML(selectedV.id)}">&#128202; Download ${escapeHTML(selectedV.regNo)} RTC / Excel (CSV)</button>
+                  <button type="button" class="btn btn-outline btn-sm" data-print-duty="${escapeHTML(selectedV.id)}">&#128424; Print MT Duty Slip / Gate Pass</button>
                 </div>`
               : ''
           }
         </section>
       </div>
     `;
+  }
+
+  function renderAuditTimelineHTML(logs, query = '') {
+    const aq = String(query || '').trim().toLowerCase();
+    const filteredLogs = aq
+      ? logs.filter((l) => `${l.action} ${l.details} ${l.actor}`.toLowerCase().includes(aq))
+      : logs;
+    if (filteredLogs.length === 0) {
+      return `<div class="timeline-item" style="color:#64748b;">No matching audit entries.</div>`;
+    }
+    return filteredLogs
+      .map(
+        (l) => `
+      <div class="timeline-item">
+        <div style="display:flex;justify-content:space-between;font-weight:700;color:#0b1f3a;">
+          <span>${escapeHTML(l.action)}</span>
+          <span style="font-family:var(--font-mono);font-size:0.74rem;color:#64748b;">${escapeHTML(l.timestamp)}</span>
+        </div>
+        <div style="margin-top:3px;">${escapeHTML(l.details)}</div>
+        <div style="font-size:0.74rem;color:#475569;margin-top:2px;">Actor: <strong>${escapeHTML(l.actor)}</strong></div>
+      </div>
+    `
+      )
+      .join('');
   }
 
   // ==================== PAGE 9: USER & AUDIT MGMT (/admin - SUPER ADMIN ONLY) ====================
@@ -879,7 +1078,12 @@
     return `
       <div class="dashboard-split-grid" style="margin-top:0;">
         <section class="page-card">
-          <div class="page-card-head"><h2>Account &amp; Fleet Controls</h2></div>
+          <div class="page-card-head">
+            <h2>Account &amp; Fleet Controls</h2>
+            <span style="font-size:0.74rem;color:${syncStatus.lastError ? '#b91c1c' : '#475569'};font-weight:600;">
+              ${syncStatus.lastError ? `Sync Warning: ${escapeHTML(syncStatus.lastError)}` : syncStatus.lastSyncedAt ? `Synced: ${escapeHTML(syncStatus.lastSyncedAt)} IST` : 'Not synced yet'}
+            </span>
+          </div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px;">
             <button type="button" id="admin-sync-sb-btn" class="btn btn-primary btn-sm" ${syncStatus.syncing ? 'disabled' : ''}>
               ${syncStatus.syncing ? 'Refreshing...' : 'Refresh Fleet Records'}
@@ -903,7 +1107,7 @@
                          <strong>${escapeHTML(u.officer_name || u.email)}</strong>
                          <span class="dept-pill ${u.role === 'super_admin' ? 'dept-up112' : 'dept-civil'}">${escapeHTML(u.role_title || u.role)}</span>
                        </div>
-                       <div style="font-size:0.75rem;color:#475569;margin-top:2px;">ID: <code>${escapeHTML(u.username || u.badge_id)}</code> • ${escapeHTML(u.email)}</div>
+                       <div style="font-size:0.75rem;color:#475569;margin-top:2px;">ID: <code>${escapeHTML(u.badge_id || u.username)}</code> • ${escapeHTML(u.email)}</div>
                        <div style="margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                          <select class="mt-select mt-select-sm" id="role-select-${escapeHTML(u.id)}" ${isSelf ? 'disabled' : ''}>
                            <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin</option>
@@ -912,6 +1116,7 @@
                          <button type="button" class="btn btn-outline btn-xs" data-save-role="${escapeHTML(u.id)}" ${isSelf ? 'disabled title="Active account"' : ''}>
                            ${isSelf ? 'Current Session' : 'Save Role'}
                          </button>
+                         <button type="button" class="btn btn-outline btn-xs" data-edit-officer="${escapeHTML(u.id)}">Edit Profile</button>
                          ${u.email ? `<button type="button" class="btn btn-ghost btn-xs" data-send-reset-officer="${escapeHTML(u.email)}">Send Reset Email</button>` : ''}
                        </div>
                      </div>
@@ -926,32 +1131,13 @@
         <section class="page-card">
           <div class="page-card-head">
             <h2>System Audit Log (${logs.length})</h2>
-            <input type="search" id="admin-audit-search" class="mt-select mt-select-sm" style="cursor:text;min-width:200px;" placeholder="Filter actor or action..." value="${escapeHTML(pageState.auditSearch || '')}" />
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <input type="search" id="admin-audit-search" class="mt-select mt-select-sm" style="cursor:text;min-width:180px;" placeholder="Filter actor or action..." value="${escapeHTML(pageState.auditSearch || '')}" />
+              <button type="button" id="admin-audit-export-btn" class="btn btn-outline btn-xs">Export CSV</button>
+            </div>
           </div>
-          <div class="timeline-list" style="max-height:520px;overflow-y:auto;">
-            ${(() => {
-              const aq = String(pageState.auditSearch || '').trim().toLowerCase();
-              const filteredLogs = aq
-                ? logs.filter((l) => `${l.action} ${l.details} ${l.actor}`.toLowerCase().includes(aq))
-                : logs;
-              if (filteredLogs.length === 0) {
-                return `<div class="timeline-item" style="color:#64748b;">No matching audit entries.</div>`;
-              }
-              return filteredLogs
-                .map(
-                  (l) => `
-              <div class="timeline-item">
-                <div style="display:flex;justify-content:space-between;font-weight:700;color:#0b1f3a;">
-                  <span>${escapeHTML(l.action)}</span>
-                  <span style="font-family:var(--font-mono);font-size:0.74rem;color:#64748b;">${escapeHTML(l.timestamp)}</span>
-                </div>
-                <div style="margin-top:3px;">${escapeHTML(l.details)}</div>
-                <div style="font-size:0.74rem;color:#475569;margin-top:2px;">Actor: <strong>${escapeHTML(l.actor)}</strong></div>
-              </div>
-            `
-                )
-                .join('');
-            })()}
+          <div id="admin-audit-timeline" class="timeline-list" style="max-height:520px;overflow-y:auto;">
+            ${renderAuditTimelineHTML(logs, pageState.auditSearch)}
           </div>
         </section>
       </div>
@@ -961,6 +1147,9 @@
   global.MTPages = {
     pageState,
     initFormDraft,
+    getVehiclePrevOdo,
+    renderFuelLedgerListHTML,
+    renderAuditTimelineHTML,
     renderDashboardPage,
     renderFleetDirectoryPage,
     renderVehicleProfilePage,

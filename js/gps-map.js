@@ -16,7 +16,6 @@
     statusFilter: 'all',
     search: '',
     selectedVehicleId: null,
-    subTab: 'map', // 'map' | 'api'
     sidebarCollapsed: false,
     liveStream: true,
     zoom: 1.0,
@@ -24,8 +23,7 @@
     panY: 0,
     isDragging: false,
     dragStartX: 0,
-    dragStartY: 0,
-    selectedProvider: 'ais140'
+    dragStartY: 0
   };
 
   function escapeHTML(str) {
@@ -61,37 +59,38 @@
 
   function renderMapTerrainSVG() {
     // Key geographic coordinates projected onto the 1200x760 Ayodhya GIS canvas
-    const saryu1 = latLngToXY(26.822, 81.92);
-    const saryu2 = latLngToXY(26.814, 82.06);
+    const saryu1 = latLngToXY(26.822, 81.72);
+    const saryu2 = latLngToXY(26.814, 81.98);
     const saryu3 = latLngToXY(26.812, 82.208);
     const saryu4 = latLngToXY(26.798, 82.39);
 
-    const nh27W = latLngToXY(26.752, 81.92);
-    const nh27M1 = latLngToXY(26.762, 82.125);
+    const nh27W = latLngToXY(26.748, 81.71);
+    const nh27M1 = latLngToXY(26.762, 82.06);
     const nh27M2 = latLngToXY(26.761, 82.215);
     const nh27E = latLngToXY(26.755, 82.40);
 
     const nh330N = latLngToXY(26.807, 82.208);
     const nh330M = latLngToXY(26.768, 82.142);
-    const nh330S = latLngToXY(26.585, 82.138);
+    const nh330S = latLngToXY(26.555, 82.138);
 
-    const milkipurRoad = latLngToXY(26.625, 81.946);
+    const milkipurRoad = latLngToXY(26.554, 81.845);
 
     const landmarks = [
       { label: 'Ram Janmabhoomi', lat: 26.7956, lng: 82.1944, kind: 'hub' },
       { label: 'Naya Ghat (Saryu)', lat: 26.8075, lng: 82.2082, kind: 'sector' },
       { label: 'Police Lines MT HQ', lat: 26.7668, lng: 82.1388, kind: 'hq' },
       { label: 'Ayodhya Cantt', lat: 26.7685, lng: 82.1268, kind: 'sector' },
-      { label: 'Traffic Lines', lat: 26.7705, lng: 82.1455, kind: 'sector' },
       { label: 'Darshan Nagar', lat: 26.7595, lng: 82.2285, kind: 'sector' },
       { label: 'Sohawal (NH-27)', lat: 26.7655, lng: 82.0250, kind: 'sector' },
+      { label: 'Rudauli Sector', lat: 26.7485, lng: 81.7510, kind: 'sector' },
       { label: 'Bikapur', lat: 26.6050, lng: 82.1380, kind: 'sector' },
       { label: 'Milkipur', lat: 26.6320, lng: 81.9460, kind: 'sector' },
+      { label: 'Kumarganj', lat: 26.5540, lng: 81.8450, kind: 'sector' },
       { label: 'Maharajganj', lat: 26.7615, lng: 82.3120, kind: 'sector' }
     ];
 
     return `
-      <svg class="gps-base-svg" viewBox="0 0 ${MAP_WIDTH} ${MAP_HEIGHT}" width="${MAP_WIDTH}" height="${MAP_HEIGHT}">
+      <svg class="gps-base-svg" viewBox="0 0 ${MAP_WIDTH} ${MAP_HEIGHT}" preserveAspectRatio="none" width="${MAP_WIDTH}" height="${MAP_HEIGHT}">
         <defs>
           <pattern id="gisGrid" width="60" height="60" patternUnits="userSpaceOnUse">
             <path d="M 60 0 L 0 0 0 60" fill="none" stroke="#dbe5f0" stroke-width="1"/>
@@ -145,15 +144,50 @@
     `;
   }
 
-  function renderPopupCard(item) {
+  function computeVisualPositions(liveList) {
+    const out = new Map();
+    const cellBuckets = new Map();
+    liveList.forEach((item) => {
+      const base = latLngToXY(item.gps.lat, item.gps.lng);
+      const cellKey = `${Math.round(base.x / 14)}_${Math.round(base.y / 14)}`;
+      if (!cellBuckets.has(cellKey)) cellBuckets.set(cellKey, []);
+      cellBuckets.get(cellKey).push({ item, base });
+    });
+    cellBuckets.forEach((bucket) => {
+      if (bucket.length === 1) {
+        const { item, base } = bucket[0];
+        out.set(item.vehicle.id, base);
+      } else {
+        bucket.forEach(({ item, base }, k) => {
+          if (k === 0) {
+            out.set(item.vehicle.id, base);
+          } else {
+            const angle = (k * 137.5 * Math.PI) / 180;
+            const dist = Math.min(28, 9 + Math.sqrt(k) * 6);
+            out.set(item.vehicle.id, {
+              x: Math.max(14, Math.min(MAP_WIDTH - 14, base.x + Math.cos(angle) * dist)),
+              y: Math.max(14, Math.min(MAP_HEIGHT - 14, base.y + Math.sin(angle) * dist))
+            });
+          }
+        });
+      }
+    });
+    return out;
+  }
+
+  function renderPopupCard(item, posMap) {
     if (!item) return '';
     const { vehicle: v, gps: g } = item;
-    const pos = latLngToXY(g.lat, g.lng);
-    const leftPct = Math.min(82, Math.max(18, (pos.x / MAP_WIDTH) * 100));
-    const topPct = Math.min(78, Math.max(24, (pos.y / MAP_HEIGHT) * 100));
+    const pos = (posMap && posMap.get(v.id)) || latLngToXY(g.lat, g.lng);
+    const leftPct = Math.min(88, Math.max(12, (pos.x / MAP_WIDTH) * 100));
+    const topPct = Math.min(92, Math.max(8, (pos.y / MAP_HEIGHT) * 100));
+    const flipBelow = topPct < 36;
+    const invScale = Number((1 / Math.max(0.5, gpsUIState.zoom || 1)).toFixed(3));
+    const tx = flipBelow ? `translate(-50%, 14px) scale(${invScale})` : `translate(-50%, -108%) scale(${invScale})`;
+    const origin = flipBelow ? 'top center' : 'bottom center';
 
     return `
-      <div class="gps-popup-card" style="left:${leftPct}%;top:${topPct}%;">
+      <div class="gps-popup-card" style="left:${leftPct}%;top:${topPct}%;transform:${tx};transform-origin:${origin};">
         <div class="gps-popup-head">
           <div>
             <span class="reg-plate" style="font-size:0.78rem;">${escapeHTML(v.regNo)}</span>
@@ -182,12 +216,53 @@
     `;
   }
 
+  function renderUnitListHTML(liveList) {
+    if (liveList.length === 0) {
+      return `<div style="padding:18px;text-align:center;color:#64748b;font-size:0.82rem;">No matching GPS units.</div>`;
+    }
+    return liveList
+      .map(({ vehicle: v, gps: g }) => {
+        const isSel = gpsUIState.selectedVehicleId === v.id;
+        return `
+          <button type="button" class="gps-unit-row ${isSel ? 'active' : ''}" data-gps-select="${escapeHTML(v.id)}">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <strong style="font-family:var(--font-mono);font-size:0.8rem;">${escapeHTML(v.regNo)}</strong>
+              <span class="gps-status-pill ${statusBadgeClass(g.gpsStatus)}">${escapeHTML(g.gpsStatus)} • ${g.speedKmh} km/h</span>
+            </div>
+            <div style="font-size:0.74rem;color:#334155;margin-top:2px;">${escapeHTML(v.department)} • ${escapeHTML(v.driverName)}</div>
+            <div style="font-size:0.71rem;color:#64748b;">${escapeHTML(v.unit)} • ${g.lat.toFixed(4)}, ${g.lng.toFixed(4)}</div>
+          </button>
+        `;
+      })
+      .join('');
+  }
+
+  function renderMarkersHTML(liveList, posMap) {
+    return liveList
+      .map(({ vehicle: v, gps: g }) => {
+        const pos = posMap.get(v.id) || latLngToXY(g.lat, g.lng);
+        const leftPct = (pos.x / MAP_WIDTH) * 100;
+        const topPct = (pos.y / MAP_HEIGHT) * 100;
+        const isSel = gpsUIState.selectedVehicleId === v.id;
+        return `
+          <button
+            type="button"
+            class="gps-marker ${deptColorClass(v.department)} ${g.gpsStatus === 'Moving' ? 'is-moving' : g.gpsStatus === 'Idle' ? 'is-idle' : 'is-stopped'} ${isSel ? 'selected' : ''}"
+            style="left:${leftPct}%;top:${topPct}%;"
+            data-gps-select="${escapeHTML(v.id)}"
+            title="${escapeHTML(v.regNo)} (${escapeHTML(v.department)}) — ${g.speedKmh} km/h (${g.gpsStatus})"
+            aria-label="${escapeHTML(v.regNo)} ${escapeHTML(v.department)}"
+          >
+            <span class="marker-core"></span>
+          </button>
+        `;
+      })
+      .join('');
+  }
+
   function renderGpsPage() {
     const container = document.getElementById('page-content');
     if (!container) return;
-
-    const prevListEl = container.querySelector('.gps-unit-list');
-    const prevScrollTop = prevListEl ? prevListEl.scrollTop : 0;
 
     const vehicles = store.state.vehicles;
     gpsService.initTelemetry(vehicles);
@@ -197,10 +272,45 @@
       gpsStatus: gpsUIState.statusFilter,
       search: gpsUIState.search
     });
+    const posMap = computeVisualPositions(liveList);
+    const selectedItem = gpsUIState.selectedVehicleId
+      ? liveList.find((x) => x.vehicle.id === gpsUIState.selectedVehicleId) || null
+      : null;
 
-    const selectedItem =
-      liveList.find((x) => x.vehicle.id === gpsUIState.selectedVehicleId) ||
-      (gpsUIState.selectedVehicleId ? liveList.find((x) => x.vehicle.id === gpsUIState.selectedVehicleId) : null);
+    // Incremental update when GPS shell is already mounted (preserves dropdowns, focus, scroll)
+    const existingMarkersLayer = document.getElementById('gps-markers-layer');
+    const existingListEl = document.getElementById('gps-unit-list');
+    const existingPopupSlot = document.getElementById('gps-popup-slot');
+    const existingCanvas = document.getElementById('gps-map-canvas');
+    if (existingMarkersLayer && existingListEl && existingPopupSlot && existingCanvas) {
+      const kpiTotal = document.getElementById('gps-kpi-total');
+      const kpiMoving = document.getElementById('gps-kpi-moving');
+      const kpiIdle = document.getElementById('gps-kpi-idle');
+      const kpiStopped = document.getElementById('gps-kpi-stopped');
+      if (kpiTotal) kpiTotal.textContent = `${stats.total} Vehicles`;
+      if (kpiMoving) kpiMoving.textContent = `${stats.moving} Moving`;
+      if (kpiIdle) kpiIdle.textContent = `${stats.idle} Idle`;
+      if (kpiStopped) kpiStopped.textContent = `${stats.stopped} Stopped`;
+
+      const wsGrid = document.getElementById('gps-workspace-grid');
+      if (wsGrid) wsGrid.classList.toggle('sidebar-collapsed', Boolean(gpsUIState.sidebarCollapsed));
+      const colBtn = document.getElementById('gps-collapse-sidebar-btn');
+      if (colBtn) colBtn.textContent = gpsUIState.sidebarCollapsed ? 'Show Vehicle List' : 'Hide Vehicle List';
+      const stBtn = document.getElementById('gps-stream-toggle');
+      if (stBtn) {
+        stBtn.className = `btn btn-sm ${gpsUIState.liveStream ? 'btn-primary' : 'btn-outline'}`;
+        stBtn.innerHTML = `<span class="live-dot ${gpsUIState.liveStream ? 'pulsing' : ''}"></span> ${gpsUIState.liveStream ? 'Live Stream: ON (3s)' : 'Live Stream: Paused'}`;
+      }
+
+      const prevScrollTop = existingListEl.scrollTop;
+      existingListEl.innerHTML = renderUnitListHTML(liveList);
+      existingListEl.scrollTop = prevScrollTop;
+
+      existingCanvas.style.transform = `translate(${gpsUIState.panX}px, ${gpsUIState.panY}px) scale(${gpsUIState.zoom})`;
+      existingMarkersLayer.innerHTML = renderMarkersHTML(liveList, posMap);
+      existingPopupSlot.innerHTML = renderPopupCard(selectedItem, posMap);
+      return;
+    }
 
     container.innerHTML = `
       <div class="gps-page-header" style="justify-content:flex-end;">
@@ -219,24 +329,24 @@
       <div class="expense-kpi-grid" style="margin-bottom:14px;">
         <div class="expense-kpi-card">
           <span>Tracked GPS Terminals</span>
-          <strong>${stats.total} Vehicles</strong>
+          <strong id="gps-kpi-total">${stats.total} Vehicles</strong>
         </div>
         <div class="expense-kpi-card" style="background:#f0fdf4;border-color:#bbf7d0;">
           <span>Moving on Patrol</span>
-          <strong style="color:#15803d;">${stats.moving} Moving</strong>
+          <strong id="gps-kpi-moving" style="color:#15803d;">${stats.moving} Moving</strong>
         </div>
         <div class="expense-kpi-card" style="background:#fffbeb;border-color:#fde68a;">
           <span>Idle (Ignition ON)</span>
-          <strong style="color:#b45309;">${stats.idle} Idle</strong>
+          <strong id="gps-kpi-idle" style="color:#b45309;">${stats.idle} Idle</strong>
         </div>
         <div class="expense-kpi-card">
           <span>Stopped / Yard / Maint.</span>
-          <strong style="color:#475569;">${stats.stopped} Stopped</strong>
+          <strong id="gps-kpi-stopped" style="color:#475569;">${stats.stopped} Stopped</strong>
         </div>
       </div>
 
       <!-- Interactive Map Canvas -->
-        <div class="gps-workspace-grid ${gpsUIState.sidebarCollapsed ? 'sidebar-collapsed' : ''}">
+        <div id="gps-workspace-grid" class="gps-workspace-grid ${gpsUIState.sidebarCollapsed ? 'sidebar-collapsed' : ''}">
           <!-- Left Telemetry Sidebar -->
           <aside class="gps-sidebar">
             <div class="gps-sidebar-filters">
@@ -257,26 +367,8 @@
               </div>
             </div>
 
-            <div class="gps-unit-list">
-              ${
-                liveList.length === 0
-                  ? `<div style="padding:18px;text-align:center;color:#64748b;font-size:0.82rem;">No matching GPS units.</div>`
-                  : liveList
-                      .map(({ vehicle: v, gps: g }) => {
-                        const isSel = gpsUIState.selectedVehicleId === v.id;
-                        return `
-                  <button type="button" class="gps-unit-row ${isSel ? 'active' : ''}" data-gps-select="${escapeHTML(v.id)}">
-                    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-                      <strong style="font-family:var(--font-mono);font-size:0.8rem;">${escapeHTML(v.regNo)}</strong>
-                      <span class="gps-status-pill ${statusBadgeClass(g.gpsStatus)}">${escapeHTML(g.gpsStatus)} • ${g.speedKmh} km/h</span>
-                    </div>
-                    <div style="font-size:0.74rem;color:#334155;margin-top:2px;">${escapeHTML(v.department)} • ${escapeHTML(v.driverName)}</div>
-                    <div style="font-size:0.71rem;color:#64748b;">${escapeHTML(v.unit)} • ${g.lat.toFixed(4)}, ${g.lng.toFixed(4)}</div>
-                  </button>
-                `;
-                      })
-                      .join('')
-              }
+            <div id="gps-unit-list" class="gps-unit-list">
+              ${renderUnitListHTML(liveList)}
             </div>
           </aside>
 
@@ -291,31 +383,13 @@
             <div class="gps-map-viewport" id="gps-map-viewport">
               <div class="gps-map-canvas" id="gps-map-canvas" style="transform:translate(${gpsUIState.panX}px, ${gpsUIState.panY}px) scale(${gpsUIState.zoom});">
                 ${renderMapTerrainSVG()}
-                <div class="gps-markers-layer">
-                  ${liveList
-                    .map(({ vehicle: v, gps: g }) => {
-                      const pos = latLngToXY(g.lat, g.lng);
-                      const leftPct = (pos.x / MAP_WIDTH) * 100;
-                      const topPct = (pos.y / MAP_HEIGHT) * 100;
-                      const isSel = gpsUIState.selectedVehicleId === v.id;
-                      return `
-                      <button
-                        type="button"
-                        class="gps-marker ${deptColorClass(v.department)} ${g.gpsStatus === 'Moving' ? 'is-moving' : g.gpsStatus === 'Idle' ? 'is-idle' : 'is-stopped'} ${isSel ? 'selected' : ''}"
-                        style="left:${leftPct}%;top:${topPct}%;"
-                        data-gps-select="${escapeHTML(v.id)}"
-                        title="${escapeHTML(v.regNo)} (${escapeHTML(v.department)}) — ${g.speedKmh} km/h (${g.gpsStatus})"
-                        aria-label="${escapeHTML(v.regNo)} ${escapeHTML(v.department)}"
-                      >
-                        <span class="marker-core"></span>
-                      </button>
-                    `;
-                    })
-                    .join('')}
+                <div id="gps-markers-layer" class="gps-markers-layer">
+                  ${renderMarkersHTML(liveList, posMap)}
+                </div>
+                <div id="gps-popup-slot">
+                  ${renderPopupCard(selectedItem, posMap)}
                 </div>
               </div>
-
-              ${renderPopupCard(selectedItem)}
 
               <!-- Map Zoom Controls -->
               <div class="gps-zoom-controls">
@@ -327,11 +401,6 @@
           </div>
         </div>
     `;
-
-    const nextListEl = container.querySelector('.gps-unit-list');
-    if (nextListEl && prevScrollTop > 0) {
-      nextListEl.scrollTop = prevScrollTop;
-    }
   }
 
   global.MTGpsMap = {

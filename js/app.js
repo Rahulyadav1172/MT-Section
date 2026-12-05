@@ -5,7 +5,7 @@
 (function (global) {
   'use strict';
 
-  const { UNITS } = global.MTData;
+  const { UNITS, getISTDateISO } = global.MTData;
   const store = global.MTStore;
   const ui = global.MTUI;
   const pages = global.MTPages;
@@ -32,37 +32,67 @@
     const d = pages.pageState.formDraft;
     const val = (id) => {
       const el = document.getElementById(id);
-      return el ? el.value : undefined;
+      return el ? el.value : null;
     };
+    const numOrBlank = (raw) => {
+      if (raw === null) return undefined;
+      return String(raw).trim() === '' ? '' : Number(raw);
+    };
+    const strVal = (raw) => (raw === null ? undefined : raw);
+
     const fields = {
-      regNo: val('vf-regno'),
-      callSign: val('vf-callsign'),
-      make: val('vf-make'),
-      model: val('vf-model'),
-      year: val('vf-year') ? Number(val('vf-year')) : undefined,
-      department: val('vf-dept'),
-      vehicleType: val('vf-type'),
-      fuelType: val('vf-fuel'),
-      engineCC: val('vf-cc'),
-      seating: val('vf-seating'),
-      unit: val('vf-unit'),
-      odometer: val('vf-odometer') !== undefined ? Number(val('vf-odometer')) : undefined,
-      driverName: val('vf-driver'),
-      driverPNO: val('vf-pno'),
-      driverMobile: val('vf-mobile'),
-      chassisNo: val('vf-chassis'),
-      originalMileage: val('vf-orig-mil') !== undefined ? Number(val('vf-orig-mil')) : undefined,
-      currentMileage: val('vf-curr-mil') !== undefined ? Number(val('vf-curr-mil')) : undefined,
-      mileageThresholdPct: val('vf-threshold') !== undefined ? Number(val('vf-threshold')) : undefined,
-      serviceExpiry: val('vf-svc'),
-      pucExpiry: val('vf-puc'),
-      fitnessExpiry: val('vf-fit'),
-      rcExpiry: val('vf-rc'),
-      status: val('vf-status')
+      regNo: strVal(val('vf-regno')),
+      callSign: strVal(val('vf-callsign')),
+      make: strVal(val('vf-make')),
+      model: strVal(val('vf-model')),
+      year: numOrBlank(val('vf-year')),
+      department: strVal(val('vf-dept')),
+      vehicleType: strVal(val('vf-type')),
+      fuelType: strVal(val('vf-fuel')),
+      engineCC: strVal(val('vf-cc')),
+      seating: strVal(val('vf-seating')),
+      unit: strVal(val('vf-unit')),
+      odometer: numOrBlank(val('vf-odometer')),
+      driverName: strVal(val('vf-driver')),
+      driverPNO: strVal(val('vf-pno')),
+      driverMobile: strVal(val('vf-mobile')),
+      chassisNo: strVal(val('vf-chassis')),
+      originalMileage: numOrBlank(val('vf-orig-mil')),
+      currentMileage: numOrBlank(val('vf-curr-mil')),
+      mileageThresholdPct: numOrBlank(val('vf-threshold')),
+      serviceExpiry: strVal(val('vf-svc')),
+      pucExpiry: strVal(val('vf-puc')),
+      fitnessExpiry: strVal(val('vf-fit')),
+      rcExpiry: strVal(val('vf-rc')),
+      status: strVal(val('vf-status'))
     };
     Object.keys(fields).forEach((k) => {
       if (fields[k] !== undefined) d[k] = fields[k];
     });
+  }
+
+  function validateWizardChecks(d, onlyStep = null) {
+    const mobileDigits = String(d.driverMobile || '').replace(/\D/g, '');
+    const allChecks = [
+      { step: 1, id: 'vf-regno', label: 'Registration Number', ok: Boolean(String(d.regNo || '').trim()) },
+      { step: 1, id: 'vf-callsign', label: 'Call Sign / Fleet Code', ok: Boolean(String(d.callSign || '').trim()) },
+      { step: 1, id: 'vf-make', label: 'Vehicle Make / Brand', ok: Boolean(String(d.make || '').trim()) },
+      { step: 1, id: 'vf-model', label: 'Vehicle Model', ok: Boolean(String(d.model || '').trim()) },
+      { step: 1, id: 'vf-year', label: 'Manufacturing Year (2000–2035)', ok: d.year !== '' && Number(d.year) >= 2000 && Number(d.year) <= 2035 },
+      { step: 2, id: 'vf-unit', label: 'Current Allocation', ok: Boolean(String(d.unit || '').trim()) },
+      { step: 2, id: 'vf-odometer', label: 'Current Odometer Reading (0 or greater)', ok: d.odometer !== '' && Number.isFinite(Number(d.odometer)) && Number(d.odometer) >= 0 },
+      { step: 2, id: 'vf-driver', label: 'Assigned Driver Name', ok: Boolean(String(d.driverName || '').trim()) },
+      { step: 2, id: 'vf-pno', label: 'Badge / PNO Number', ok: Boolean(String(d.driverPNO || '').trim()) },
+      { step: 2, id: 'vf-mobile', label: 'Valid Driver Mobile Number (min 10 digits)', ok: mobileDigits.length >= 10 },
+      { step: 3, id: 'vf-orig-mil', label: 'Original Mileage (> 0 km/L)', ok: d.originalMileage !== '' && Number.isFinite(Number(d.originalMileage)) && Number(d.originalMileage) > 0 },
+      { step: 3, id: 'vf-curr-mil', label: 'Current Mileage (> 0 km/L)', ok: d.currentMileage !== '' && Number.isFinite(Number(d.currentMileage)) && Number(d.currentMileage) > 0 },
+      { step: 3, id: 'vf-svc', label: 'Next Servicing Due Date', ok: Boolean(d.serviceExpiry) },
+      { step: 3, id: 'vf-puc', label: 'PUC Expiry Date', ok: Boolean(d.pucExpiry) },
+      { step: 3, id: 'vf-fit', label: 'Fitness Expiry Date', ok: Boolean(d.fitnessExpiry) },
+      { step: 3, id: 'vf-rc', label: 'RC Validity Date', ok: Boolean(d.rcExpiry) }
+    ];
+    const subset = onlyStep ? allChecks.filter((c) => c.step === onlyStep) : allChecks;
+    return subset.find((c) => !c.ok) || null;
   }
 
   function renderCurrentRoute() {
@@ -82,6 +112,12 @@
     const container = document.getElementById('page-content');
     let title = 'Dashboard';
     let html = '';
+
+    if (route === '/fleet/add' || route.startsWith('/fleet/edit/')) {
+      if (lastFormRouteKey === route && document.getElementById('vehicle-wizard-form')) {
+        syncDraftFromInputs();
+      }
+    }
 
     if (route === '/dashboard' || route === '/') {
       title = 'Dashboard';
@@ -141,11 +177,13 @@
     ui.renderShellChrome(route, title);
     container.innerHTML = html;
 
-    if (activeId && (activeId === 'fleet-search-input' || activeId === 'gps-search-input' || activeId === 'admin-audit-search')) {
+    if (activeId && ['fleet-search-input', 'gps-search-input', 'admin-audit-search', 'alerts-search-input', 'fuel-filter-search'].includes(activeId)) {
       const restored = document.getElementById(activeId);
       if (restored) {
         restored.focus();
-        if (selStart !== null) restored.setSelectionRange(selStart, selStart);
+        if (selStart !== null && typeof restored.setSelectionRange === 'function') {
+          restored.setSelectionRange(selStart, selStart);
+        }
       }
     }
   }
@@ -174,7 +212,7 @@
           resolve({
             dataUrl,
             fileName: file.name,
-            uploadedAt: new Date().toISOString().slice(0, 10)
+            uploadedAt: getISTDateISO(new Date())
           });
         };
         img.src = reader.result;
@@ -208,7 +246,7 @@
           name: file.name,
           type: 'application/pdf',
           dataUrl: reader.result,
-          uploadedAt: new Date().toISOString().slice(0, 10)
+          uploadedAt: getISTDateISO(new Date())
         });
       };
       reader.readAsDataURL(file);
@@ -436,17 +474,34 @@
       const kpiLink = e.target.closest('[data-dash-kpi]');
       if (kpiLink) {
         const mode = kpiLink.dataset.dashKpi;
-        if (mode === 'all') {
-          store.resetFilters();
-        } else {
-          store.setFilter({ status: 'Active', docHealth: 'all' });
+        store.resetFilters();
+        if (mode === 'active') {
+          store.setFilter({ status: 'Active' });
         }
         return;
       }
 
       // Fleet Directory actions
       if (e.target.id === 'fleet-reset-btn' || e.target.id === 'fleet-reset-empty-btn') {
+        clearTimeout(searchTimer);
         store.resetFilters();
+        return;
+      }
+      if (e.target.id === 'fleet-export-csv-btn') {
+        const res = store.exportFilteredCSV('filtered');
+        if (!res.ok) ui.showToast(res.error, 'error');
+        else ui.showToast(`Exported ${res.count} filtered vehicles to CSV.`, 'success');
+        return;
+      }
+      if (e.target.id === 'fleet-export-pdf-btn') {
+        e.target.disabled = true;
+        try {
+          const res = await store.exportFleetPDF('filtered');
+          if (!res.ok) ui.showToast(res.error, 'error');
+          else ui.showToast(`Downloaded Filtered PDF Report (${res.count} vehicles).`, 'success');
+        } finally {
+          e.target.disabled = false;
+        }
         return;
       }
       if (e.target.id === 'view-grid-btn') {
@@ -476,7 +531,17 @@
       const stepBtn = e.target.closest('[data-wizard-step]');
       if (stepBtn) {
         syncDraftFromInputs();
-        pages.pageState.formStep = Number(stepBtn.dataset.wizardStep);
+        const targetStep = Number(stepBtn.dataset.wizardStep);
+        if (targetStep > pages.pageState.formStep) {
+          const invalid = validateWizardChecks(pages.pageState.formDraft, pages.pageState.formStep);
+          if (invalid) {
+            const field = document.getElementById(invalid.id);
+            if (field) field.focus();
+            ui.showToast(`Please enter ${invalid.label} (Step ${invalid.step}).`, 'error');
+            return;
+          }
+        }
+        pages.pageState.formStep = targetStep;
         renderCurrentRoute();
         return;
       }
@@ -525,13 +590,75 @@
       if (delBtn) {
         const vid = delBtn.dataset.deleteVehicle;
         const v = store.getVehicleById(vid);
-        if (v && confirm(`Confirm permanent condemnation/removal of ${v.regNo} (${v.fullName})?`)) {
-          const res = await store.deleteVehicle(vid);
-          if (!res.ok) ui.showToast(res.error, 'error');
-          else {
-            ui.showToast(`Removed ${v.regNo} from fleet registry.`, 'success');
-            navigate('/fleet');
-          }
+        if (v) {
+          const activeWarn =
+            v.status === 'Active'
+              ? ` Warning: This vehicle is currently marked Active on duty (${v.unit}).`
+              : '';
+          ui.openConfirmModal({
+            eyebrow: 'Condemn / Permanent Removal',
+            title: `Remove ${v.regNo} (${v.fullName})?`,
+            message: `This will permanently remove ${v.regNo}, its maintenance logs, fuel logs, and photos from the active district registry.${activeWarn}`,
+            confirmLabel: 'Confirm Condemn / Remove',
+            dangerous: true,
+            onConfirm: async () => {
+              const res = await store.deleteVehicle(vid);
+              if (!res.ok) ui.showToast(res.error, 'error');
+              else {
+                ui.showToast(`Removed ${v.regNo} from fleet registry.`, 'success');
+                navigate('/fleet');
+              }
+            }
+          });
+        }
+        return;
+      }
+
+      // Print Duty Slip & Printable Workshop Job Card
+      const printDutyBtn = e.target.closest('[data-print-duty]');
+      if (printDutyBtn) {
+        const v = store.getVehicleById(printDutyBtn.dataset.printDuty);
+        if (v && global.MTReports && global.MTReports.printDutySlip) {
+          global.MTReports.printDutySlip(v);
+        }
+        return;
+      }
+      const printJobBtn = e.target.closest('[data-print-job]');
+      if (printJobBtn) {
+        const [vid, jobId] = printJobBtn.dataset.printJob.split(':');
+        const v = store.getVehicleById(vid);
+        const job = v && (v.maintenanceHistory || []).find((j) => j.id === jobId);
+        if (v && job && global.MTReports && global.MTReports.printJobCard) {
+          global.MTReports.printJobCard(v, job);
+        }
+        return;
+      }
+
+      // Super Admin Fuel Entry Edit & Delete
+      const editFuelBtn = e.target.closest('[data-edit-fuel]');
+      if (editFuelBtn) {
+        const [vid, logId] = editFuelBtn.dataset.editFuel.split(':');
+        ui.openFuelEditModal(vid, logId);
+        return;
+      }
+      const delFuelBtn = e.target.closest('[data-del-fuel]');
+      if (delFuelBtn) {
+        const [vid, logId] = delFuelBtn.dataset.delFuel.split(':');
+        const v = store.getVehicleById(vid);
+        const log = v && (v.fuelLogs || []).find((f) => f.id === logId);
+        if (v && log) {
+          ui.openConfirmModal({
+            eyebrow: 'Fuel Logbook Correction',
+            title: `Delete Fuel Slip ${log.slipNo}?`,
+            message: `Remove ${log.liters} L (${log.date}) for ${v.regNo}? Vehicle odometer and mileage average will recalculate automatically.`,
+            confirmLabel: 'Delete Fuel Entry',
+            dangerous: true,
+            onConfirm: async () => {
+              const res = await store.deleteFuelEntry(vid, logId);
+              if (!res.ok) ui.showToast(res.error, 'error');
+              else ui.showToast(`Deleted fuel slip ${log.slipNo}.`, 'success');
+            }
+          });
         }
         return;
       }
@@ -548,18 +675,69 @@
         return;
       }
 
-      // Compliance Reminder Tiers
+      // Compliance Reminder Tiers & Export
       const tierBtn = e.target.closest('[data-reminder-tier]');
       if (tierBtn) {
         store.setReminderFilter({ tier: tierBtn.dataset.reminderTier });
         return;
       }
+      if (e.target.id === 'alerts-export-csv-btn' || e.target.id === 'report-alerts-csv-btn') {
+        const { items } = store.getComplianceReminders();
+        const isAlertsPage = e.target.id === 'alerts-export-csv-btn';
+        let exportItems = items;
+        if (isAlertsPage) {
+          const activeTier = store.state.reminderTier;
+          const activeType = store.state.reminderType;
+          const activeDept = pages.pageState.alertsDept || 'all';
+          const q = String(pages.pageState.alertsSearch || '').trim().toLowerCase();
+          exportItems = items.filter((it) => {
+            if (activeTier === 'expired' && it.tier !== 'expired') return false;
+            if (activeTier === '7d' && (it.daysLeft < 0 || it.daysLeft > 7)) return false;
+            if (activeTier === '15d' && (it.daysLeft < 0 || it.daysLeft > 15)) return false;
+            if (activeTier === '30d' && (it.daysLeft < 0 || it.daysLeft > 30)) return false;
+            if (activeType !== 'all' && it.docKey !== activeType) return false;
+            if (activeDept !== 'all' && it.department !== activeDept) return false;
+            if (q && !`${it.regNo} ${it.fullName} ${it.unit} ${it.docLabel}`.toLowerCase().includes(q)) return false;
+            return true;
+          });
+        }
+        const res = store.exportComplianceCSV(exportItems);
+        if (!res.ok) ui.showToast(res.error, 'error');
+        else ui.showToast(`Exported ${res.count} compliance alerts to CSV.`, 'success');
+        return;
+      }
+      if (e.target.id === 'fuel-export-csv-btn' || e.target.id === 'report-fuel-csv-btn') {
+        const allFuelRows = [];
+        const isFuelPage = e.target.id === 'fuel-export-csv-btn';
+        const dept = pages.pageState.fuelFilterDept || 'all';
+        const status = pages.pageState.fuelFilterStatus || 'all';
+        const q = String(pages.pageState.fuelSearch || '').trim().toLowerCase();
+        store.state.vehicles.forEach((v) => {
+          (v.fuelLogs || []).forEach((log) => {
+            if (isFuelPage) {
+              if (dept !== 'all' && v.department !== dept) return;
+              if (status !== 'all' && log.reconciliationStatus !== status) return;
+              if (q && !`${v.regNo} ${v.fullName} ${v.unit} ${log.slipNo} ${log.notes} ${log.reason}`.toLowerCase().includes(q)) return;
+            }
+            allFuelRows.push({ vehicle: v, log });
+          });
+        });
+        const res = store.exportFuelCSV(allFuelRows);
+        if (!res.ok) ui.showToast(res.error, 'error');
+        else ui.showToast(`Exported ${res.count} fuel log entries to CSV.`, 'success');
+        return;
+      }
 
       // Reports & Exports (Full Fleet from Reports Hub)
       if (e.target.id === 'report-fleet-pdf-btn') {
-        const res = store.exportFleetPDF('all');
-        if (!res.ok) ui.showToast(res.error, 'error');
-        else ui.showToast(`Downloaded Fleet PDF Report (${res.count} vehicles).`, 'success');
+        e.target.disabled = true;
+        try {
+          const res = await store.exportFleetPDF('all');
+          if (!res.ok) ui.showToast(res.error, 'error');
+          else ui.showToast(`Downloaded Fleet PDF Report (${res.count} vehicles).`, 'success');
+        } finally {
+          e.target.disabled = false;
+        }
         return;
       }
       if (e.target.id === 'report-fleet-csv-btn') {
@@ -570,14 +748,21 @@
       }
       const expPdfBtn = e.target.closest('[data-export-vehicle-pdf]');
       if (expPdfBtn) {
-        const res = store.exportVehiclePDF(expPdfBtn.dataset.exportVehiclePdf);
-        if (res.ok) ui.showToast(`Generating Official PDF Report for ${res.vehicle.regNo}...`, 'success');
+        expPdfBtn.disabled = true;
+        try {
+          const res = await store.exportVehiclePDF(expPdfBtn.dataset.exportVehiclePdf);
+          if (!res.ok) ui.showToast(res.error, 'error');
+          else ui.showToast(`Downloaded PDF Report for ${res.vehicle.regNo}.`, 'success');
+        } finally {
+          expPdfBtn.disabled = false;
+        }
         return;
       }
       const expCsvBtn = e.target.closest('[data-export-vehicle-csv]');
       if (expCsvBtn) {
         const res = store.exportVehicleCSV(expCsvBtn.dataset.exportVehicleCsv);
-        if (res.ok) ui.showToast(`Downloaded RTC / CSV for ${res.vehicle.regNo}.`, 'success');
+        if (!res.ok) ui.showToast(res.error, 'error');
+        else ui.showToast(`Downloaded RTC / CSV for ${res.vehicle.regNo}.`, 'success');
         return;
       }
 
@@ -590,6 +775,21 @@
       }
       if (e.target.id === 'admin-change-pwd-btn') {
         ui.openChangePasswordModal();
+        return;
+      }
+      if (e.target.id === 'admin-audit-export-btn') {
+        const q = String(pages.pageState.auditSearch || '').trim().toLowerCase();
+        const filteredLogs = q
+          ? store.state.auditLogs.filter((l) => `${l.action} ${l.details} ${l.actor}`.toLowerCase().includes(q))
+          : store.state.auditLogs;
+        const res = store.exportAuditCSV(filteredLogs);
+        if (!res.ok) ui.showToast(res.error, 'error');
+        else ui.showToast(`Exported ${res.count} audit entries to CSV.`, 'success');
+        return;
+      }
+      const editOfficerBtn = e.target.closest('[data-edit-officer]');
+      if (editOfficerBtn) {
+        ui.openEditOfficerModal(editOfficerBtn.dataset.editOfficer);
         return;
       }
       const saveRoleBtn = e.target.closest('[data-save-role]');
@@ -607,17 +807,23 @@
       const sendResetBtn = e.target.closest('[data-send-reset-officer]');
       if (sendResetBtn) {
         const email = sendResetBtn.dataset.sendResetOfficer;
-        sendResetBtn.disabled = true;
-        try {
-          const sb = global.MTSupabase;
-          if (!sb) throw new Error('Authentication service unavailable.');
-          await sb.requestPasswordReset(email);
-          ui.showToast(`Sent password reset email to ${email}.`, 'success');
-        } catch (err) {
-          ui.showToast(err.message || 'Could not send reset email.', 'error');
-        } finally {
-          sendResetBtn.disabled = false;
-        }
+        ui.openConfirmModal({
+          eyebrow: 'Security Confirmation',
+          title: 'Send Password Reset Email?',
+          message: `This will send a password recovery link to ${email} and record the action in the System Audit Log.`,
+          confirmLabel: 'Send Reset Link',
+          onConfirm: async () => {
+            try {
+              const sb = global.MTSupabase;
+              if (!sb) throw new Error('Authentication service unavailable.');
+              await sb.requestPasswordReset(email);
+              store.recordAudit('Password Reset Sent', `Super Admin triggered password reset email to ${email}.`);
+              ui.showToast(`Sent password reset email to ${email}.`, 'success');
+            } catch (err) {
+              ui.showToast(err.message || 'Could not send reset email.', 'error');
+            }
+          }
+        });
         return;
       }
 
@@ -680,6 +886,29 @@
         store.setFilter({ fuelPerf: e.target.value });
         return;
       }
+      if (e.target.id === 'fleet-doc-select') {
+        store.setFilter({ docHealth: e.target.value });
+        return;
+      }
+      if (e.target.id === 'fleet-fuel-select') {
+        store.setFilter({ fuelType: e.target.value });
+        return;
+      }
+      if (e.target.id === 'alerts-dept-select') {
+        pages.pageState.alertsDept = e.target.value;
+        renderCurrentRoute();
+        return;
+      }
+      if (e.target.id === 'fuel-filter-dept') {
+        pages.pageState.fuelFilterDept = e.target.value;
+        renderCurrentRoute();
+        return;
+      }
+      if (e.target.id === 'fuel-filter-status') {
+        pages.pageState.fuelFilterStatus = e.target.value;
+        renderCurrentRoute();
+        return;
+      }
       if (e.target.id === 'fleet-sort-select') {
         store.setSortBy(e.target.value);
         return;
@@ -695,6 +924,7 @@
       }
       if (e.target.id === 'maint-page-vehicle-select') {
         pages.pageState.maintSelectedVehicleId = e.target.value;
+        pages.pageState.expenseYear = 'all';
         renderCurrentRoute();
         return;
       }
@@ -711,13 +941,14 @@
         pages.pageState.fuelSelectedVehicleId = e.target.value;
         const v = store.getVehicleById(e.target.value);
         if (v) {
+          const prevOdo = pages.getVehiclePrevOdo ? pages.getVehiclePrevOdo(v) : Number(v.odometer || 0);
           const prevEl = document.getElementById('ffl-prev-odo');
           const odoInput = document.getElementById('ffl-odo');
-          if (prevEl) prevEl.textContent = Number(v.odometer || 0).toLocaleString('en-IN');
+          if (prevEl) prevEl.textContent = prevOdo.toLocaleString('en-IN');
           if (odoInput) {
-            odoInput.min = String(v.odometer || 0);
+            odoInput.min = String(prevOdo + 1);
             odoInput.value = '';
-            odoInput.placeholder = `Above ${Number(v.odometer || 0)} km`;
+            odoInput.placeholder = `Above ${prevOdo} km`;
           }
           const preview = document.getElementById('ffl-live-preview');
           if (preview) preview.classList.add('hidden');
@@ -731,9 +962,8 @@
         return;
       }
       if (e.target.id === 'vf-fuel') {
-        const uLbl = e.target.value === 'Electric' ? 'km/kWh' : 'km/L';
         document.querySelectorAll('[data-mil-unit]').forEach((el) => {
-          el.textContent = uLbl;
+          el.textContent = 'km/L';
         });
         updateWizardMileageLive();
         return;
@@ -818,7 +1048,35 @@
       }
       if (e.target.id === 'admin-audit-search') {
         pages.pageState.auditSearch = e.target.value;
-        renderCurrentRoute();
+        const timeline = document.getElementById('admin-audit-timeline');
+        if (timeline && pages.renderAuditTimelineHTML) {
+          timeline.innerHTML = pages.renderAuditTimelineHTML(store.state.auditLogs, pages.pageState.auditSearch);
+        } else {
+          renderCurrentRoute();
+        }
+        return;
+      }
+      if (e.target.id === 'alerts-search-input') {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => {
+          pages.pageState.alertsSearch = e.target.value;
+          renderCurrentRoute();
+        }, 120);
+        return;
+      }
+      if (e.target.id === 'fuel-filter-search') {
+        pages.pageState.fuelSearch = e.target.value;
+        const ledger = document.getElementById('fuel-ledger-list');
+        if (ledger && pages.renderFuelLedgerListHTML) {
+          const allFuelRows = [];
+          store.state.vehicles.forEach((v) => {
+            (v.fuelLogs || []).forEach((log) => allFuelRows.push({ vehicle: v, log }));
+          });
+          allFuelRows.sort((a, b) => String(b.log.date || '').localeCompare(String(a.log.date || '')) || (Number(b.log.odometer) || 0) - (Number(a.log.odometer) || 0));
+          ledger.innerHTML = pages.renderFuelLedgerListHTML(allFuelRows);
+        } else {
+          renderCurrentRoute();
+        }
         return;
       }
       if (e.target.id === 'gps-search-input') {
@@ -848,15 +1106,11 @@
         const v = vid ? store.getVehicleById(vid) : null;
         const preview = document.getElementById('ffl-live-preview');
         if (!v || !preview) return;
-        const prevOdo =
-          Array.isArray(v.fuelLogs) && v.fuelLogs.length > 0
-            ? Math.max(Number(v.odometer) || 0, Number(v.fuelLogs[0].odometer) || 0)
-            : Number(v.odometer) || 0;
+        const prevOdo = pages.getVehiclePrevOdo ? pages.getVehiclePrevOdo(v) : Number(v.odometer) || 0;
         const expectedKmpl = Number(v.currentMileage) || Number(v.originalMileage) || 12;
-        const unitLbl = v.fuelType === 'Electric' ? 'km/kWh' : 'km/L';
         const liters = Number(document.getElementById('ffl-liters').value);
         const newOdo = Number(document.getElementById('ffl-odo').value);
-        updateFuelPreviewBox(liters, newOdo, prevOdo, expectedKmpl, unitLbl, preview);
+        updateFuelPreviewBox(liters, newOdo, prevOdo, expectedKmpl, 'km/L', preview);
         return;
       }
       if (e.target.id === 'mil-orig' || e.target.id === 'mil-curr' || e.target.id === 'mil-threshold') {
@@ -881,23 +1135,7 @@
         const mode = e.target.dataset.mode;
         const vid = e.target.dataset.vehicleId;
         const d = pages.pageState.formDraft;
-
-        const requiredChecks = [
-          { step: 1, id: 'vf-regno', label: 'Registration Number', ok: Boolean(String(d.regNo || '').trim()) },
-          { step: 1, id: 'vf-callsign', label: 'Call Sign / Fleet Code', ok: Boolean(String(d.callSign || '').trim()) },
-          { step: 1, id: 'vf-make', label: 'Vehicle Make / Brand', ok: Boolean(String(d.make || '').trim()) },
-          { step: 1, id: 'vf-model', label: 'Vehicle Model', ok: Boolean(String(d.model || '').trim()) },
-          { step: 1, id: 'vf-year', label: 'Manufacturing Year (2000–2035)', ok: Number(d.year) >= 2000 && Number(d.year) <= 2035 },
-          { step: 2, id: 'vf-unit', label: 'Current Allocation', ok: Boolean(String(d.unit || '').trim()) },
-          { step: 2, id: 'vf-driver', label: 'Assigned Driver Name', ok: Boolean(String(d.driverName || '').trim()) },
-          { step: 2, id: 'vf-pno', label: 'Badge / PNO Number', ok: Boolean(String(d.driverPNO || '').trim()) },
-          { step: 2, id: 'vf-mobile', label: 'Driver Mobile Number', ok: Boolean(String(d.driverMobile || '').trim()) },
-          { step: 3, id: 'vf-svc', label: 'Next Servicing Due Date', ok: Boolean(d.serviceExpiry) },
-          { step: 3, id: 'vf-puc', label: 'PUC Expiry Date', ok: Boolean(d.pucExpiry) },
-          { step: 3, id: 'vf-fit', label: 'Fitness Expiry Date', ok: Boolean(d.fitnessExpiry) },
-          { step: 3, id: 'vf-rc', label: 'RC Validity Date', ok: Boolean(d.rcExpiry) }
-        ];
-        const invalid = requiredChecks.find((c) => !c.ok);
+        const invalid = validateWizardChecks(d);
         if (invalid) {
           pages.pageState.formStep = invalid.step;
           renderCurrentRoute();
@@ -1163,9 +1401,9 @@
     const unitLabel = box.dataset.unitLabel || 'km/L';
     const mil = global.MTData.evaluateMileage({
       originalMileage: Number(origEl.value),
-      currentMileage: Number(currEl.value),
+      currentMileage: currEl.value === '' ? '' : Number(currEl.value),
       mileageThresholdPct: threshEl ? Number(threshEl.value) : 20,
-      fuelType: unitLabel === 'km/kWh' ? 'Electric' : 'Diesel'
+      fuelType: 'Diesel'
     });
     const maxScale = Math.max(mil.original, mil.current, 1) * 1.15;
     const origW = Math.min(100, Math.round((mil.original / maxScale) * 100));
@@ -1219,10 +1457,10 @@
     const statusPill = document.getElementById('vf-mil-status-pill');
     if (!origEl || !currEl || !dropInput) return;
     const fuelType = fuelEl ? fuelEl.value : 'Diesel';
-    const uLbl = fuelType === 'Electric' ? 'km/kWh' : 'km/L';
+    const uLbl = 'km/L';
     const mil = global.MTData.evaluateMileage({
       originalMileage: Number(origEl.value),
-      currentMileage: Number(currEl.value),
+      currentMileage: currEl.value === '' ? '' : Number(currEl.value),
       mileageThresholdPct: threshEl ? Number(threshEl.value) : 20,
       fuelType
     });
@@ -1236,6 +1474,10 @@
     modalRoot.addEventListener('click', (e) => {
       if (e.target === modalRoot || e.target.id === 'cancel-modal-btn') {
         ui.closeModal();
+        return;
+      }
+      if (e.target.id === 'confirm-modal-ok-btn' && ui.runPendingConfirm) {
+        ui.runPendingConfirm();
       }
     });
 
@@ -1331,12 +1573,74 @@
         } finally {
           if (btn) btn.disabled = false;
         }
+        return;
+      }
+      if (e.target.id === 'officer-edit-form') {
+        const rowId = e.target.dataset.rowId;
+        const btn = e.target.querySelector('button[type="submit"]');
+        if (btn) btn.disabled = true;
+        try {
+          const res = await store.updateOfficerRole(rowId, document.getElementById('eo-role').value, {
+            officerName: document.getElementById('eo-name').value,
+            badgeId: document.getElementById('eo-badge').value
+          });
+          if (!res.ok) {
+            ui.showToast(res.error, 'error');
+            return;
+          }
+          ui.closeModal();
+          ui.showToast(`Saved profile for ${res.officer.officer_name}.`, 'success');
+        } finally {
+          if (btn) btn.disabled = false;
+        }
+        return;
+      }
+      if (e.target.id === 'fuel-edit-form') {
+        const vid = e.target.dataset.vehicleId;
+        const logId = e.target.dataset.logId;
+        const btn = e.target.querySelector('button[type="submit"]');
+        if (btn) btn.disabled = true;
+        try {
+          const res = await store.updateFuelEntry(vid, logId, {
+            date: document.getElementById('fe-date').value,
+            slipNo: document.getElementById('fe-slip').value,
+            liters: Number(document.getElementById('fe-liters').value),
+            prevOdometer: Number(document.getElementById('fe-prev-odo').value),
+            odometer: Number(document.getElementById('fe-new-odo').value),
+            notes: document.getElementById('fe-notes').value
+          });
+          if (!res.ok) {
+            ui.showToast(res.error, 'error');
+            return;
+          }
+          ui.closeModal();
+          ui.showToast(`Updated fuel slip ${res.entry.slipNo}.`, 'success');
+        } finally {
+          if (btn) btn.disabled = false;
+        }
       }
     });
 
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !modalRoot.classList.contains('hidden')) {
+      if (modalRoot.classList.contains('hidden')) return;
+      if (e.key === 'Escape') {
         ui.closeModal();
+        return;
+      }
+      if (e.key === 'Tab') {
+        const dialog = document.getElementById('modal-dialog-box');
+        if (!dialog) return;
+        const focusables = Array.from(dialog.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled])'));
+        if (!focusables.length) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     });
   }

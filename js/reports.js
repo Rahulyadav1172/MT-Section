@@ -6,13 +6,16 @@
 (function (global) {
   'use strict';
 
-  const { DEPARTMENTS, VEHICLE_TYPES, evaluateVehicleDocs, evaluateMileage } = global.MTData;
+  const { DEPARTMENTS, VEHICLE_TYPES, evaluateVehicleDocs, evaluateMileage, getISTDateISO, addDaysISO } = global.MTData;
 
   function toAsciiSafe(str) {
     return String(str == null ? '' : str)
       .replace(/₹/g, 'Rs. ')
       .replace(/•/g, '|')
       .replace(/—|–/g, '-')
+      .replace(/[‘’]/g, "'")
+      .replace(/[“”]/g, '"')
+      .replace(/…/g, '...')
       .replace(/≤/g, '<=')
       .replace(/≥/g, '>=')
       .replace(/°/g, ' deg ')
@@ -152,20 +155,28 @@
     keyValueGrid(pairs) {
       const colW = (this.pageW - this.margin * 2) / 2;
       for (let i = 0; i < pairs.length; i += 2) {
-        this.ensureSpace(28);
         const left = pairs[i];
         const right = pairs[i + 1];
+        const leftLines = this.wrapText(String(left[1] || '-'), 44).slice(0, 2);
+        const rightLines = right ? this.wrapText(String(right[1] || '-'), 44).slice(0, 2) : [];
+        const maxLines = Math.max(leftLines.length, rightLines.length, 1);
+        const blockH = 16 + maxLines * 11;
+        this.ensureSpace(blockH + 4);
         const rowY = this.y;
 
         this.text(this.margin + 4, rowY, `${left[0]}:`, 7.8, true, [0.39, 0.45, 0.55]);
-        this.text(this.margin + 4, rowY - 11, String(left[1] || '-').slice(0, 48), 9.2, false, [0.06, 0.09, 0.16]);
+        leftLines.forEach((ln, idx) => {
+          this.text(this.margin + 4, rowY - 11 - idx * 10.5, ln, 9, false, [0.06, 0.09, 0.16]);
+        });
 
         if (right) {
           this.text(this.margin + colW + 4, rowY, `${right[0]}:`, 7.8, true, [0.39, 0.45, 0.55]);
-          this.text(this.margin + colW + 4, rowY - 11, String(right[1] || '-').slice(0, 48), 9.2, false, [0.06, 0.09, 0.16]);
+          rightLines.forEach((ln, idx) => {
+            this.text(this.margin + colW + 4, rowY - 11 - idx * 10.5, ln, 9, false, [0.06, 0.09, 0.16]);
+          });
         }
-        this.line(this.margin, rowY - 16, this.pageW - this.margin, rowY - 16, 0.91, 0.93, 0.96, 0.5);
-        this.y -= 24;
+        this.line(this.margin, rowY - blockH + 4, this.pageW - this.margin, rowY - blockH + 4, 0.91, 0.93, 0.96, 0.5);
+        this.y -= blockH + 2;
       }
     }
 
@@ -196,7 +207,7 @@
 
       // Add page numbers footer onto every page stream
       const totalPages = this.pages.length;
-      const footerDate = new Date().toISOString().slice(0, 10);
+      const footerDate = getISTDateISO ? getISTDateISO(new Date()) : new Date().toISOString().slice(0, 10);
       this.pages = this.pages.map((stream, idx) => {
         const footer =
           `q 0.8 w 0.83 0.69 0.22 RG ${this.margin} 30 m ${this.pageW - this.margin} 30 l S Q\n` +
@@ -417,11 +428,11 @@
       ['Current Allocation', v.unit],
       ['Operational Status', v.status],
       ['Odometer Reading (Total KM)', `${Number(v.odometer || 0).toLocaleString('en-IN')} km`],
-      ['Fuel & Engine Spec', `${v.fuelType} | ${v.engineCC}`],
+      ['Fuel, Engine & Seating', `${v.fuelType} | ${v.engineCC || '1999 cc'} | ${v.seating || '5'} Seats`],
       ['Assigned Driver Name', v.driverName],
       ['Driver Badge / PNO & Mobile', `PNO ${v.driverPNO} | ${v.driverMobile || 'N/A'}`],
       ['Chassis / VIN', v.chassisNo],
-      ['Last Updated', v.lastUpdated || new Date().toISOString().slice(0, 10)]
+      ['Last Updated', v.lastUpdated || getISTDateISO(new Date())]
     ]);
 
     // 2. Comparative Mileage Analysis
@@ -484,41 +495,81 @@
       const dataUrl = resolvedPhotos[cat.key];
       const drawn = dataUrl ? pdf.drawJpeg(dataUrl, x + 2, boxTop - 16 - slotH + 2, slotW - 4, slotH - 4) : false;
       if (!drawn) {
-        pdf.text(x + 26, boxTop - 62, 'No photo uploaded', 8, false, [0.45, 0.5, 0.58]);
+        const msg = photo && photo.dataUrl ? 'Photo unavailable (offline/CORS)' : 'No photo uploaded';
+        pdf.text(x + 14, boxTop - 62, msg, 7.6, false, [0.45, 0.5, 0.58]);
       } else if (photo.uploadedAt) {
         pdf.text(x + 4, boxTop - 16 - slotH - 10, `Captured: ${photo.uploadedAt}`, 7, false, [0.39, 0.45, 0.55]);
       }
     });
     pdf.y -= slotH + 30;
 
-    // 5. 5-Year Maintenance & Repair Expense Summary
-    pdf.sectionHeader('5. 5-Year Maintenance & Repair Expense Summary');
+    // 5. Fuel & Logbook Reconciliation Summary
+    pdf.sectionHeader('5. Fuel & Logbook Reconciliation');
+    const fuelLogs = (v.fuelLogs || []).slice().sort((a, b) => (b.date || '').localeCompare(a.date || '') || (Number(b.odometer) || 0) - (Number(a.odometer) || 0));
+    const totalFuelL = fuelLogs.reduce((s, f) => s + (Number(f.liters) || 0), 0);
+    const fuelDiscCount = fuelLogs.filter((f) => f.reconciliationStatus === 'Discrepancy').length;
+    pdf.keyValueGrid([
+      ['Fuel Entries Logged', String(fuelLogs.length)],
+      ['Cumulative Fuel Issued', `${totalFuelL.toFixed(1)} Liters`],
+      ['Flagged Discrepancies', fuelDiscCount > 0 ? `${fuelDiscCount} Flagged (Check Slip/Odo)` : '0 Discrepancies'],
+      ['Latest Log Efficiency', fuelLogs[0] ? `${fuelLogs[0].efficiency} km/L (${fuelLogs[0].date})` : 'No entries']
+    ]);
+    fuelLogs.slice(0, 15).forEach((f) => {
+      pdf.ensureSpace(24);
+      const isDisc = f.reconciliationStatus === 'Discrepancy';
+      pdf.text(
+        pdf.margin + 4,
+        pdf.y,
+        `${f.date} | Slip ${f.slipNo} | ${f.liters} L | ${f.prevOdometer}->${f.odometer} km (${f.distance} km @ ${f.efficiency} km/L) | ${f.reconciliationStatus}`,
+        7.8,
+        isDisc,
+        isDisc ? [0.75, 0.11, 0.11] : [0.15, 0.2, 0.28]
+      );
+      pdf.line(pdf.margin, pdf.y - 6, pdf.pageW - pdf.margin, pdf.y - 6, 0.93, 0.94, 0.96, 0.4);
+      pdf.y -= 15;
+    });
+
+    // 6. 5-Year Maintenance & Repair Expense Summary
+    pdf.sectionHeader('6. 5-Year Maintenance & Repair Expense History');
     const history = (v.maintenanceHistory || []).slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    const fiveYrCutoff = addDaysISO(new Date(), -365 * 5);
     const byYear = {};
-    let totalExp = 0;
+    let total5Yr = 0;
+    let totalAllExp = 0;
     history.forEach((j) => {
-      const yr = (j.date || '').slice(0, 4) || '2026';
+      const yr = (j.date || '').slice(0, 4) || String(new Date().getFullYear());
       const c = Number(j.cost) || 0;
-      totalExp += c;
+      totalAllExp += c;
+      if (!j.date || j.date >= fiveYrCutoff) total5Yr += c;
       byYear[yr] = (byYear[yr] || 0) + c;
     });
     const yearKeys = Object.keys(byYear).sort((a, b) => b.localeCompare(a));
     const yearSummaryPairs = [
-      ['Total Cumulative Expense', formatINR(totalExp)],
-      ['Total Job Cards Logged', String(history.length)]
+      ['5-Year Maint. Spend', formatINR(total5Yr)],
+      ['All-Time Spend / Job Cards', `${formatINR(totalAllExp)} (${history.length} Cards)`]
     ];
     yearKeys.forEach((yr) => {
       yearSummaryPairs.push([`Year ${yr} Expense`, formatINR(byYear[yr])]);
     });
     pdf.keyValueGrid(yearSummaryPairs);
 
-    history.slice(0, 12).forEach((j) => {
-      pdf.ensureSpace(34);
-      pdf.text(pdf.margin + 4, pdf.y, `${j.id} | ${j.date} | ${j.state} | ${formatINR(j.cost)}`, 8.6, true, [0.06, 0.12, 0.23]);
-      pdf.text(pdf.margin + 4, pdf.y - 11, `Work: ${String(j.work || '').slice(0, 82)}`, 8.2, false, [0.15, 0.2, 0.28]);
-      pdf.text(pdf.margin + 4, pdf.y - 21, `Workshop: ${String(j.workshop || '').slice(0, 78)}`, 7.6, false, [0.39, 0.45, 0.55]);
-      pdf.line(pdf.margin, pdf.y - 26, pdf.pageW - pdf.margin, pdf.y - 26, 0.92, 0.94, 0.96, 0.5);
-      pdf.y -= 31;
+    history.forEach((j) => {
+      const workLines = pdf.wrapText(`Work: ${j.work || '-'}`, 88);
+      const wsLines = pdf.wrapText(`Workshop: ${j.workshop || '-'}${j.jobCardFile || j.billFile ? ` [Files: ${j.jobCardFile ? 'JobCard ' : ''}${j.billFile ? 'Bill' : ''}]` : ''}`, 88);
+      const itemH = 14 + workLines.length * 10 + wsLines.length * 9.5 + 8;
+      pdf.ensureSpace(itemH);
+      pdf.text(pdf.margin + 4, pdf.y, `${j.id} | ${j.date} | ${j.state} | ${formatINR(j.cost)}`, 8.5, true, [0.06, 0.12, 0.23]);
+      let cy = pdf.y - 11;
+      workLines.forEach((ln) => {
+        pdf.text(pdf.margin + 4, cy, ln, 8.1, false, [0.15, 0.2, 0.28]);
+        cy -= 10;
+      });
+      wsLines.forEach((ln) => {
+        pdf.text(pdf.margin + 4, cy, ln, 7.6, false, [0.39, 0.45, 0.55]);
+        cy -= 9.5;
+      });
+      pdf.line(pdf.margin, cy + 2, pdf.pageW - pdf.margin, cy + 2, 0.92, 0.94, 0.96, 0.5);
+      pdf.y = cy - 6;
     });
 
     // Official Sign-Off Block
@@ -539,29 +590,34 @@
   // ==================== 2. FLEET-WIDE OFFICIAL PDF REPORT ====================
   async function downloadFleetPdfReport(vehicles, kpis, matrix) {
     const pdf = new PdfDocument('District Fleet Audit Report');
-    const today = new Date().toISOString().slice(0, 10);
+    const today = getISTDateISO(new Date());
+    const fiveYrCutoff = addDaysISO(new Date(), -365 * 5);
     const logoJpeg = await loadLogoJpegDataUrl('#0B1F3A');
 
     let total5YrExpense = 0;
     let poorCount = 0;
+    let scopedAlerts = 0;
     vehicles.forEach((v) => {
-      (v.maintenanceHistory || []).forEach((j) => (total5YrExpense += Number(j.cost) || 0));
+      (v.maintenanceHistory || []).forEach((j) => {
+        if (!j.date || j.date >= fiveYrCutoff) total5YrExpense += Number(j.cost) || 0;
+      });
       if (evaluateMileage(v).isPoorPerforming) poorCount += 1;
+      if (evaluateVehicleDocs(v).hasAlert) scopedAlerts += 1;
     });
 
     drawPdfMasthead(
       pdf,
       'FLEET INVENTORY, MAINTENANCE & AUDIT REPORT',
-      `Report Date: ${today} | Scope: ${vehicles.length} Vehicles | Portal: mt.ayodhyapolice.in`,
+      `Report Date: ${today} (IST) | Scope: ${vehicles.length} Vehicles | Portal: mt.ayodhyapolice.in`,
       logoJpeg
     );
 
     pdf.sectionHeader('1. Executive Fleet Summary');
     pdf.keyValueGrid([
-      ['Filtered / Reported Vehicles', `${vehicles.length} (Master Fleet: ${kpis.total})`],
-      ['Active / Under Maint. / Reserve', `${kpis.active} Active | ${kpis.maintenance} Maint. | ${kpis.reserve} Reserve`],
-      ['Expiring Compliance Alerts', `${kpis.docAlerts} Vehicles (${kpis.expiredDocs} Expired | ${kpis.expiringDocs} <=30d)`],
-      ['Poor Performing / High Fuel Flagged', `${poorCount} Vehicles flagged for high consumption`],
+      ['Reported Vehicles', `${vehicles.length} (Master Fleet: ${kpis.total})`],
+      ['Fleet Operational Breakdown', `${kpis.active} Active | ${kpis.maintenance} Maint. | ${kpis.reserve} Reserve`],
+      ['Expiring Compliance Alerts', `${scopedAlerts} in Scope (${kpis.expiredDocs} Expired | ${kpis.expiringDocs} <=30d Master)`],
+      ['Poor Performing / High Fuel', `${poorCount} Vehicles flagged in scope`],
       ['Cumulative 5-Yr Maint. Spend', formatINR(total5YrExpense)],
       ['Audit Standard', 'UP Police MT Branch Digital Register']
     ]);
@@ -578,28 +634,47 @@
     });
 
     pdf.sectionHeader(`3. Fleet Roster & Expense Audit (${vehicles.length} Vehicles)`);
-    // Table Header
+    const drawFleetTableHeader = () => {
+      pdf.fillRect(pdf.margin, pdf.y - 14, pdf.pageW - pdf.margin * 2, 16, 0.063, 0.165, 0.298);
+      pdf.text(pdf.margin + 4, pdf.y - 9.5, 'REG NO / STATUS', 7.2, true, [1, 1, 1]);
+      pdf.text(pdf.margin + 102, pdf.y - 9.5, 'DEPT / MODEL', 7.2, true, [1, 1, 1]);
+      pdf.text(pdf.margin + 235, pdf.y - 9.5, 'ALLOCATION & DRIVER', 7.2, true, [1, 1, 1]);
+      pdf.text(pdf.margin + 382, pdf.y - 9.5, 'ODO / KMPL', 7.2, true, [1, 1, 1]);
+      pdf.text(pdf.margin + 462, pdf.y - 9.5, '5-YR EXPENSE', 7.2, true, [1, 1, 1]);
+      pdf.y -= 22;
+    };
+
     pdf.ensureSpace(24);
-    pdf.fillRect(pdf.margin, pdf.y - 14, pdf.pageW - pdf.margin * 2, 16, 0.063, 0.165, 0.298);
-    pdf.text(pdf.margin + 4, pdf.y - 9.5, 'REG NO', 7.5, true, [1, 1, 1]);
-    pdf.text(pdf.margin + 88, pdf.y - 9.5, 'DEPT / MODEL', 7.5, true, [1, 1, 1]);
-    pdf.text(pdf.margin + 235, pdf.y - 9.5, 'ALLOCATION & DRIVER', 7.5, true, [1, 1, 1]);
-    pdf.text(pdf.margin + 388, pdf.y - 9.5, 'ODO / KMPL', 7.5, true, [1, 1, 1]);
-    pdf.text(pdf.margin + 462, pdf.y - 9.5, '5-YR EXPENSE', 7.5, true, [1, 1, 1]);
-    pdf.y -= 22;
+    drawFleetTableHeader();
 
     vehicles.forEach((v) => {
-      pdf.ensureSpace(26);
+      const turnedPage = pdf.ensureSpace(26);
+      if (turnedPage) {
+        drawFleetTableHeader();
+      }
       const mil = evaluateMileage(v);
-      const expTotal = (v.maintenanceHistory || []).reduce((s, j) => s + (Number(j.cost) || 0), 0);
-      pdf.text(pdf.margin + 4, pdf.y, v.regNo, 8, true, mil.isPoorPerforming ? [0.75, 0.11, 0.11] : [0.06, 0.09, 0.16]);
-      pdf.text(pdf.margin + 88, pdf.y, `${v.department} | ${v.model}`.slice(0, 29), 7.6, false, [0.15, 0.2, 0.28]);
-      pdf.text(pdf.margin + 235, pdf.y, `${v.unit} (${v.driverName})`.slice(0, 30), 7.4, false, [0.25, 0.3, 0.38]);
-      pdf.text(pdf.margin + 388, pdf.y, `${Math.round(v.odometer / 1000)}k | ${mil.current}`, 7.6, mil.isPoorPerforming, mil.isPoorPerforming ? [0.75, 0.11, 0.11] : [0.15, 0.2, 0.28]);
-      pdf.text(pdf.margin + 462, pdf.y, formatINR(expTotal), 7.6, true, [0.06, 0.12, 0.23]);
+      const docState = evaluateVehicleDocs(v);
+      const exp5Yr = (v.maintenanceHistory || []).reduce((s, j) => (!j.date || j.date >= fiveYrCutoff ? s + (Number(j.cost) || 0) : s), 0);
+      const stShort = v.status === 'Under Maintenance' ? 'Maint' : v.status;
+      const docTag = docState.expiredCount > 0 ? 'EXP' : docState.expiringSoonCount > 0 ? 'DUE' : 'OK';
+      pdf.text(pdf.margin + 4, pdf.y, `${v.regNo} (${stShort}|${docTag})`, 7.4, true, mil.isPoorPerforming || docState.expiredCount > 0 ? [0.75, 0.11, 0.11] : [0.06, 0.09, 0.16]);
+      pdf.text(pdf.margin + 102, pdf.y, `${v.department} | ${v.model}`.slice(0, 27), 7.3, false, [0.15, 0.2, 0.28]);
+      pdf.text(pdf.margin + 235, pdf.y, `${v.unit} (${v.driverName})`.slice(0, 28), 7.2, false, [0.25, 0.3, 0.38]);
+      pdf.text(pdf.margin + 382, pdf.y, `${Number(v.odometer || 0).toLocaleString('en-IN')} | ${mil.current}`, 7.3, mil.isPoorPerforming, mil.isPoorPerforming ? [0.75, 0.11, 0.11] : [0.15, 0.2, 0.28]);
+      pdf.text(pdf.margin + 462, pdf.y, formatINR(exp5Yr), 7.4, true, [0.06, 0.12, 0.23]);
       pdf.line(pdf.margin, pdf.y - 6, pdf.pageW - pdf.margin, pdf.y - 6, 0.93, 0.94, 0.96, 0.4);
       pdf.y -= 15;
     });
+
+    pdf.ensureSpace(58);
+    pdf.y -= 10;
+    pdf.strokeRect(pdf.margin, pdf.y - 44, pdf.pageW - pdf.margin * 2, 44, 0.78, 0.82, 0.88, 0.8);
+    pdf.text(pdf.margin + 10, pdf.y - 16, 'Prepared By (MT Clerk)', 8, true, [0.3, 0.36, 0.45]);
+    pdf.text(pdf.margin + 210, pdf.y - 16, 'Verified By (MTO / RI Police Lines)', 8, true, [0.3, 0.36, 0.45]);
+    pdf.text(pdf.margin + 405, pdf.y - 16, 'Approved (SSP Ayodhya)', 8, true, [0.3, 0.36, 0.45]);
+    pdf.text(pdf.margin + 10, pdf.y - 34, 'Signature & Date: _______________', 7.5, false, [0.45, 0.5, 0.58]);
+    pdf.text(pdf.margin + 210, pdf.y - 34, 'Seal & Signature: _______________', 7.5, false, [0.45, 0.5, 0.58]);
+    pdf.text(pdf.margin + 405, pdf.y - 34, 'Seal & Date: _____________', 7.5, false, [0.45, 0.5, 0.58]);
 
     const blob = pdf.buildBlob();
     triggerDownload(blob, `Ayodhya_Police_MT_Fleet_Report_${today}.pdf`);
@@ -620,7 +695,7 @@
 
     const rows = [
       ['AYODHYA POLICE MOTOR TRANSPORT (MT) BRANCH - RTC AUDIT VEHICLE RECORD', 'mt.ayodhyapolice.in'],
-      ['Generated Date', new Date().toISOString().slice(0, 10)],
+      ['Generated Date', getISTDateISO(new Date())],
       [],
       ['SECTION 1: VEHICLE MASTER & ALLOCATION', 'VALUE'],
       ['Registration Number', v.regNo],
@@ -707,11 +782,12 @@
       'Compliance Alert Status'
     ];
 
+    const fiveYrCutoff = addDaysISO(new Date(), -365 * 5);
     const lines = [headers.map(escapeCSV).join(',')];
     vehicles.forEach((v) => {
       const docState = evaluateVehicleDocs(v);
       const mil = evaluateMileage(v);
-      const totalExp = (v.maintenanceHistory || []).reduce((s, j) => s + (Number(j.cost) || 0), 0);
+      const totalExp = (v.maintenanceHistory || []).reduce((s, j) => (!j.date || j.date >= fiveYrCutoff ? s + (Number(j.cost) || 0) : s), 0);
       lines.push(
         [
           v.id,
@@ -747,13 +823,144 @@
 
     const csvString = '\uFEFF' + lines.join('\r\n');
     const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
-    triggerDownload(blob, `Ayodhya_Police_MT_RTC_Register_${new Date().toISOString().slice(0, 10)}.csv`);
+    triggerDownload(blob, `Ayodhya_Police_MT_RTC_Register_${getISTDateISO(new Date())}.csv`);
+  }
+
+  function downloadComplianceAlertsCsv(items) {
+    const headers = ['Reg No', 'Call Sign', 'Department', 'Unit', 'Driver Name', 'Driver Mobile', 'Alert Category', 'Expiry Date', 'Days Remaining', 'Urgency Tier'];
+    const lines = [headers.map(escapeCSV).join(',')];
+    (items || []).forEach((it) => {
+      const v = it.vehicle;
+      lines.push(
+        [v.regNo, v.callSign, v.department, v.unit, v.driverName, v.driverMobile || '', it.label, it.date, it.daysLeft, it.tier.toUpperCase()]
+          .map(escapeCSV)
+          .join(',')
+      );
+    });
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    triggerDownload(blob, `Ayodhya_Police_Compliance_Alerts_${getISTDateISO(new Date())}.csv`);
+  }
+
+  function downloadFuelLedgerCsv(entries) {
+    const headers = ['Date', 'Reg No', 'Department', 'Unit', 'Slip No', 'Fuel Issued (L)', 'Prev Odometer (km)', 'New Odometer (km)', 'Distance (km)', 'Efficiency (km/L)', 'Expected (L)', 'Variance %', 'Status', 'Remarks'];
+    const lines = [headers.map(escapeCSV).join(',')];
+    (entries || []).forEach(({ vehicle: v, log: f }) => {
+      lines.push(
+        [f.date, v.regNo, v.department, v.unit, f.slipNo, f.liters, f.prevOdometer, f.odometer, f.distance, f.efficiency, f.expectedLiters, `${f.variancePct}%`, f.reconciliationStatus, f.reason || f.notes || '']
+          .map(escapeCSV)
+          .join(',')
+      );
+    });
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    triggerDownload(blob, `Ayodhya_Police_Fuel_Logbook_${getISTDateISO(new Date())}.csv`);
+  }
+
+  function downloadAuditLogCsv(logs) {
+    const headers = ['Audit ID', 'Timestamp (IST)', 'Actor', 'Action', 'Details'];
+    const lines = [headers.map(escapeCSV).join(',')];
+    (logs || []).forEach((a) => {
+      lines.push([a.id, a.timestamp, a.actor, a.action, a.details].map(escapeCSV).join(','));
+    });
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    triggerDownload(blob, `Ayodhya_Police_MT_Audit_Logs_${getISTDateISO(new Date())}.csv`);
+  }
+
+  function escPrint(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+
+  function runPrintSheet(html) {
+    let sheet = document.getElementById('print-sheet');
+    if (!sheet) {
+      sheet = document.createElement('div');
+      sheet.id = 'print-sheet';
+      document.body.appendChild(sheet);
+    }
+    sheet.innerHTML = html;
+    const cleanup = () => {
+      sheet.innerHTML = '';
+      global.removeEventListener('afterprint', cleanup);
+    };
+    global.addEventListener('afterprint', cleanup);
+    global.print();
+  }
+
+  function printDutySlip(v) {
+    if (!v) return;
+    const today = getISTDateISO(new Date());
+    const evalDocs = evaluateVehicleDocs(v);
+    runPrintSheet(`
+      <div class="print-doc-wrap">
+        <div class="print-doc-header">
+          <img src="assets/up-police-logo.png" alt="UP Police" class="print-logo" />
+          <div>
+            <div class="print-eyebrow">UTTAR PRADESH POLICE • MOTOR TRANSPORT (MT) BRANCH, AYODHYA</div>
+            <h1>OFFICIAL MT DUTY SLIP &amp; VEHICLE GATE PASS</h1>
+            <div class="print-sub">Issued Date (IST): ${escPrint(today)} | Portal: mt.ayodhyapolice.in</div>
+          </div>
+        </div>
+        <table class="print-grid-table">
+          <tr><th>Registration No.</th><td><strong>${escPrint(v.regNo)}</strong></td><th>Call Sign / Fleet ID</th><td>${escPrint(v.callSign)} (${escPrint(v.id)})</td></tr>
+          <tr><th>Vehicle Make &amp; Model</th><td>${escPrint(v.fullName)} (${escPrint(v.year)})</td><th>Department / Class</th><td>${escPrint(v.department)} • ${escPrint(v.vehicleType)}</td></tr>
+          <tr><th>Allocation (Thana / Unit)</th><td><strong>${escPrint(v.unit)}</strong></td><th>Operational Status</th><td>${escPrint(v.status)}</td></tr>
+          <tr><th>Assigned Driver &amp; PNO</th><td>${escPrint(v.driverName)} (PNO: ${escPrint(v.driverPNO)})</td><th>Driver Mobile</th><td>${escPrint(v.driverMobile || 'N/A')}</td></tr>
+          <tr><th>Out Odometer Reading</th><td><strong>${Number(v.odometer || 0).toLocaleString('en-IN')} km</strong></td><th>Fuel / Seating</th><td>${escPrint(v.fuelType)} • ${escPrint(v.seating || '5')} Seats</td></tr>
+          <tr><th>Duty Destination / Purpose</th><td colspan="3" style="height:36px;"></td></tr>
+          <tr><th>In Odometer &amp; Time</th><td>_________________ km | _____ hrs</td><th>Fuel Issued (Slip No.)</th><td>_________ L | Slip # _________</td></tr>
+        </table>
+        <div class="print-compliance-row">
+          <strong>Document Validity:</strong>
+          ${evalDocs.items.map((d) => `<span>${escPrint(d.shortLabel)}: ${escPrint(d.date)} (${d.daysLeft < 0 ? 'EXPIRED' : d.daysLeft + 'd'})</span>`).join(' &nbsp;|&nbsp; ')}
+        </div>
+        <div class="print-sign-row">
+          <div>Driver Signature</div>
+          <div>MT Munshi / Clerk</div>
+          <div>MTO / RI Police Lines</div>
+        </div>
+      </div>
+    `);
+  }
+
+  function printJobCard(v, job) {
+    if (!v || !job) return;
+    runPrintSheet(`
+      <div class="print-doc-wrap">
+        <div class="print-doc-header">
+          <img src="assets/up-police-logo.png" alt="UP Police" class="print-logo" />
+          <div>
+            <div class="print-eyebrow">UTTAR PRADESH POLICE • MT WORKSHOP, AYODHYA</div>
+            <h1>WORKSHOP MAINTENANCE JOB CARD (${escPrint(job.id)})</h1>
+            <div class="print-sub">Date: ${escPrint(job.date)} | Status: ${escPrint(job.state)} | mt.ayodhyapolice.in</div>
+          </div>
+        </div>
+        <table class="print-grid-table">
+          <tr><th>Registration No.</th><td><strong>${escPrint(v.regNo)}</strong></td><th>Vehicle Model</th><td>${escPrint(v.fullName)} (${escPrint(v.department)})</td></tr>
+          <tr><th>Unit / Station</th><td>${escPrint(v.unit)}</td><th>Driver &amp; PNO</th><td>${escPrint(v.driverName)} (${escPrint(v.driverPNO)})</td></tr>
+          <tr><th>Workshop Name</th><td>${escPrint(job.workshop)}</td><th>Estimated / Final Cost</th><td><strong>&#8377;${Number(job.cost || 0).toLocaleString('en-IN')}</strong></td></tr>
+          <tr><th>Odometer at Service</th><td>${Number(v.odometer || 0).toLocaleString('en-IN')} km</td><th>Job Card State</th><td>${escPrint(job.state)}</td></tr>
+          <tr><th>Repair / Work Description</th><td colspan="3" style="min-height:64px;padding:10px;">${escPrint(job.work)}</td></tr>
+        </table>
+        <div class="print-sign-row">
+          <div>Driver / Handover Sign</div>
+          <div>Mechanic / Workshop Supervisor</div>
+          <div>MTO / Approving Officer</div>
+        </div>
+      </div>
+    `);
   }
 
   global.MTReports = {
     downloadVehiclePdfReport,
     downloadFleetPdfReport,
     downloadVehicleRtcCsv,
-    downloadFleetRtcCsv
+    downloadFleetRtcCsv,
+    downloadComplianceAlertsCsv,
+    downloadFuelLedgerCsv,
+    downloadAuditLogCsv,
+    printDutySlip,
+    printJobCard
   };
 })(window);

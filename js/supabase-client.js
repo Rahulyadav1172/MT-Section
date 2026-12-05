@@ -61,14 +61,24 @@
     if (refreshPromise) return refreshPromise;
     refreshPromise = (async () => {
       try {
-        const { url } = getConfig();
-        if (!url) return false;
+        const { url, key } = getConfig();
+        if (!url || !key) return false;
+        const headers = {
+          apikey: key,
+          'Content-Type': 'application/json'
+        };
+        if (key.startsWith('eyJ')) headers.Authorization = `Bearer ${key}`;
         const res = await fetch(`${url}/auth/v1/token?grant_type=refresh_token`, {
           method: 'POST',
-          headers: buildHeaders({ 'Content-Type': 'application/json' }),
+          headers,
           body: JSON.stringify({ refresh_token: authSession.refresh_token })
         });
-        if (!res.ok) return false;
+        if (!res.ok) {
+          if (res.status === 400 || res.status === 401) {
+            saveStoredSession(null);
+          }
+          return false;
+        }
         const data = await res.json();
         saveStoredSession({
           access_token: data.access_token,
@@ -147,8 +157,10 @@
       if (typeof resolved === 'string' && resolved.includes('@')) {
         return resolved.trim();
       }
-    } catch (_e) {
-      // Fallback to default department email domain if RPC is not deployed yet
+    } catch (err) {
+      if (err && err.status !== 404 && !String(err.message || '').includes('does not exist')) {
+        throw new Error('Unable to reach authentication directory. Check internet connection and try again.');
+      }
     }
     return `${clean.toLowerCase()}@ayodhyapolice.in`;
   }
@@ -243,15 +255,54 @@
     };
     if (officerName !== undefined) patch.officer_name = officerName;
     if (badgeId !== undefined) patch.badge_id = badgeId;
-    await requestJSON(`/rest/v1/user_roles?id=eq.${encodeURIComponent(rowId)}`, {
+    const rows = await requestJSON(`/rest/v1/user_roles?id=eq.${encodeURIComponent(rowId)}`, {
       method: 'PATCH',
       headers: { Prefer: 'return=representation' },
       body: JSON.stringify(patch)
     });
+    if (!Array.isArray(rows) || rows.length === 0) {
+      throw new Error('Officer record not found or update denied.');
+    }
+    return rows[0];
+  }
+
+  function extractStorageRef(rawUrl) {
+    const s = String(rawUrl || '').trim();
+    const match = s.match(/\/storage\/v1\/object\/(?:public|sign|authenticated)\/([^/]+)\/([^?]+)/);
+    if (!match) return null;
+    return { bucket: decodeURIComponent(match[1]), path: decodeURIComponent(match[2]) };
+  }
+
+  function canonicalizeStorageUrl(rawUrl) {
+    if (!rawUrl || String(rawUrl).startsWith('data:')) return rawUrl;
+    const ref = extractStorageRef(rawUrl);
+    if (!ref) return rawUrl;
+    const { url } = getConfig();
+    if (!url) return rawUrl;
+    return `${url}/storage/v1/object/public/${ref.bucket}/${ref.path}`;
+  }
+
+  function sanitizePhotosForDb(photos) {
+    const out = { engine: null, interior: null, exterior: null };
+    ['engine', 'interior', 'exterior'].forEach((cat) => {
+      const p = photos && photos[cat];
+      if (!p) return;
+      out[cat] = {
+        ...p,
+        dataUrl: canonicalizeStorageUrl(p.dataUrl)
+      };
+    });
+    return out;
   }
 
   // ==================== ROW MAPPERS ====================
   function dbRowToVehicle(row, maintList = [], fuelList = []) {
+    const origMil = Number(row.original_mileage);
+    const currMil = Number(row.current_mileage);
+    const rawFuel = String(row.fuel_type || 'Diesel').trim();
+    const cleanFuel = rawFuel === 'Diesel' ? 'Diesel' : 'Petrol';
+    const istDate = global.MTData && global.MTData.getISTDateISO ? global.MTData.getISTDateISO : (d) => new Date(d).toISOString().slice(0, 10);
+
     return {
       id: row.id,
       regNo: row.reg_no,
@@ -262,7 +313,7 @@
       model: row.model,
       fullName: row.full_name,
       year: Number(row.manufacturing_year),
-      fuelType: row.fuel_type,
+      fuelType: cleanFuel,
       engineCC: row.engine_cc || '1999 cc',
       seating: row.seating || '5',
       unit: row.allocation_unit,
@@ -271,11 +322,12 @@
       driverMobile: row.driver_mobile,
       status: row.status,
       odometer: Number(row.odometer) || 0,
-      originalMileage: Number(row.original_mileage) || 14,
-      currentMileage: Number(row.current_mileage) || 13,
+      originalMileage: Number.isFinite(origMil) && origMil > 0 ? origMil : 14,
+      currentMileage: Number.isFinite(currMil) && currMil >= 0 ? currMil : (Number.isFinite(origMil) && origMil > 0 ? origMil : 13),
       mileageThresholdPct: Number(row.mileage_threshold_pct) || 20,
       chassisNo: row.chassis_no,
       photos: row.photos || { engine: null, interior: null, exterior: null },
+      transferHistory: Array.isArray(row.transfer_history) ? row.transfer_history : [],
       documents: {
         serviceExpiry: row.service_expiry,
         rcExpiry: row.rc_expiry,
@@ -290,10 +342,18 @@
         cost: Number(m.cost) || 0,
         state: m.state,
         jobCardFile: m.job_card_url
-          ? { name: m.job_card_name || 'job-card', type: m.job_card_name && m.job_card_name.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg', dataUrl: m.job_card_url }
+          ? {
+              name: m.job_card_name || 'job-card',
+              type: String(m.job_card_name || m.job_card_url).toLowerCase().includes('.pdf') ? 'application/pdf' : 'image/jpeg',
+              dataUrl: m.job_card_url
+            }
           : null,
         billFile: m.bill_url
-          ? { name: m.bill_name || 'repair-bill', type: m.bill_name && m.bill_name.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg', dataUrl: m.bill_url }
+          ? {
+              name: m.bill_name || 'repair-bill',
+              type: String(m.bill_name || m.bill_url).toLowerCase().includes('.pdf') ? 'application/pdf' : 'image/jpeg',
+              dataUrl: m.bill_url
+            }
           : null
       })),
       fuelLogs: fuelList.map((f) => ({
@@ -312,11 +372,13 @@
         reason: f.reason || '',
         notes: f.notes || ''
       })),
-      lastUpdated: (row.updated_at || new Date().toISOString()).slice(0, 10)
+      lastUpdated: row.updated_at ? istDate(row.updated_at) : istDate(new Date())
     };
   }
 
   function vehicleToDbPayload(v) {
+    const origMil = Number(v.originalMileage);
+    const currMil = Number(v.currentMileage);
     return {
       id: v.id,
       reg_no: v.regNo,
@@ -327,7 +389,7 @@
       model: v.model,
       full_name: v.fullName,
       manufacturing_year: Number(v.year),
-      fuel_type: v.fuelType,
+      fuel_type: v.fuelType === 'Diesel' ? 'Diesel' : 'Petrol',
       engine_cc: v.engineCC || '1999 cc',
       seating: v.seating || '5',
       allocation_unit: v.unit,
@@ -336,16 +398,100 @@
       driver_mobile: v.driverMobile || '+91 94544 00000',
       status: v.status,
       odometer: Number(v.odometer) || 0,
-      original_mileage: Number(v.originalMileage) || 14,
-      current_mileage: Number(v.currentMileage) || 13,
+      original_mileage: Number.isFinite(origMil) && origMil > 0 ? origMil : 14,
+      current_mileage: Number.isFinite(currMil) && currMil >= 0 ? currMil : 13,
       mileage_threshold_pct: Number(v.mileageThresholdPct) || 20,
       chassis_no: v.chassisNo,
-      photos: v.photos || { engine: null, interior: null, exterior: null },
+      photos: sanitizePhotosForDb(v.photos),
+      transfer_history: Array.isArray(v.transferHistory) ? v.transferHistory.slice(0, 25) : [],
       service_expiry: v.documents.serviceExpiry,
       rc_expiry: v.documents.rcExpiry,
       fitness_expiry: v.documents.fitnessExpiry,
       puc_expiry: v.documents.pucExpiry
     };
+  }
+
+  async function fetchAllPaged(basePath, pageSize = 1000) {
+    const all = [];
+    let offset = 0;
+    while (true) {
+      const chunk = await requestJSON(basePath, {
+        headers: {
+          Range: `${offset}-${offset + pageSize - 1}`,
+          'Range-Unit': 'items'
+        }
+      });
+      if (!Array.isArray(chunk) || chunk.length === 0) break;
+      all.push(...chunk);
+      if (chunk.length < pageSize) break;
+      offset += pageSize;
+    }
+    return all;
+  }
+
+  async function batchSignStorageUrls(vehicles) {
+    const { url } = getConfig();
+    if (!url || !authSession || !authSession.access_token) return;
+    const byBucket = { 'vehicle-photos': new Set(), 'repair-bills': new Set() };
+    const targets = [];
+
+    vehicles.forEach((v) => {
+      ['engine', 'interior', 'exterior'].forEach((cat) => {
+        const p = v.photos && v.photos[cat];
+        if (p && p.dataUrl && !String(p.dataUrl).startsWith('data:')) {
+          const ref = extractStorageRef(p.dataUrl);
+          if (ref && byBucket[ref.bucket]) {
+            byBucket[ref.bucket].add(ref.path);
+            targets.push({ obj: p, ref });
+          }
+        }
+      });
+      (v.maintenanceHistory || []).forEach((m) => {
+        ['jobCardFile', 'billFile'].forEach((fk) => {
+          const f = m[fk];
+          if (f && f.dataUrl && !String(f.dataUrl).startsWith('data:')) {
+            const ref = extractStorageRef(f.dataUrl);
+            if (ref && byBucket[ref.bucket]) {
+              byBucket[ref.bucket].add(ref.path);
+              targets.push({ obj: f, ref });
+            }
+          }
+        });
+      });
+    });
+
+    if (!targets.length) return;
+    const signedMap = {};
+    for (const bucket of Object.keys(byBucket)) {
+      const paths = Array.from(byBucket[bucket]);
+      if (!paths.length) continue;
+      try {
+        const res = await requestJSON(`/storage/v1/object/sign/${bucket}`, {
+          method: 'POST',
+          body: JSON.stringify({ expiresIn: 3600, paths })
+        });
+        if (Array.isArray(res)) {
+          res.forEach((item) => {
+            if (item && item.path && item.signedURL) {
+              const full = item.signedURL.startsWith('http')
+                ? item.signedURL
+                : `${url}${item.signedURL.startsWith('/storage/v1') ? '' : '/storage/v1'}${item.signedURL.startsWith('/') ? '' : '/'}${item.signedURL}`;
+              signedMap[`${bucket}/${item.path}`] = full;
+            }
+          });
+        }
+      } catch (_e) {
+        // Fallback silently if bucket signing is not enabled yet
+      }
+    }
+
+    targets.forEach(({ obj, ref }) => {
+      const signed = signedMap[`${ref.bucket}/${ref.path}`];
+      if (signed) {
+        obj.storagePath = obj.storagePath || ref.path;
+        obj.dataUrl = signed;
+      }
+    });
   }
 
   // ==================== POSTGRESQL CRUD ====================
@@ -371,12 +517,16 @@
     if (vehicleType !== 'all') filters.push(`vehicle_type=eq.${encodeURIComponent(vehicleType)}`);
     if (status !== 'all') filters.push(`status=eq.${encodeURIComponent(status)}`);
 
+    const formatAuditTs = global.MTData && global.MTData.formatISTDateTime ? global.MTData.formatISTDateTime : (x) => String(x || '').replace('T', ' ').slice(0, 16);
+
     const [vehiclesRows, maintRows, fuelRows, complianceRows, auditRows] = await Promise.all([
-      requestJSON(`/rest/v1/vehicles?${filters.join('&')}`),
-      requestJSON('/rest/v1/maintenance_logs?select=*&order=service_date.desc'),
-      requestJSON('/rest/v1/fuel_logs?select=*&order=issue_date.desc'),
-      requestJSON('/rest/v1/compliance_alerts?select=*&order=days_remaining.asc').catch(() => []),
-      requestJSON('/rest/v1/audit_logs?select=*&order=created_at.desc&limit=50').catch(() => [])
+      fetchAllPaged(`/rest/v1/vehicles?${filters.join('&')}`),
+      fetchAllPaged('/rest/v1/maintenance_logs?select=*&order=service_date.desc,created_at.desc'),
+      fetchAllPaged('/rest/v1/fuel_logs?select=*&order=issue_date.desc,new_odometer.desc,created_at.desc'),
+      requestJSON('/rest/v1/compliance_alerts_live?select=*&order=days_remaining.asc')
+        .catch(() => requestJSON('/rest/v1/compliance_alerts?select=*&order=days_remaining.asc'))
+        .catch(() => []),
+      requestJSON('/rest/v1/audit_logs?select=*&order=created_at.desc&limit=100').catch(() => [])
     ]);
 
     const maintByVeh = {};
@@ -392,9 +542,10 @@
     });
 
     const vehicles = (vehiclesRows || []).map((r) => dbRowToVehicle(r, maintByVeh[r.id] || [], fuelByVeh[r.id] || []));
+    await batchSignStorageUrls(vehicles);
     const auditLogs = (auditRows || []).map((a) => ({
       id: a.id,
-      timestamp: (a.created_at || '').replace('T', ' ').slice(0, 16),
+      timestamp: formatAuditTs(a.created_at),
       actor: a.actor,
       action: a.action,
       details: a.details
@@ -406,26 +557,64 @@
   async function insertVehicle(vehicle) {
     const payload = vehicleToDbPayload(vehicle);
     if (authSession && authSession.user) payload.created_by = authSession.user.id;
-    const res = await requestJSON('/rest/v1/vehicles', {
-      method: 'POST',
-      headers: { Prefer: 'return=representation' },
-      body: JSON.stringify(payload)
-    });
+    let res;
+    try {
+      res = await requestJSON('/rest/v1/vehicles', {
+        method: 'POST',
+        headers: { Prefer: 'return=representation' },
+        body: JSON.stringify(payload)
+      });
+    } catch (err) {
+      if (String(err.message || '').includes('transfer_history')) {
+        const { transfer_history: _omit, ...fallback } = payload;
+        res = await requestJSON('/rest/v1/vehicles', {
+          method: 'POST',
+          headers: { Prefer: 'return=representation' },
+          body: JSON.stringify(fallback)
+        });
+      } else {
+        throw err;
+      }
+    }
     return Array.isArray(res) && res[0] ? dbRowToVehicle(res[0], [], []) : vehicle;
   }
 
   async function updateVehicle(vehicleId, patchObj) {
-    await requestJSON(`/rest/v1/vehicles?id=eq.${encodeURIComponent(vehicleId)}`, {
-      method: 'PATCH',
-      headers: { Prefer: 'return=representation' },
-      body: JSON.stringify(patchObj)
-    });
+    const cleanPatch = { ...patchObj };
+    if (cleanPatch.photos) cleanPatch.photos = sanitizePhotosForDb(cleanPatch.photos);
+    let rows;
+    try {
+      rows = await requestJSON(`/rest/v1/vehicles?id=eq.${encodeURIComponent(vehicleId)}`, {
+        method: 'PATCH',
+        headers: { Prefer: 'return=representation' },
+        body: JSON.stringify(cleanPatch)
+      });
+    } catch (err) {
+      if (Object.prototype.hasOwnProperty.call(cleanPatch, 'transfer_history') && String(err.message || '').includes('transfer_history')) {
+        const { transfer_history: _omit, ...fallbackPatch } = cleanPatch;
+        rows = await requestJSON(`/rest/v1/vehicles?id=eq.${encodeURIComponent(vehicleId)}`, {
+          method: 'PATCH',
+          headers: { Prefer: 'return=representation' },
+          body: JSON.stringify(fallbackPatch)
+        });
+      } else {
+        throw err;
+      }
+    }
+    if (!Array.isArray(rows) || rows.length === 0) {
+      throw new Error('Vehicle record not found or update denied by permissions.');
+    }
+    return rows[0];
   }
 
   async function deleteVehicle(vehicleId) {
-    await requestJSON(`/rest/v1/vehicles?id=eq.${encodeURIComponent(vehicleId)}`, {
-      method: 'DELETE'
+    const rows = await requestJSON(`/rest/v1/vehicles?id=eq.${encodeURIComponent(vehicleId)}`, {
+      method: 'DELETE',
+      headers: { Prefer: 'return=representation' }
     });
+    if (Array.isArray(rows) && rows.length === 0) {
+      throw new Error('Vehicle record not found or delete denied by permissions.');
+    }
   }
 
   async function insertMaintenanceLog(vehicleId, job) {
@@ -437,9 +626,9 @@
       work_description: job.work,
       cost: job.cost,
       state: job.state,
-      job_card_url: job.jobCardFile ? job.jobCardFile.dataUrl : null,
+      job_card_url: job.jobCardFile ? canonicalizeStorageUrl(job.jobCardFile.dataUrl) : null,
       job_card_name: job.jobCardFile ? job.jobCardFile.name : null,
-      bill_url: job.billFile ? job.billFile.dataUrl : null,
+      bill_url: job.billFile ? canonicalizeStorageUrl(job.billFile.dataUrl) : null,
       bill_name: job.billFile ? job.billFile.name : null,
       logged_by: authSession && authSession.user ? authSession.user.id : null
     };
@@ -450,11 +639,14 @@
   }
 
   async function updateMaintenanceLogState(jobId, state) {
-    await requestJSON(`/rest/v1/maintenance_logs?id=eq.${encodeURIComponent(jobId)}`, {
+    const rows = await requestJSON(`/rest/v1/maintenance_logs?id=eq.${encodeURIComponent(jobId)}`, {
       method: 'PATCH',
       headers: { Prefer: 'return=representation' },
       body: JSON.stringify({ state })
     });
+    if (!Array.isArray(rows) || rows.length === 0) {
+      throw new Error('Maintenance job card not found or update denied.');
+    }
   }
 
   async function insertFuelLog(vehicleId, entry) {
@@ -482,6 +674,41 @@
     });
   }
 
+  async function updateFuelLog(logId, entry) {
+    const rows = await requestJSON(`/rest/v1/fuel_logs?id=eq.${encodeURIComponent(logId)}`, {
+      method: 'PATCH',
+      headers: { Prefer: 'return=representation' },
+      body: JSON.stringify({
+        issue_date: entry.date,
+        slip_no: entry.slipNo,
+        liters_issued: entry.liters,
+        prev_odometer: entry.prevOdometer,
+        new_odometer: entry.odometer,
+        distance_km: entry.distance,
+        actual_efficiency: entry.efficiency,
+        expected_liters: entry.expectedLiters,
+        variance_liters: entry.varianceLiters,
+        variance_pct: entry.variancePct,
+        reconciliation_status: entry.reconciliationStatus,
+        reason: entry.reason,
+        notes: entry.notes
+      })
+    });
+    if (!Array.isArray(rows) || rows.length === 0) {
+      throw new Error('Fuel log entry not found or update denied.');
+    }
+  }
+
+  async function deleteFuelLog(logId) {
+    const rows = await requestJSON(`/rest/v1/fuel_logs?id=eq.${encodeURIComponent(logId)}`, {
+      method: 'DELETE',
+      headers: { Prefer: 'return=representation' }
+    });
+    if (Array.isArray(rows) && rows.length === 0) {
+      throw new Error('Fuel log entry not found or delete denied.');
+    }
+  }
+
   async function insertAuditLog(actor, action, details) {
     try {
       await requestJSON('/rest/v1/audit_logs', {
@@ -503,15 +730,20 @@
     const parts = String(dataUrl || '').split(',');
     const mimeMatch = (parts[0] || '').match(/:(.*?);/);
     const mime = mimeMatch ? mimeMatch[1] : 'application/octet-stream';
-    const bin = atob(parts[1] || '');
+    let bin = '';
+    try {
+      bin = atob(parts[1] || '');
+    } catch (_e) {
+      throw new Error('Invalid or corrupted uploaded file encoding.');
+    }
     const arr = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
     return new Blob([arr], { type: mime });
   }
 
-  async function uploadToBucket(bucketName, objectPath, blobOrDataUrl) {
+  async function uploadToBucket(bucketName, objectPath, blobOrDataUrl, _retried = false) {
     const { url } = getConfig();
-    await ensureFreshSession();
+    if (!_retried) await ensureFreshSession();
     const blob = typeof blobOrDataUrl === 'string' ? dataUrlToBlob(blobOrDataUrl) : blobOrDataUrl;
     const cleanPath = objectPath.replace(/^\/+/, '');
 
@@ -524,12 +756,51 @@
       body: blob
     });
 
-    if (!res.ok) {
-      const errText = await res.text();
-      throw new Error(`Storage upload failed (${res.status}): ${errText}`);
+    if (res.status === 401 && !_retried && authSession && authSession.refresh_token) {
+      const refreshed = await refreshAuthSession();
+      if (refreshed) {
+        return uploadToBucket(bucketName, objectPath, blob, true);
+      }
     }
 
-    return `${url}/storage/v1/object/public/${bucketName}/${cleanPath}`;
+    if (!res.ok) {
+      const errText = await res.text();
+      const err = new Error(`Storage upload failed (${res.status}): ${errText}`);
+      err.status = res.status;
+      throw err;
+    }
+
+    const canonicalUrl = `${url}/storage/v1/object/public/${bucketName}/${cleanPath}`;
+    try {
+      const signRes = await requestJSON(`/storage/v1/object/sign/${bucketName}/${cleanPath}`, {
+        method: 'POST',
+        body: JSON.stringify({ expiresIn: 3600 })
+      });
+      if (signRes && signRes.signedURL) {
+        const signed = signRes.signedURL.startsWith('http')
+          ? signRes.signedURL
+          : `${url}${signRes.signedURL.startsWith('/storage/v1') ? '' : '/storage/v1'}${signRes.signedURL.startsWith('/') ? '' : '/'}${signRes.signedURL}`;
+        return { canonicalUrl, signedUrl: signed, storagePath: cleanPath };
+      }
+    } catch (_e) {
+      // Fallback to canonical URL
+    }
+    return { canonicalUrl, signedUrl: canonicalUrl, storagePath: cleanPath };
+  }
+
+  async function deleteStorageObject(rawUrlOrBucket, optionalPath = null) {
+    try {
+      const { url } = getConfig();
+      if (!url || !authSession || !authSession.access_token) return;
+      const ref = optionalPath ? { bucket: rawUrlOrBucket, path: optionalPath } : extractStorageRef(rawUrlOrBucket);
+      if (!ref || !ref.bucket || !ref.path) return;
+      await fetch(`${url}/storage/v1/object/${ref.bucket}/${ref.path.replace(/^\/+/, '')}`, {
+        method: 'DELETE',
+        headers: buildHeaders()
+      });
+    } catch (_e) {
+      // Best-effort storage cleanup
+    }
   }
 
   async function uploadVehiclePhoto(vehicleId, category, photoObj) {
@@ -538,11 +809,11 @@
     }
     const safeName = (photoObj.fileName || `${category}.jpg`).replace(/[^a-zA-Z0-9._-]/g, '_');
     const path = `${vehicleId}/${category}_${Date.now()}_${safeName}`;
-    const publicUrl = await uploadToBucket('vehicle-photos', path, photoObj.dataUrl);
+    const uploaded = await uploadToBucket('vehicle-photos', path, photoObj.dataUrl);
     return {
       ...photoObj,
-      dataUrl: publicUrl,
-      storagePath: path
+      dataUrl: uploaded.signedUrl || uploaded.canonicalUrl,
+      storagePath: uploaded.storagePath
     };
   }
 
@@ -552,11 +823,11 @@
     }
     const safeName = (fileObj.name || `${kind}.pdf`).replace(/[^a-zA-Z0-9._-]/g, '_');
     const path = `${vehicleId}/${jobId}_${kind}_${safeName}`;
-    const publicUrl = await uploadToBucket('repair-bills', path, fileObj.dataUrl);
+    const uploaded = await uploadToBucket('repair-bills', path, fileObj.dataUrl);
     return {
       ...fileObj,
-      dataUrl: publicUrl,
-      storagePath: path
+      dataUrl: uploaded.signedUrl || uploaded.canonicalUrl,
+      storagePath: uploaded.storagePath
     };
   }
 
@@ -582,8 +853,13 @@
     insertMaintenanceLog,
     updateMaintenanceLogState,
     insertFuelLog,
+    updateFuelLog,
+    deleteFuelLog,
     insertAuditLog,
     uploadVehiclePhoto,
+    uploadRepairBill,
+    deleteStorageObject
+  };
     uploadRepairBill,
     vehicleToDbPayload
   };

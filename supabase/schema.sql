@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS public.vehicles (
   model TEXT NOT NULL,
   full_name TEXT NOT NULL,
   manufacturing_year INTEGER NOT NULL CHECK (manufacturing_year BETWEEN 2000 AND 2035),
-  fuel_type TEXT NOT NULL DEFAULT 'Diesel',
+  fuel_type TEXT NOT NULL DEFAULT 'Diesel' CHECK (fuel_type IN ('Diesel', 'Petrol')),
   engine_cc TEXT DEFAULT '1999 cc',
   seating TEXT DEFAULT '5',
   allocation_unit TEXT NOT NULL,
@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS public.vehicles (
   ) STORED,
   chassis_no TEXT NOT NULL,
   photos JSONB NOT NULL DEFAULT '{"engine": null, "interior": null, "exterior": null}'::jsonb,
+  transfer_history JSONB NOT NULL DEFAULT '[]'::jsonb,
   service_expiry DATE NOT NULL,
   rc_expiry DATE NOT NULL,
   fitness_expiry DATE NOT NULL,
@@ -72,6 +73,10 @@ CREATE TABLE IF NOT EXISTS public.vehicles (
 
 -- Remove insurance column safely if upgrading an existing database
 ALTER TABLE public.vehicles DROP COLUMN IF EXISTS insurance_expiry;
+ALTER TABLE public.vehicles ADD COLUMN IF NOT EXISTS transfer_history JSONB NOT NULL DEFAULT '[]'::jsonb;
+UPDATE public.vehicles SET fuel_type = 'Petrol' WHERE fuel_type NOT IN ('Diesel', 'Petrol');
+ALTER TABLE public.vehicles DROP CONSTRAINT IF EXISTS vehicles_fuel_type_check;
+ALTER TABLE public.vehicles ADD CONSTRAINT vehicles_fuel_type_check CHECK (fuel_type IN ('Diesel', 'Petrol'));
 CREATE INDEX IF NOT EXISTS idx_vehicles_status ON public.vehicles (status);
 CREATE INDEX IF NOT EXISTS idx_vehicles_poor_perf ON public.vehicles (is_poor_performing);
 
@@ -79,7 +84,7 @@ CREATE INDEX IF NOT EXISTS idx_vehicles_poor_perf ON public.vehicles (is_poor_pe
 CREATE TABLE IF NOT EXISTS public.maintenance_logs (
   id TEXT PRIMARY KEY,
   vehicle_id TEXT NOT NULL REFERENCES public.vehicles(id) ON DELETE CASCADE,
-  service_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  service_date DATE NOT NULL DEFAULT (NOW() AT TIME ZONE 'Asia/Kolkata')::date,
   workshop TEXT NOT NULL,
   work_description TEXT NOT NULL,
   cost NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (cost >= 0),
@@ -98,7 +103,7 @@ CREATE INDEX IF NOT EXISTS idx_maint_vehicle_date ON public.maintenance_logs (ve
 CREATE TABLE IF NOT EXISTS public.fuel_logs (
   id TEXT PRIMARY KEY,
   vehicle_id TEXT NOT NULL REFERENCES public.vehicles(id) ON DELETE CASCADE,
-  issue_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  issue_date DATE NOT NULL DEFAULT (NOW() AT TIME ZONE 'Asia/Kolkata')::date,
   slip_no TEXT NOT NULL,
   liters_issued NUMERIC(8,2) NOT NULL CHECK (liters_issued > 0),
   prev_odometer INTEGER NOT NULL CHECK (prev_odometer >= 0),
@@ -205,9 +210,9 @@ BEGIN
 
   IF (SELECT COUNT(*) FROM public.user_roles) = 0 THEN
     v_role := 'super_admin';
-  ELSIF LOWER(COALESCE(p_meta->>'role', '')) = 'super_admin' THEN
-    v_role := 'super_admin';
   ELSE
+    -- Never trust client-supplied signup metadata for privilege escalation;
+    -- subsequent accounts default to 'admin' and can be promoted by Super Admin.
     v_role := 'admin';
   END IF;
 
@@ -294,7 +299,7 @@ BEGIN
     SELECT 'Fitness', NEW.fitness_expiry UNION ALL
     SELECT 'RC', NEW.rc_expiry
   LOOP
-    d_left := (rec.a_date - CURRENT_DATE);
+    d_left := (rec.a_date - (NOW() AT TIME ZONE 'Asia/Kolkata')::date);
     IF d_left < 0 THEN t_tier := 'expired';
     ELSIF d_left <= 7 THEN t_tier := '7d';
     ELSIF d_left <= 15 THEN t_tier := '15d';
@@ -321,6 +326,27 @@ CREATE TRIGGER trg_sync_compliance
   AFTER INSERT OR UPDATE OF service_expiry, puc_expiry, fitness_expiry, rc_expiry
   ON public.vehicles
   FOR EACH ROW EXECUTE FUNCTION public.sync_vehicle_compliance_alerts();
+
+-- Dynamic live view so days_remaining & tier are always accurate in IST on any day
+CREATE OR REPLACE VIEW public.compliance_alerts_live AS
+SELECT
+  ca.id,
+  ca.vehicle_id,
+  ca.alert_type,
+  ca.expiry_date,
+  (ca.expiry_date - (NOW() AT TIME ZONE 'Asia/Kolkata')::date) AS days_remaining,
+  CASE
+    WHEN (ca.expiry_date - (NOW() AT TIME ZONE 'Asia/Kolkata')::date) < 0 THEN 'expired'
+    WHEN (ca.expiry_date - (NOW() AT TIME ZONE 'Asia/Kolkata')::date) <= 7 THEN '7d'
+    WHEN (ca.expiry_date - (NOW() AT TIME ZONE 'Asia/Kolkata')::date) <= 15 THEN '15d'
+    WHEN (ca.expiry_date - (NOW() AT TIME ZONE 'Asia/Kolkata')::date) <= 30 THEN '30d'
+    ELSE 'valid'
+  END AS tier,
+  ((ca.expiry_date - (NOW() AT TIME ZONE 'Asia/Kolkata')::date) > 30) AS resolved,
+  ca.updated_at
+FROM public.compliance_alerts ca;
+
+GRANT SELECT ON public.compliance_alerts_live TO authenticated;
 
 -- ============================================================================
 -- 3. SCHEMA GRANTS & ROW LEVEL SECURITY (RLS) POLICIES
@@ -411,6 +437,12 @@ CREATE POLICY "Super Admin and Admin insert fuel" ON public.fuel_logs
   FOR INSERT TO authenticated
   WITH CHECK (public.get_my_role() IN ('super_admin', 'admin'));
 
+DROP POLICY IF EXISTS "Only Super Admin updates fuel" ON public.fuel_logs;
+CREATE POLICY "Only Super Admin updates fuel" ON public.fuel_logs
+  FOR UPDATE TO authenticated
+  USING (public.get_my_role() = 'super_admin')
+  WITH CHECK (public.get_my_role() = 'super_admin');
+
 DROP POLICY IF EXISTS "Only Super Admin deletes fuel" ON public.fuel_logs;
 CREATE POLICY "Only Super Admin deletes fuel" ON public.fuel_logs
   FOR DELETE TO authenticated
@@ -444,14 +476,18 @@ CREATE POLICY "Authenticated MT users insert audit logs" ON public.audit_logs
 
 INSERT INTO storage.buckets (id, name, public)
 VALUES
-  ('vehicle-photos', 'vehicle-photos', TRUE),
-  ('repair-bills', 'repair-bills', TRUE)
-ON CONFLICT (id) DO NOTHING;
+  ('vehicle-photos', 'vehicle-photos', FALSE),
+  ('repair-bills', 'repair-bills', FALSE)
+ON CONFLICT (id) DO UPDATE SET public = FALSE;
 
 DROP POLICY IF EXISTS "Public read vehicle-photos and repair-bills" ON storage.objects;
-CREATE POLICY "Public read vehicle-photos and repair-bills" ON storage.objects
-  FOR SELECT
-  USING (bucket_id IN ('vehicle-photos', 'repair-bills'));
+DROP POLICY IF EXISTS "Authenticated MT read vehicle-photos and repair-bills" ON storage.objects;
+CREATE POLICY "Authenticated MT read vehicle-photos and repair-bills" ON storage.objects
+  FOR SELECT TO authenticated
+  USING (
+    bucket_id IN ('vehicle-photos', 'repair-bills')
+    AND public.get_my_role() IN ('super_admin', 'admin')
+  );
 
 DROP POLICY IF EXISTS "Authenticated MT upload vehicle-photos and repair-bills" ON storage.objects;
 CREATE POLICY "Authenticated MT upload vehicle-photos and repair-bills" ON storage.objects
@@ -552,11 +588,11 @@ BEGIN
 
       IF blueprint.dept = 'UP 112 (PRV)' THEN
         v_reg := (CASE WHEN s_idx % 3 = 0 THEN 'UP-32-BG-' ELSE 'UP-42-AG-' END) || LPAD((1100 + s_idx * 7)::TEXT, 4, '0');
-        v_call := 'PRV-' || LPAD((900 + i)::TEXT, 4, '0');
+        v_call := 'PRV-' || LPAD((900 + s_idx)::TEXT, 4, '0');
         v_unit := prv_units[1 + ((i + s_idx) % array_length(prv_units, 1))];
       ELSIF blueprint.dept = 'Traffic Police' THEN
         v_reg := 'UP-42-TG-' || LPAD((300 + s_idx * 3)::TEXT, 4, '0');
-        v_call := 'TRF-' || LPAD((40 + i)::TEXT, 3, '0');
+        v_call := 'TRF-' || LPAD((40 + s_idx)::TEXT, 3, '0');
         v_unit := traffic_units[1 + ((i + s_idx) % array_length(traffic_units, 1))];
       ELSE
         v_reg := (CASE WHEN s_idx % 4 = 0 THEN 'UP-42-AG-' ELSE 'UP-42-G-' END) || LPAD((100 + s_idx * 9)::TEXT, 4, '0');
@@ -594,10 +630,10 @@ BEGIN
       v_pno := '1' || LPAD((100000 + ((s_idx * 7919) % 880000))::TEXT, 6, '0');
       v_mob := '+91 94544 ' || LPAD((10000 + ((s_idx * 3571) % 89999))::TEXT, 5, '0');
 
-      v_rc := CURRENT_DATE + (420 + (s_idx * 19) % 700);
-      v_fit := CURRENT_DATE + (CASE WHEN s_idx % 23 = 0 AND s_idx % 2 = 0 THEN 11 ELSE 140 + (s_idx % 200) END);
-      v_puc := CURRENT_DATE + (CASE WHEN s_idx % 29 = 0 AND s_idx % 3 = 1 THEN 5 WHEN s_idx % 19 = 0 AND s_idx % 2 = 0 THEN 20 ELSE 85 + (s_idx % 120) END);
-      v_svc := CURRENT_DATE + (CASE WHEN s_idx % 37 = 0 THEN -4 WHEN s_idx % 29 = 0 AND s_idx % 3 = 0 THEN 3 WHEN s_idx % 23 = 0 AND s_idx % 2 = 1 THEN 12 ELSE 60 + (s_idx % 90) END);
+      v_rc := (NOW() AT TIME ZONE 'Asia/Kolkata')::date + (420 + (s_idx * 19) % 700);
+      v_fit := (NOW() AT TIME ZONE 'Asia/Kolkata')::date + (CASE WHEN s_idx % 23 = 0 AND s_idx % 2 = 0 THEN 11 ELSE 140 + (s_idx % 200) END);
+      v_puc := (NOW() AT TIME ZONE 'Asia/Kolkata')::date + (CASE WHEN s_idx % 29 = 0 AND s_idx % 3 = 1 THEN 5 WHEN s_idx % 19 = 0 AND s_idx % 2 = 0 THEN 20 ELSE 85 + (s_idx % 120) END);
+      v_svc := (NOW() AT TIME ZONE 'Asia/Kolkata')::date + (CASE WHEN s_idx % 37 = 0 THEN -4 WHEN s_idx % 29 = 0 AND s_idx % 3 = 0 THEN 3 WHEN s_idx % 23 = 0 AND s_idx % 2 = 1 THEN 12 ELSE 60 + (s_idx % 90) END);
 
       INSERT INTO public.vehicles (
         id, reg_no, call_sign, department, vehicle_type, make, model, full_name,
@@ -620,7 +656,7 @@ BEGIN
         VALUES (
           'JC-' || (2100 + s_idx * 4 - yr),
           v_id,
-          CURRENT_DATE - (yr * 365 + (s_idx % 40) + 5),
+          (NOW() AT TIME ZONE 'Asia/Kolkata')::date - (yr * 365 + (s_idx % 40) + 5),
           CASE WHEN (s_idx + yr) % 2 = 0 THEN 'Police Lines MT Workshop, Ayodhya' ELSE 'Authorized OEM Service Center, Faizabad Rd' END,
           'Periodic preventive service, brake & suspension inspection',
           c_cost,
@@ -637,7 +673,7 @@ BEGIN
       ) VALUES (
         'FL-' || (3000 + s_idx),
         v_id,
-        CURRENT_DATE - (2 + (s_idx % 5)),
+        (NOW() AT TIME ZONE 'Asia/Kolkata')::date - (2 + (s_idx % 5)),
         'SLIP-' || (4200 + s_idx),
         35.0,
         GREATEST(0, v_odo - (CASE WHEN s_idx % 18 = 0 THEN 210 ELSE 420 END)),

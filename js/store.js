@@ -8,7 +8,7 @@
   const SESSION_KEY = 'ayodhya_mt_session_v1';
   const CACHE_KEY = 'ayodhya_mt_cache_v1';
 
-  const { DEPARTMENTS, VEHICLE_TYPES, ROLES, normalizeRoleId, evaluateVehicleDocs, evaluateMileage, evaluateFuelEntry } = global.MTData;
+  const { DEPARTMENTS, VEHICLE_TYPES, ROLES, normalizeRoleId, evaluateVehicleDocs, evaluateMileage, evaluateFuelEntry, getISTDateISO, formatISTDateTime } = global.MTData;
   const sb = global.MTSupabase;
 
   const state = {
@@ -117,11 +117,38 @@
 
   async function syncFromSupabase(filters = {}) {
     if (!sb || !sb.getSession()) return { ok: false, error: 'Authentication required.' };
+    const isUnfiltered = !filters || ((!filters.department || filters.department === 'all') && (!filters.vehicleType || filters.vehicleType === 'all') && (!filters.status || filters.status === 'all'));
     state.syncStatus = { ...state.syncStatus, syncing: true, lastError: null };
     notify();
     try {
+      const session = sb.getSession();
+      if (session && session.user && session.user.id && sb.fetchMyUserRole) {
+        const liveRoleRow = await sb.fetchMyUserRole(session.user.id);
+        const liveRoleId = normalizeRoleId(liveRoleRow && liveRoleRow.role);
+        if (!liveRoleRow || !liveRoleId || !ROLES[liveRoleId]) {
+          logout();
+          return { ok: false, error: 'Your officer role record is no longer active. Please contact Super Admin.' };
+        }
+        const refreshedUser = {
+          ...ROLES[liveRoleId],
+          officerName: liveRoleRow.officer_name || (state.currentUser && state.currentUser.officerName) || liveRoleRow.email,
+          badgeId: liveRoleRow.badge_id || (state.currentUser && state.currentUser.badgeId) || 'UPP-AUTH',
+          email: liveRoleRow.email || (state.currentUser && state.currentUser.email) || ''
+        };
+        state.currentUser = refreshedUser;
+        try {
+          localStorage.setItem(
+            SESSION_KEY,
+            JSON.stringify({
+              roleId: refreshedUser.id,
+              customOfficer: { officerName: refreshedUser.officerName, badgeId: refreshedUser.badgeId, email: refreshedUser.email }
+            })
+          );
+        } catch (_e) {}
+      }
+
       const bundle = await sb.fetchFleetBundle(filters);
-      if (Array.isArray(bundle.vehicles)) {
+      if (Array.isArray(bundle.vehicles) && isUnfiltered) {
         state.vehicles = bundle.vehicles;
         state.auditLogs = Array.isArray(bundle.auditLogs) ? bundle.auditLogs : [];
       }
@@ -133,7 +160,7 @@
       state.supabaseHealth = { reachable: true, schemaReady: true, checked: true };
       state.syncStatus = {
         syncing: false,
-        lastSyncedAt: new Date().toISOString().slice(0, 19).replace('T', ' '),
+        lastSyncedAt: formatISTDateTime(new Date()),
         lastError: null
       };
       persistData();
@@ -168,17 +195,17 @@
           throw roleErr;
         }
       }
-      const metaRole = authData.user && authData.user.user_metadata ? authData.user.user_metadata.role : null;
-      const detectedRoleId = normalizeRoleId((roleRow && roleRow.role) || metaRole) || 'admin';
+      const detectedRoleId = normalizeRoleId(roleRow && roleRow.role);
+      if (!roleRow || !detectedRoleId || !ROLES[detectedRoleId]) {
+        await sb.signOut();
+        return { ok: false, error: 'Officer role not mapped in directory. Contact Super Admin (SSP Ayodhya) to activate your account.' };
+      }
       const baseRole = ROLES[detectedRoleId];
-      const userEmail = (authData.user && authData.user.email) || (roleRow && roleRow.email) || ident;
+      const userEmail = (authData.user && authData.user.email) || roleRow.email || ident;
       const userObj = {
         ...baseRole,
-        officerName:
-          (roleRow && roleRow.officer_name) ||
-          (authData.user && authData.user.user_metadata && authData.user.user_metadata.officer_name) ||
-          userEmail,
-        badgeId: (roleRow && roleRow.badge_id) || 'UPP-AUTH',
+        officerName: roleRow.officer_name || userEmail,
+        badgeId: roleRow.badge_id || 'UPP-AUTH',
         email: userEmail
       };
 
@@ -228,11 +255,22 @@
     state.userRoles = [];
     state.syncStatus = { syncing: false, lastSyncedAt: null, lastError: null };
     if (sb) sb.signOut();
+    if (global.MTGpsService && global.MTGpsService.resetTelemetry) {
+      global.MTGpsService.resetTelemetry();
+    }
     try {
       localStorage.removeItem(SESSION_KEY);
       localStorage.removeItem(CACHE_KEY);
     } catch (_e) {}
     notify();
+  }
+
+  function handleMutationError(err, fallbackMsg) {
+    if (err && err.status === 401) {
+      logout();
+      return 'Session expired. Please sign in again.';
+    }
+    return (err && err.message) || fallbackMsg;
   }
 
   function can(permission) {
@@ -256,10 +294,9 @@
     const actor = state.currentUser
       ? `${state.currentUser.officerName} (${state.currentUser.shortLabel})`
       : 'System';
-    const now = new Date();
-    const ts = `${now.toISOString().slice(0, 10)} ${now.toTimeString().slice(0, 5)}`;
+    const ts = formatISTDateTime(new Date());
     state.auditLogs.unshift({
-      id: `AUD-${1000 + state.auditLogs.length + 1}`,
+      id: `AUD-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 899)}`,
       timestamp: ts,
       actor,
       action,
@@ -545,26 +582,33 @@
     if (!can('addVehicle')) {
       return { ok: false, error: 'Permission denied: Your role cannot register new fleet vehicles.' };
     }
-    const duplicate = state.vehicles.some(
-      (v) => v.regNo.toLowerCase() === payload.regNo.trim().toLowerCase()
-    );
-    if (duplicate) {
-      return { ok: false, error: `Registration number ${payload.regNo} already exists in the fleet.` };
+    const cleanReg = String(payload.regNo || '').trim().toUpperCase();
+    const cleanCall = String(payload.callSign || '').trim().toUpperCase();
+    const cleanChassis = String(payload.chassisNo || '').trim().toUpperCase();
+
+    if (state.vehicles.some((v) => v.regNo.toLowerCase() === cleanReg.toLowerCase())) {
+      return { ok: false, error: `Registration number ${cleanReg} already exists in the fleet.` };
+    }
+    if (cleanCall && state.vehicles.some((v) => String(v.callSign || '').toLowerCase() === cleanCall.toLowerCase())) {
+      return { ok: false, error: `Call sign ${cleanCall} is already assigned to another vehicle.` };
+    }
+    if (cleanChassis && state.vehicles.some((v) => String(v.chassisNo || '').toLowerCase() === cleanChassis.toLowerCase())) {
+      return { ok: false, error: `Chassis number ${cleanChassis} already exists in the fleet.` };
     }
 
-    const nextNum = state.vehicles.length + 1;
-    const todayISO = new Date().toISOString().slice(0, 10);
+    const uidSuffix = `${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 899)}`;
+    const todayISO = getISTDateISO(new Date());
     const newVehicle = {
-      id: `VEH-${String(nextNum).padStart(3, '0')}-${Date.now().toString().slice(-3)}`,
-      regNo: payload.regNo.trim().toUpperCase(),
-      callSign: payload.callSign.trim().toUpperCase() || `AYD-MT-${nextNum}`,
+      id: `VEH-${uidSuffix}`,
+      regNo: cleanReg,
+      callSign: cleanCall || `AYD-MT-${uidSuffix.slice(-5)}`,
       department: payload.department,
       vehicleType: payload.vehicleType,
       make: payload.make.trim(),
       model: payload.model.trim(),
       fullName: `${payload.make.trim()} ${payload.model.trim()}`,
-      year: Number(payload.year) || 2025,
-      fuelType: payload.fuelType || 'Diesel',
+      year: Number(payload.year) || new Date().getFullYear(),
+      fuelType: payload.fuelType === 'Diesel' ? 'Diesel' : 'Petrol',
       engineCC: payload.engineCC || '1999 cc',
       seating: payload.seating || '5',
       unit: payload.unit,
@@ -576,8 +620,9 @@
       originalMileage: Math.max(0.5, Number(payload.originalMileage) || (payload.vehicleType === 'Two-Wheeler (Motorcycle)' ? 45 : payload.vehicleType === 'Heavy' ? 5.2 : 14)),
       currentMileage: Math.max(0.5, Number(payload.currentMileage) || Number(payload.originalMileage) || 14),
       mileageThresholdPct: Math.max(1, Math.min(80, Number(payload.mileageThresholdPct) || 20)),
-      chassisNo: (payload.chassisNo || '').trim() || `MA1AYD2026${String(nextNum).padStart(6, '0')}`,
+      chassisNo: cleanChassis || `MA1AYD${new Date().getFullYear()}${uidSuffix.slice(-6)}`,
       photos: payload.photos || { engine: null, interior: null, exterior: null },
+      transferHistory: [],
       documents: {
         serviceExpiry: payload.serviceExpiry || payload.fitnessExpiry,
         rcExpiry: payload.rcExpiry,
@@ -600,7 +645,7 @@
         newVehicle.photos = uploadedPhotos;
         await sb.insertVehicle(newVehicle);
       } catch (err) {
-        return { ok: false, error: err.message || 'Failed to save vehicle to database.' };
+        return { ok: false, error: handleMutationError(err, 'Failed to save vehicle to database.') };
       }
     }
 
@@ -619,6 +664,20 @@
       return { ok: false, error: 'Permission denied: Your role cannot edit master vehicle assignments.' };
     }
 
+    const nextReg = String(updates.regNo !== undefined ? updates.regNo : v.regNo).trim().toUpperCase();
+    const nextCall = String(updates.callSign !== undefined ? updates.callSign : v.callSign).trim().toUpperCase();
+    const nextChassis = String(updates.chassisNo !== undefined ? updates.chassisNo : v.chassisNo).trim().toUpperCase();
+
+    if (state.vehicles.some((o) => o.id !== id && o.regNo.toLowerCase() === nextReg.toLowerCase())) {
+      return { ok: false, error: `Registration number ${nextReg} already belongs to another vehicle.` };
+    }
+    if (nextCall && state.vehicles.some((o) => o.id !== id && String(o.callSign || '').toLowerCase() === nextCall.toLowerCase())) {
+      return { ok: false, error: `Call sign ${nextCall} already belongs to another vehicle.` };
+    }
+    if (nextChassis && state.vehicles.some((o) => o.id !== id && String(o.chassisNo || '').toLowerCase() === nextChassis.toLowerCase())) {
+      return { ok: false, error: `Chassis number ${nextChassis} already belongs to another vehicle.` };
+    }
+
     const updatedDocs = {
       ...(v.documents || {}),
       ...(updates.documents || {})
@@ -627,27 +686,66 @@
       if (updates[k] !== undefined) updatedDocs[k] = updates[k];
     });
 
+    const todayISO = getISTDateISO(new Date());
+    const nextUnit = updates.unit !== undefined ? updates.unit : v.unit;
+    const nextDriver = updates.driverName !== undefined ? updates.driverName.trim() : v.driverName;
+    const nextPNO = updates.driverPNO !== undefined ? updates.driverPNO.trim() : v.driverPNO;
+    const nextMob = updates.driverMobile !== undefined ? updates.driverMobile.trim() : v.driverMobile;
+
+    const existingTransfers = Array.isArray(v.transferHistory) ? v.transferHistory.slice() : [];
+    const assignmentChanged =
+      nextUnit !== v.unit ||
+      nextDriver !== v.driverName ||
+      nextPNO !== v.driverPNO ||
+      nextMob !== v.driverMobile;
+    if (assignmentChanged) {
+      existingTransfers.unshift({
+        date: todayISO,
+        timestamp: formatISTDateTime(new Date()),
+        fromUnit: v.unit,
+        toUnit: nextUnit,
+        fromDriver: v.driverName,
+        toDriver: nextDriver,
+        pno: nextPNO,
+        mobile: nextMob,
+        recordedBy: state.currentUser ? state.currentUser.officerName : 'System'
+      });
+      if (existingTransfers.length > 25) existingTransfers.length = 25;
+    }
+
     const candidate = {
       ...v,
       ...updates,
+      regNo: nextReg,
+      callSign: nextCall,
+      chassisNo: nextChassis,
+      fuelType: (updates.fuelType || v.fuelType) === 'Diesel' ? 'Diesel' : 'Petrol',
+      transferHistory: existingTransfers,
       documents: updatedDocs,
-      lastUpdated: new Date().toISOString().slice(0, 10)
+      lastUpdated: todayISO
     };
     candidate.fullName = `${candidate.make} ${candidate.model}`;
     if (updates.odometer !== undefined) {
       candidate.odometer = Math.max(0, Number(updates.odometer) || 0);
     }
 
+    const replacedUrls = [];
     if (sb) {
       try {
         for (const cat of ['engine', 'interior', 'exterior']) {
           if (candidate.photos && candidate.photos[cat] && String(candidate.photos[cat].dataUrl || '').startsWith('data:')) {
+            if (v.photos && v.photos[cat] && v.photos[cat].dataUrl && !String(v.photos[cat].dataUrl).startsWith('data:')) {
+              replacedUrls.push(v.photos[cat].dataUrl);
+            }
             candidate.photos[cat] = await sb.uploadVehiclePhoto(candidate.id, cat, candidate.photos[cat]);
           }
         }
         await sb.updateVehicle(candidate.id, sb.vehicleToDbPayload(candidate));
+        for (const oldUrl of replacedUrls) {
+          await sb.deleteStorageObject(oldUrl);
+        }
       } catch (err) {
-        return { ok: false, error: err.message || 'Failed to update vehicle in database.' };
+        return { ok: false, error: handleMutationError(err, 'Failed to update vehicle in database.') };
       }
     }
 
@@ -666,21 +764,30 @@
     if (!v) return { ok: false, error: 'Vehicle not found.' };
 
     const nextPhotos = Object.assign({ engine: null, interior: null, exterior: null }, v.photos || {}, photos);
+    const replacedUrls = [];
     if (sb) {
       try {
         for (const cat of ['engine', 'interior', 'exterior']) {
           if (nextPhotos[cat] && String(nextPhotos[cat].dataUrl || '').startsWith('data:')) {
+            if (v.photos && v.photos[cat] && v.photos[cat].dataUrl && !String(v.photos[cat].dataUrl).startsWith('data:')) {
+              replacedUrls.push(v.photos[cat].dataUrl);
+            }
             nextPhotos[cat] = await sb.uploadVehiclePhoto(v.id, cat, nextPhotos[cat]);
+          } else if (!nextPhotos[cat] && v.photos && v.photos[cat] && v.photos[cat].dataUrl && !String(v.photos[cat].dataUrl).startsWith('data:')) {
+            replacedUrls.push(v.photos[cat].dataUrl);
           }
         }
         await sb.updateVehicle(v.id, { photos: nextPhotos });
+        for (const oldUrl of replacedUrls) {
+          await sb.deleteStorageObject(oldUrl);
+        }
       } catch (err) {
-        return { ok: false, error: err.message || 'Failed to save condition photos.' };
+        return { ok: false, error: handleMutationError(err, 'Failed to save condition photos.') };
       }
     }
 
     v.photos = nextPhotos;
-    v.lastUpdated = new Date().toISOString().slice(0, 10);
+    v.lastUpdated = getISTDateISO(new Date());
     const count = ['engine', 'interior', 'exterior'].filter((k) => Boolean(v.photos[k])).length;
     addAudit('Updated Condition Photos', `Updated Engine/Interior/Exterior inspection photos for ${v.regNo} (${count}/3 uploaded).`);
     persistData();
@@ -689,12 +796,26 @@
   }
 
   async function updateOperationalDetails(id, { status, odometer, documents }) {
+    if (!can('changeStatus') && !can('updateDocs') && !can('editVehicle')) {
+      return { ok: false, error: 'Permission denied: Your role cannot update status or compliance dates.' };
+    }
     const v = getVehicleById(id);
     if (!v) return { ok: false, error: 'Vehicle not found.' };
 
     const nextStatus = status && can('changeStatus') ? status : v.status;
-    const nextOdo = odometer !== undefined && !Number.isNaN(Number(odometer)) ? Math.max(0, Number(odometer)) : v.odometer;
+    const hasOdo = odometer !== undefined && odometer !== '' && Number.isFinite(Number(odometer));
+    const nextOdo = hasOdo ? Math.max(0, Number(odometer)) : v.odometer;
+    if (hasOdo && nextOdo < v.odometer && !can('deleteVehicle')) {
+      return { ok: false, error: `Odometer cannot be reduced below ${v.odometer.toLocaleString('en-IN')} km (requires Super Admin).` };
+    }
+
     const nextDocs = documents && can('updateDocs') ? Object.assign({}, v.documents, documents) : v.documents;
+    const dateKeys = ['serviceExpiry', 'rcExpiry', 'fitnessExpiry', 'pucExpiry'];
+    for (const dk of dateKeys) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(nextDocs[dk] || ''))) {
+        return { ok: false, error: `Please enter a valid ${dk.replace('Expiry', '')} date.` };
+      }
+    }
 
     if (sb) {
       try {
@@ -707,14 +828,14 @@
           puc_expiry: nextDocs.pucExpiry
         });
       } catch (err) {
-        return { ok: false, error: err.message || 'Failed to update status and compliance dates.' };
+        return { ok: false, error: handleMutationError(err, 'Failed to update status and compliance dates.') };
       }
     }
 
     v.status = nextStatus;
     v.odometer = nextOdo;
     v.documents = nextDocs;
-    v.lastUpdated = new Date().toISOString().slice(0, 10);
+    v.lastUpdated = getISTDateISO(new Date());
     addAudit('Operational & Doc Update', `Updated status/odometer/documents for ${v.regNo} (Status: ${v.status}, Odo: ${v.odometer} km).`);
     persistData();
     notify();
@@ -729,7 +850,10 @@
     if (!v) return { ok: false, error: 'Vehicle not found.' };
 
     const nextOrig = Math.max(0.5, Number(originalMileage) || v.originalMileage);
-    const nextCurr = Math.max(0.1, Number(currentMileage) || v.currentMileage);
+    const parsedCurr = Number(currentMileage);
+    const nextCurr = currentMileage !== '' && currentMileage !== undefined && Number.isFinite(parsedCurr)
+      ? Math.max(0, parsedCurr)
+      : v.currentMileage;
     const nextThresh = Math.max(1, Math.min(80, Number(mileageThresholdPct) || 20));
 
     if (sb) {
@@ -740,14 +864,14 @@
           mileage_threshold_pct: nextThresh
         });
       } catch (err) {
-        return { ok: false, error: err.message || 'Failed to update mileage settings.' };
+        return { ok: false, error: handleMutationError(err, 'Failed to update mileage settings.') };
       }
     }
 
     v.originalMileage = nextOrig;
     v.currentMileage = nextCurr;
     v.mileageThresholdPct = nextThresh;
-    v.lastUpdated = new Date().toISOString().slice(0, 10);
+    v.lastUpdated = getISTDateISO(new Date());
 
     const evalMil = evaluateMileage(v);
     addAudit(
@@ -757,6 +881,22 @@
     persistData();
     notify();
     return { ok: true, vehicle: v, mileage: evalMil };
+  }
+
+  function sortAndSyncVehicleFromFuelLogs(v) {
+    if (!Array.isArray(v.fuelLogs)) v.fuelLogs = [];
+    v.fuelLogs.sort((a, b) => {
+      const dc = String(b.date || '').localeCompare(String(a.date || ''));
+      if (dc !== 0) return dc;
+      return (Number(b.odometer) || 0) - (Number(a.odometer) || 0);
+    });
+    const recentEffs = v.fuelLogs
+      .filter((f) => Number(f.efficiency) > 0 && Number(f.distance) > 0)
+      .slice(0, 3)
+      .map((f) => Number(f.efficiency));
+    if (recentEffs.length > 0) {
+      v.currentMileage = Number((recentEffs.reduce((s, x) => s + x, 0) / recentEffs.length).toFixed(1));
+    }
   }
 
   async function logFuelEntry(id, { date, liters, odometer, slipNo, notes }) {
@@ -775,9 +915,18 @@
       return { ok: false, error: 'Please enter a valid odometer reading.' };
     }
 
+    const cleanSlip = String(slipNo || '').trim();
+    if (
+      cleanSlip &&
+      Array.isArray(v.fuelLogs) &&
+      v.fuelLogs.some((f) => String(f.slipNo || '').trim().toLowerCase() === cleanSlip.toLowerCase())
+    ) {
+      return { ok: false, error: `Fuel slip number "${cleanSlip}" is already logged for ${v.regNo}.` };
+    }
+
     const prevOdo =
       Array.isArray(v.fuelLogs) && v.fuelLogs.length > 0
-        ? Math.max(Number(v.odometer) || 0, Number(v.fuelLogs[0].odometer) || 0)
+        ? Math.max(Number(v.odometer) || 0, ...v.fuelLogs.map((f) => Number(f.odometer) || 0))
         : Number(v.odometer) || 0;
 
     if (newOdo <= prevOdo) {
@@ -795,11 +944,11 @@
       expectedKmpl
     });
 
-    const todayISO = new Date().toISOString().slice(0, 10);
+    const todayISO = getISTDateISO(new Date());
     const entry = {
-      id: `FL-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+      id: `FL-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 899)}`,
       date: (date || todayISO).slice(0, 10),
-      slipNo: (slipNo || '').trim() || `SLIP-${Math.floor(5000 + Math.random() * 4999)}`,
+      slipNo: cleanSlip || `SLIP-${Math.floor(5000 + Math.random() * 4999)}`,
       liters: Number(fuel.toFixed(1)),
       prevOdometer: prevOdo,
       odometer: newOdo,
@@ -808,6 +957,7 @@
     };
 
     const recentEffs = [entry, ...(Array.isArray(v.fuelLogs) ? v.fuelLogs : [])]
+      .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || (Number(b.odometer) || 0) - (Number(a.odometer) || 0))
       .filter((f) => Number(f.efficiency) > 0 && Number(f.distance) > 0)
       .slice(0, 3)
       .map((f) => Number(f.efficiency));
@@ -823,12 +973,13 @@
           current_mileage: nextCurrentMileage
         });
       } catch (err) {
-        return { ok: false, error: err.message || 'Failed to save fuel log entry.' };
+        return { ok: false, error: handleMutationError(err, 'Failed to save fuel log entry.') };
       }
     }
 
     if (!Array.isArray(v.fuelLogs)) v.fuelLogs = [];
     v.fuelLogs.unshift(entry);
+    sortAndSyncVehicleFromFuelLogs(v);
     if (newOdo > v.odometer) {
       v.odometer = newOdo;
     }
@@ -842,6 +993,104 @@
     persistData();
     notify();
     return { ok: true, entry, vehicle: v };
+  }
+
+  async function updateFuelEntry(vehicleId, logId, { date, liters, prevOdometer, odometer, slipNo, notes }) {
+    if (!can('deleteVehicle')) {
+      return { ok: false, error: 'Restricted: Only Super Admin can correct saved fuel logbook entries.' };
+    }
+    const v = getVehicleById(vehicleId);
+    if (!v) return { ok: false, error: 'Vehicle not found.' };
+    const idx = (v.fuelLogs || []).findIndex((f) => f.id === logId);
+    if (idx === -1) return { ok: false, error: 'Fuel log entry not found.' };
+
+    const fuel = Number(liters);
+    const prevOdo = Number(prevOdometer);
+    const newOdo = Number(odometer);
+    if (!Number.isFinite(fuel) || fuel <= 0) return { ok: false, error: 'Fuel liters must be greater than 0.' };
+    if (!Number.isFinite(prevOdo) || prevOdo < 0 || !Number.isFinite(newOdo) || newOdo <= prevOdo) {
+      return { ok: false, error: 'New odometer must be greater than previous odometer.' };
+    }
+
+    const expectedKmpl = Number(v.originalMileage) || Number(v.currentMileage) || 12;
+    const analysis = evaluateFuelEntry({
+      prevOdometer: prevOdo,
+      newOdometer: newOdo,
+      liters: fuel,
+      expectedKmpl
+    });
+
+    const updated = {
+      ...v.fuelLogs[idx],
+      date: (date || v.fuelLogs[idx].date).slice(0, 10),
+      slipNo: String(slipNo || '').trim() || v.fuelLogs[idx].slipNo,
+      liters: Number(fuel.toFixed(1)),
+      prevOdometer: prevOdo,
+      odometer: newOdo,
+      ...analysis,
+      notes: String(notes || '').trim() || v.fuelLogs[idx].notes
+    };
+
+    const nextLogs = v.fuelLogs.map((f, i) => (i === idx ? updated : f));
+    nextLogs.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || (Number(b.odometer) || 0) - (Number(a.odometer) || 0));
+    const maxLogOdo = nextLogs.length ? Math.max(...nextLogs.map((f) => Number(f.odometer) || 0)) : v.odometer;
+    const nextOdo = Math.max(0, maxLogOdo);
+    const recentEffs = nextLogs.filter((f) => Number(f.efficiency) > 0 && Number(f.distance) > 0).slice(0, 3).map((f) => Number(f.efficiency));
+    const nextCurrMil = recentEffs.length ? Number((recentEffs.reduce((s, x) => s + x, 0) / recentEffs.length).toFixed(1)) : v.currentMileage;
+
+    if (sb) {
+      try {
+        await sb.updateFuelLog(logId, updated);
+        await sb.updateVehicle(v.id, { odometer: nextOdo, current_mileage: nextCurrMil });
+      } catch (err) {
+        return { ok: false, error: handleMutationError(err, 'Failed to update fuel log entry.') };
+      }
+    }
+
+    v.fuelLogs = nextLogs;
+    v.odometer = nextOdo;
+    v.currentMileage = nextCurrMil;
+    v.lastUpdated = getISTDateISO(new Date());
+    addAudit('Fuel Entry Corrected', `Super Admin updated ${updated.slipNo} (${v.regNo}): ${updated.liters} L, ${updated.prevOdometer} -> ${updated.odometer} km.`);
+    persistData();
+    notify();
+    return { ok: true, entry: updated, vehicle: v };
+  }
+
+  async function deleteFuelEntry(vehicleId, logId) {
+    if (!can('deleteVehicle')) {
+      return { ok: false, error: 'Restricted: Only Super Admin can delete fuel logbook entries.' };
+    }
+    const v = getVehicleById(vehicleId);
+    if (!v) return { ok: false, error: 'Vehicle not found.' };
+    const target = (v.fuelLogs || []).find((f) => f.id === logId);
+    if (!target) return { ok: false, error: 'Fuel log entry not found.' };
+
+    const remaining = v.fuelLogs.filter((f) => f.id !== logId);
+    const maxRemainingOdo = remaining.length ? Math.max(...remaining.map((f) => Number(f.odometer) || 0)) : target.prevOdometer;
+    const nextOdo = Math.max(0, maxRemainingOdo);
+    const recentEffs = remaining.filter((f) => Number(f.efficiency) > 0 && Number(f.distance) > 0).slice(0, 3).map((f) => Number(f.efficiency));
+    const nextCurrMil = recentEffs.length
+      ? Number((recentEffs.reduce((s, x) => s + x, 0) / recentEffs.length).toFixed(1))
+      : v.originalMileage;
+
+    if (sb) {
+      try {
+        await sb.deleteFuelLog(logId);
+        await sb.updateVehicle(v.id, { odometer: nextOdo, current_mileage: nextCurrMil });
+      } catch (err) {
+        return { ok: false, error: handleMutationError(err, 'Failed to delete fuel log entry.') };
+      }
+    }
+
+    v.fuelLogs = remaining;
+    v.odometer = nextOdo;
+    v.currentMileage = nextCurrMil;
+    v.lastUpdated = getISTDateISO(new Date());
+    addAudit('Fuel Entry Deleted', `Deleted fuel slip ${target.slipNo} (${v.regNo}); odometer synced to ${nextOdo} km.`);
+    persistData();
+    notify();
+    return { ok: true, removed: target, vehicle: v };
   }
 
   function getFuelReconciliationSummary() {
@@ -883,10 +1132,10 @@
     const v = getVehicleById(id);
     if (!v) return { ok: false, error: 'Vehicle not found.' };
 
-    const todayISO = new Date().toISOString().slice(0, 10);
+    const todayISO = getISTDateISO(new Date());
     const entryDate = (date || todayISO).slice(0, 10);
     const job = {
-      id: `JC-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+      id: `JC-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 899)}`,
       date: entryDate,
       workshop: workshop.trim() || 'Police Lines MT Workshop, Ayodhya',
       work: work.trim(),
@@ -896,12 +1145,7 @@
       billFile: billFile || null
     };
 
-    const hasOtherOpenJobs = (v.maintenanceHistory || []).some((j) => j.state === 'In Progress');
-    const nextStatus = markUnderMaintenance
-      ? 'Under Maintenance'
-      : v.status === 'Under Maintenance' && !hasOtherOpenJobs
-      ? 'Active'
-      : v.status;
+    const nextStatus = markUnderMaintenance ? 'Under Maintenance' : v.status;
 
     if (sb) {
       try {
@@ -916,7 +1160,7 @@
           await sb.updateVehicle(v.id, { status: nextStatus });
         }
       } catch (err) {
-        return { ok: false, error: err.message || 'Failed to save maintenance job card.' };
+        return { ok: false, error: handleMutationError(err, 'Failed to save maintenance job card.') };
       }
     }
 
@@ -950,13 +1194,13 @@
           await sb.updateVehicle(v.id, { status: nextStatus });
         }
       } catch (err) {
-        return { ok: false, error: err.message || 'Failed to update job card status.' };
+        return { ok: false, error: handleMutationError(err, 'Failed to update job card status.') };
       }
     }
 
     job.state = 'Completed';
     v.status = nextStatus;
-    v.lastUpdated = new Date().toISOString().slice(0, 10);
+    v.lastUpdated = getISTDateISO(new Date());
     addAudit('Job Card Completed', `Marked ${job.id} (${v.regNo}) as Completed.`);
     persistData();
     notify();
@@ -972,9 +1216,25 @@
     const target = state.vehicles[idx];
     if (sb) {
       try {
+        const urlsToDelete = [];
+        ['engine', 'interior', 'exterior'].forEach((cat) => {
+          const p = target.photos && target.photos[cat];
+          if (p && p.dataUrl && !String(p.dataUrl).startsWith('data:')) urlsToDelete.push(p.dataUrl);
+        });
+        (target.maintenanceHistory || []).forEach((m) => {
+          if (m.jobCardFile && m.jobCardFile.dataUrl && !String(m.jobCardFile.dataUrl).startsWith('data:')) {
+            urlsToDelete.push(m.jobCardFile.dataUrl);
+          }
+          if (m.billFile && m.billFile.dataUrl && !String(m.billFile.dataUrl).startsWith('data:')) {
+            urlsToDelete.push(m.billFile.dataUrl);
+          }
+        });
         await sb.deleteVehicle(target.id);
+        for (const u of urlsToDelete) {
+          await sb.deleteStorageObject(u);
+        }
       } catch (err) {
-        return { ok: false, error: err.message || 'Failed to delete vehicle from database.' };
+        return { ok: false, error: handleMutationError(err, 'Failed to delete vehicle from database.') };
       }
     }
     const [removed] = state.vehicles.splice(idx, 1);
@@ -984,24 +1244,34 @@
     return { ok: true, removed };
   }
 
-  async function updateOfficerRole(rowId, newRole) {
+  async function updateOfficerRole(rowId, newRole, extra = {}) {
     if (!can('manageUsers')) {
       return { ok: false, error: 'Restricted: Only Super Admin can update officer roles.' };
     }
     const row = state.userRoles.find((u) => u.id === rowId);
     if (!row) return { ok: false, error: 'Officer record not found.' };
-    if (state.currentUser && row.email && state.currentUser.email && row.email.toLowerCase() === state.currentUser.email.toLowerCase()) {
+    const isSelf = state.currentUser && row.email && state.currentUser.email && row.email.toLowerCase() === state.currentUser.email.toLowerCase();
+    if (isSelf && newRole && newRole !== row.role) {
       return { ok: false, error: 'Cannot change your own active Super Admin role.' };
     }
+    const targetRole = newRole || row.role;
+    const cleanName = extra.officerName !== undefined ? String(extra.officerName).trim() : row.officer_name;
+    const cleanBadge = extra.badgeId !== undefined ? String(extra.badgeId).trim() : row.badge_id;
     try {
-      await sb.updateUserRoleRecord(rowId, { role: newRole });
-      row.role = newRole === 'super_admin' ? 'super_admin' : 'admin';
+      await sb.updateUserRoleRecord(rowId, {
+        role: targetRole,
+        officerName: cleanName,
+        badgeId: cleanBadge
+      });
+      row.role = targetRole === 'super_admin' ? 'super_admin' : 'admin';
       row.role_title = row.role === 'super_admin' ? 'Super Admin' : 'Admin';
-      addAudit('Updated Officer Role', `Changed role for ${row.officer_name || row.email} to ${row.role_title}.`);
+      if (cleanName) row.officer_name = cleanName;
+      if (cleanBadge) row.badge_id = cleanBadge;
+      addAudit('Updated Officer Profile', `Updated ${row.officer_name || row.email} (${row.badge_id}) — Role: ${row.role_title}.`);
       notify();
       return { ok: true, officer: row };
     } catch (err) {
-      return { ok: false, error: err.message || 'Failed to update officer role.' };
+      return { ok: false, error: handleMutationError(err, 'Failed to update officer profile.') };
     }
   }
 
@@ -1018,7 +1288,7 @@
     return { ok: true, count: rows.length };
   }
 
-  function exportFleetPDF(scope = 'filtered') {
+  async function exportFleetPDF(scope = 'filtered') {
     if (!can('exportData')) {
       return { ok: false, error: 'Permission denied.' };
     }
@@ -1026,17 +1296,25 @@
     if (!rows.length) {
       return { ok: false, error: 'No vehicles available to export.' };
     }
-    global.MTReports.downloadFleetPdfReport(rows, getKPIs(), getDeptMatrix());
-    addAudit('Fleet PDF Export', `Generated official PDF Fleet Audit Report covering ${rows.length} vehicles.`);
-    return { ok: true, count: rows.length };
+    try {
+      await global.MTReports.downloadFleetPdfReport(rows, getKPIs(), getDeptMatrix());
+      addAudit('Fleet PDF Export', `Generated official PDF Fleet Audit Report covering ${rows.length} vehicles.`);
+      return { ok: true, count: rows.length };
+    } catch (err) {
+      return { ok: false, error: (err && err.message) || 'Failed to generate Fleet PDF.' };
+    }
   }
 
-  function exportVehiclePDF(id) {
+  async function exportVehiclePDF(id) {
     const v = getVehicleById(id);
     if (!v) return { ok: false, error: 'Vehicle not found.' };
-    global.MTReports.downloadVehiclePdfReport(v);
-    addAudit('Vehicle PDF Report', `Downloaded official Vehicle History & Maintenance PDF Report for ${v.regNo}.`);
-    return { ok: true, vehicle: v };
+    try {
+      await global.MTReports.downloadVehiclePdfReport(v);
+      addAudit('Vehicle PDF Report', `Downloaded official Vehicle History & Maintenance PDF Report for ${v.regNo}.`);
+      return { ok: true, vehicle: v };
+    } catch (err) {
+      return { ok: false, error: (err && err.message) || 'Failed to generate Vehicle PDF.' };
+    }
   }
 
   function exportVehicleCSV(id) {
@@ -1045,6 +1323,32 @@
     global.MTReports.downloadVehicleRtcCsv(v);
     addAudit('Vehicle RTC/CSV Export', `Downloaded structured RTC/Excel CSV record for ${v.regNo}.`);
     return { ok: true, vehicle: v };
+  }
+
+  function exportComplianceCSV(items) {
+    if (!can('exportData')) return { ok: false, error: 'Permission denied.' };
+    const list = Array.isArray(items) ? items : getComplianceReminders(state.reminderTier, state.reminderType);
+    if (!list.length) return { ok: false, error: 'No compliance alerts to export.' };
+    global.MTReports.downloadComplianceAlertsCsv(list);
+    addAudit('Compliance CSV Export', `Exported ${list.length} compliance alerts to CSV.`);
+    return { ok: true, count: list.length };
+  }
+
+  function exportFuelCSV(items) {
+    if (!can('exportData')) return { ok: false, error: 'Permission denied.' };
+    const list = Array.isArray(items) ? items : [];
+    if (!list.length) return { ok: false, error: 'No fuel log entries to export.' };
+    global.MTReports.downloadFuelLedgerCsv(list);
+    addAudit('Fuel Ledger CSV Export', `Exported ${list.length} fuel logbook entries to CSV.`);
+    return { ok: true, count: list.length };
+  }
+
+  function exportAuditCSV(items) {
+    if (!can('viewAudit')) return { ok: false, error: 'Permission denied.' };
+    const list = Array.isArray(items) ? items : state.auditLogs;
+    if (!list.length) return { ok: false, error: 'No audit log entries to export.' };
+    global.MTReports.downloadAuditLogCsv(list);
+    return { ok: true, count: list.length };
   }
 
   loadPersistedData();
@@ -1080,6 +1384,8 @@
     updateMileageAnalysis,
     updateOperationalDetails,
     logFuelEntry,
+    updateFuelEntry,
+    deleteFuelEntry,
     getFuelReconciliationSummary,
     logMaintenanceJob,
     completeMaintenanceJob,
@@ -1087,6 +1393,10 @@
     exportFilteredCSV,
     exportFleetPDF,
     exportVehiclePDF,
-    exportVehicleCSV
+    exportVehicleCSV,
+    exportComplianceCSV,
+    exportFuelCSV,
+    exportAuditCSV,
+    recordAudit: addAudit
   };
 })(window);
