@@ -783,6 +783,27 @@
         else ui.showToast(`Downloaded RTC / CSV Register (${res.count} vehicles).`, 'success');
         return;
       }
+      const deptPdfBtn = e.target.closest('[data-dept-export-pdf]');
+      if (deptPdfBtn) {
+        const dept = deptPdfBtn.dataset.deptExportPdf;
+        deptPdfBtn.disabled = true;
+        try {
+          const res = await store.exportDepartmentPDF(dept);
+          if (!res.ok) ui.showToast(res.error, 'error');
+          else ui.showToast(`Downloaded ${dept} PDF Report (${res.count} vehicles).`, 'success');
+        } finally {
+          deptPdfBtn.disabled = false;
+        }
+        return;
+      }
+      const deptCsvBtn = e.target.closest('[data-dept-export-csv]');
+      if (deptCsvBtn) {
+        const dept = deptCsvBtn.dataset.deptExportCsv;
+        const res = store.exportDepartmentCSV(dept);
+        if (!res.ok) ui.showToast(res.error, 'error');
+        else ui.showToast(`Downloaded ${dept} RTC / CSV (${res.count} vehicles).`, 'success');
+        return;
+      }
       const expPdfBtn = e.target.closest('[data-export-vehicle-pdf]');
       if (expPdfBtn) {
         expPdfBtn.disabled = true;
@@ -804,6 +825,30 @@
       }
 
       // Admin controls
+      if (e.target.id === 'admin-add-officer-btn') {
+        ui.openAddAdminModal();
+        return;
+      }
+      if (e.target.id === 'admin-clear-demo-btn') {
+        const demoCount = (store.state.vehicles || []).filter((v) => /^VEH-\d{3}$/.test(String(v.id || ''))).length;
+        if (demoCount === 0) {
+          ui.showToast('No demo/sample fleet records remain.', 'info');
+          return;
+        }
+        ui.openConfirmModal({
+          eyebrow: 'Pre-Launch Database Cleanup',
+          title: `Clear ${demoCount} Demo/Sample Fleet Vehicles?`,
+          message: `This will permanently delete the ${demoCount} seeded demo vehicles (VEH-001 to VEH-222) and their sample maintenance, fuel, and compliance logs from Supabase so you can start clean live data entry. Any vehicles you added manually will be preserved.`,
+          confirmLabel: `Clear ${demoCount} Demo Vehicles`,
+          dangerous: true,
+          onConfirm: async () => {
+            const res = await store.clearDemoFleetData();
+            if (!res.ok) ui.showToast(res.error, 'error');
+            else ui.showToast(`Cleared ${res.count} demo/sample fleet vehicles from database.`, 'success');
+          }
+        });
+        return;
+      }
       if (e.target.id === 'admin-sync-sb-btn') {
         const res = await store.syncFromSupabase();
         if (res.ok) ui.showToast(`Refreshed ${res.count} fleet vehicle records.`, 'success');
@@ -1633,6 +1678,15 @@
         ui.closeModal();
         return;
       }
+      if (e.target.id === 'toggle-na-pwd-btn') {
+        const pwdEl = document.getElementById('na-password');
+        if (pwdEl) {
+          const isPwd = pwdEl.type === 'password';
+          pwdEl.type = isPwd ? 'text' : 'password';
+          e.target.textContent = isPwd ? 'Hide' : 'Show';
+        }
+        return;
+      }
       if (e.target.id === 'confirm-modal-ok-btn' && ui.runPendingConfirm) {
         ui.runPendingConfirm();
       }
@@ -1729,6 +1783,54 @@
           ui.showToast(`Updated status & compliance dates for ${res.vehicle.regNo}.`, 'success');
         } finally {
           if (btn) btn.disabled = false;
+        }
+        return;
+      }
+      if (e.target.id === 'add-admin-officer-form') {
+        const errBox = document.getElementById('na-modal-error');
+        const btn = document.getElementById('na-submit-btn');
+        const name = document.getElementById('na-name').value.trim();
+        const email = document.getElementById('na-email').value.trim();
+        const username = document.getElementById('na-username').value.trim();
+        const badgeId = document.getElementById('na-badge').value.trim();
+        const password = document.getElementById('na-password').value;
+
+        if (!name || !email || !email.includes('@') || !password || password.length < 8) {
+          if (errBox) {
+            errBox.textContent = 'Please enter Officer Name, valid Email, and Password (minimum 8 characters).';
+            errBox.classList.remove('hidden');
+          }
+          return;
+        }
+        if (errBox) errBox.classList.add('hidden');
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = 'Creating Admin...';
+        }
+        try {
+          const res = await store.createAdminOfficer({
+            officerName: name,
+            email,
+            username,
+            badgeId,
+            password
+          });
+          if (!res.ok) {
+            if (errBox) {
+              errBox.textContent = res.error;
+              errBox.classList.remove('hidden');
+            } else {
+              ui.showToast(res.error, 'error');
+            }
+            return;
+          }
+          ui.closeModal();
+          ui.showToast(`Created Admin account for ${res.officer.officer_name || email}.`, 'success');
+        } finally {
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = '+ Create Admin Account';
+          }
         }
         return;
       }

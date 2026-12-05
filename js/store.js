@@ -1344,6 +1344,102 @@
     }
   }
 
+  async function createAdminOfficer({ officerName, email, password, badgeId, username }) {
+    if (!can('manageUsers')) {
+      return { ok: false, error: 'Restricted: Only Super Admin can create Admin accounts.' };
+    }
+    const cleanName = String(officerName || '').trim();
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanBadge = String(badgeId || '').trim();
+    const cleanUsername = String(username || '').trim();
+    if (!cleanName) return { ok: false, error: 'Officer full name is required.' };
+    if (!cleanEmail || !cleanEmail.includes('@')) return { ok: false, error: 'Valid officer email address is required.' };
+    if (!password || String(password).length < 8) return { ok: false, error: 'Password must be at least 8 characters.' };
+
+    try {
+      let created = await sb.createAdminOfficer({
+        officerName: cleanName,
+        email: cleanEmail,
+        password: String(password),
+        badgeId: cleanBadge,
+        username: cleanUsername
+      });
+      if (Array.isArray(created)) created = created[0] || null;
+      if (sb.fetchAllUserRoles) {
+        try {
+          state.userRoles = await sb.fetchAllUserRoles();
+        } catch (_e) {
+          if (created) state.userRoles.push(created);
+        }
+      } else if (created) {
+        state.userRoles.push(created);
+      }
+      addAudit('Created Admin Account', `Created Admin account for ${cleanName} (${cleanEmail}).`);
+      notify();
+      return { ok: true, officer: created || { officer_name: cleanName, email: cleanEmail, role_title: 'Admin' } };
+    } catch (err) {
+      return { ok: false, error: handleMutationError(err, 'Failed to create Admin account.') };
+    }
+  }
+
+  async function clearDemoFleetData() {
+    if (!can('manageUsers')) {
+      return { ok: false, error: 'Restricted: Only Super Admin can clear demo fleet data.' };
+    }
+    const demoVehicles = state.vehicles.filter((v) => /^VEH-\d{3}$/.test(String(v.id || '')));
+    const urlsToDelete = [];
+    demoVehicles.forEach((target) => {
+      ['engine', 'interior', 'exterior'].forEach((cat) => {
+        const p = target.photos && target.photos[cat];
+        if (p && p.dataUrl && !String(p.dataUrl).startsWith('data:')) urlsToDelete.push(p.dataUrl);
+      });
+      (target.maintenanceHistory || []).forEach((m) => {
+        if (m.jobCardFile && m.jobCardFile.dataUrl && !String(m.jobCardFile.dataUrl).startsWith('data:')) {
+          urlsToDelete.push(m.jobCardFile.dataUrl);
+        }
+        if (m.billFile && m.billFile.dataUrl && !String(m.billFile.dataUrl).startsWith('data:')) {
+          urlsToDelete.push(m.billFile.dataUrl);
+        }
+      });
+    });
+
+    try {
+      const deletedCount = sb && sb.clearDemoFleetData ? await sb.clearDemoFleetData() : demoVehicles.length;
+      if (urlsToDelete.length && sb && sb.deleteStorageObject) {
+        await Promise.all(urlsToDelete.map((u) => sb.deleteStorageObject(u)));
+      }
+      state.vehicles = state.vehicles.filter((v) => !/^VEH-\d{3}$/.test(String(v.id || '')));
+      addAudit('Cleared Demo Fleet Data', `Removed ${deletedCount} demo/sample fleet records (${demoVehicles.length} cached locally) to prepare live entry.`);
+      persistData();
+      notify();
+      return { ok: true, count: deletedCount };
+    } catch (err) {
+      return { ok: false, error: handleMutationError(err, 'Failed to clear demo fleet records.') };
+    }
+  }
+
+  function exportDepartmentCSV(department) {
+    if (!can('exportData')) return { ok: false, error: 'Permission denied.' };
+    const rows = state.vehicles.filter((v) => v.department === department);
+    if (!rows.length) return { ok: false, error: `No vehicles registered under ${department}.` };
+    global.MTReports.downloadFleetRtcCsv(rows);
+    addAudit('Department RTC/CSV Export', `Exported ${rows.length} ${department} vehicles to RTC/CSV.`);
+    return { ok: true, count: rows.length, department };
+  }
+
+  async function exportDepartmentPDF(department) {
+    if (!can('exportData')) return { ok: false, error: 'Permission denied.' };
+    const rows = state.vehicles.filter((v) => v.department === department);
+    if (!rows.length) return { ok: false, error: `No vehicles registered under ${department}.` };
+    try {
+      await global.MTReports.downloadFleetPdfReport(rows, getKPIs(), getDeptMatrix());
+      addAudit('Department PDF Export', `Generated official PDF Fleet Report for ${department} (${rows.length} vehicles).`);
+      return { ok: true, count: rows.length, department };
+    } catch (err) {
+      return { ok: false, error: (err && err.message) || `Failed to generate ${department} PDF.` };
+    }
+  }
+
   function exportFilteredCSV(scope = 'filtered') {
     if (!can('exportData')) {
       return { ok: false, error: 'Permission denied.' };
@@ -1434,6 +1530,8 @@
     logout,
     can,
     updateOfficerRole,
+    createAdminOfficer,
+    clearDemoFleetData,
     setFilter,
     resetFilters,
     setSortBy,
@@ -1461,6 +1559,8 @@
     deleteVehicle,
     exportFilteredCSV,
     exportFleetPDF,
+    exportDepartmentCSV,
+    exportDepartmentPDF,
     exportVehiclePDF,
     exportVehicleCSV,
     exportComplianceCSV,

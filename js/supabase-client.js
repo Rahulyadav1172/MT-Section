@@ -273,6 +273,28 @@
     return rows[0];
   }
 
+  async function createAdminOfficer({ officerName, email, password, badgeId, username }) {
+    const res = await requestJSON('/rest/v1/rpc/admin_create_officer_account', {
+      method: 'POST',
+      body: JSON.stringify({
+        p_name: String(officerName || '').trim(),
+        p_email: String(email || '').trim().toLowerCase(),
+        p_password: String(password || ''),
+        p_badge_id: String(badgeId || '').trim(),
+        p_username: String(username || '').trim()
+      })
+    });
+    return res;
+  }
+
+  async function clearDemoFleetData() {
+    const count = await requestJSON('/rest/v1/rpc/admin_clear_demo_fleet_data', {
+      method: 'POST',
+      body: JSON.stringify({})
+    });
+    return Number(count) || 0;
+  }
+
   function extractStorageRef(rawUrl) {
     const s = String(rawUrl || '').trim();
     const match = s.match(/\/storage\/v1\/object\/(?:public|sign|authenticated)\/([^/]+)\/([^?]+)/);
@@ -888,6 +910,8 @@
     fetchMyUserRole,
     fetchAllUserRoles,
     updateUserRoleRecord,
+    createAdminOfficer,
+    clearDemoFleetData,
     refreshAuthSession,
     checkSchemaHealth,
     fetchFleetBundle,

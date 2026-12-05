@@ -276,6 +276,141 @@ $$;
 
 REVOKE ALL ON FUNCTION public.handle_new_auth_user() FROM PUBLIC, anon, authenticated;
 
+-- Super Admin RPC: Create a new confirmed Admin account without terminating active session
+CREATE OR REPLACE FUNCTION public.admin_create_officer_account(
+  p_name TEXT,
+  p_email TEXT,
+  p_password TEXT,
+  p_badge_id TEXT DEFAULT '',
+  p_username TEXT DEFAULT ''
+)
+RETURNS public.user_roles
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth, extensions
+AS $$
+DECLARE
+  v_email TEXT := LOWER(TRIM(COALESCE(p_email, '')));
+  v_name TEXT := TRIM(COALESCE(p_name, ''));
+  v_badge TEXT := TRIM(COALESCE(p_badge_id, ''));
+  v_uname TEXT := LOWER(TRIM(COALESCE(p_username, '')));
+  v_uid UUID := gen_random_uuid();
+  v_row public.user_roles;
+BEGIN
+  IF auth.uid() IS NULL OR public.get_my_role() <> 'super_admin' THEN
+    RAISE EXCEPTION 'Permission denied: Only Super Admin can create officer accounts.';
+  END IF;
+  IF v_name = '' THEN
+    RAISE EXCEPTION 'Officer full name is required.';
+  END IF;
+  IF v_email = '' OR POSITION('@' IN v_email) = 0 THEN
+    RAISE EXCEPTION 'Valid officer email address is required.';
+  END IF;
+  IF LENGTH(COALESCE(p_password, '')) < 8 THEN
+    RAISE EXCEPTION 'Password must be at least 8 characters.';
+  END IF;
+
+  IF v_uname = '' THEN
+    v_uname := LOWER(REGEXP_REPLACE(SPLIT_PART(v_email, '@', 1), '[^a-zA-Z0-9._-]', '_', 'g'));
+  END IF;
+  IF v_badge = '' THEN
+    v_badge := 'MTO-' || UPPER(LEFT(v_uid::TEXT, 6));
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM auth.users WHERE LOWER(email) = v_email)
+     OR EXISTS (SELECT 1 FROM public.user_roles WHERE LOWER(email) = v_email) THEN
+    RAISE EXCEPTION 'An officer account with email % already exists.', v_email;
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM public.user_roles WHERE LOWER(username) = v_uname) THEN
+    v_uname := v_uname || '_' || LEFT(v_uid::TEXT, 4);
+  END IF;
+
+  INSERT INTO auth.users (
+    instance_id,
+    id,
+    aud,
+    role,
+    email,
+    encrypted_password,
+    email_confirmed_at,
+    raw_app_meta_data,
+    raw_user_meta_data,
+    created_at,
+    updated_at,
+    confirmation_token,
+    email_change,
+    email_change_token_new,
+    recovery_token
+  ) VALUES (
+    '00000000-0000-0000-0000-000000000000',
+    v_uid,
+    'authenticated',
+    'authenticated',
+    v_email,
+    crypt(p_password, gen_salt('bf')),
+    NOW(),
+    '{"provider":"email","providers":["email"]}'::jsonb,
+    jsonb_build_object('officer_name', v_name, 'badge_id', v_badge, 'username', v_uname),
+    NOW(),
+    NOW(),
+    '',
+    '',
+    '',
+    ''
+  );
+
+  INSERT INTO auth.identities (
+    id,
+    user_id,
+    provider_id,
+    identity_data,
+    provider,
+    last_sign_in_at,
+    created_at,
+    updated_at
+  ) VALUES (
+    v_uid,
+    v_uid,
+    v_uid::TEXT,
+    jsonb_build_object('sub', v_uid::TEXT, 'email', v_email, 'email_verified', true, 'phone_verified', false),
+    'email',
+    NOW(),
+    NOW(),
+    NOW()
+  );
+
+  SELECT * INTO v_row FROM public.user_roles WHERE user_id = v_uid LIMIT 1;
+  RETURN v_row;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.admin_create_officer_account(TEXT, TEXT, TEXT, TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.admin_create_officer_account(TEXT, TEXT, TEXT, TEXT, TEXT) TO authenticated;
+
+-- Super Admin RPC: Clear seeded demo/sample fleet rows (VEH-001..VEH-222) while preserving live vehicles
+CREATE OR REPLACE FUNCTION public.admin_clear_demo_fleet_data()
+RETURNS INTEGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_deleted INTEGER := 0;
+BEGIN
+  IF auth.uid() IS NULL OR public.get_my_role() <> 'super_admin' THEN
+    RAISE EXCEPTION 'Permission denied: Only Super Admin can clear demo fleet data.';
+  END IF;
+
+  DELETE FROM public.vehicles WHERE id ~ '^VEH-[0-9]{3}$';
+  GET DIAGNOSTICS v_deleted = ROW_COUNT;
+  RETURN v_deleted;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.admin_clear_demo_fleet_data() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.admin_clear_demo_fleet_data() TO authenticated;
+
 DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users

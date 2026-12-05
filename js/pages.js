@@ -202,6 +202,39 @@
           }
         </section>
       </div>
+
+      <section class="page-card" style="margin-top:18px;">
+        <div class="page-card-head" style="margin-bottom:16px;">
+          <div style="display:flex;align-items:center;gap:10px;">
+            <img src="assets/up-police-logo.png" alt="Uttar Pradesh Police Emblem" class="up-police-logo up-police-logo-card" />
+            <div>
+              <h2 style="margin:0;">Department-Wise Quick Export</h2>
+              <p style="margin:2px 0 0;font-size:0.78rem;color:#475569;">Download dedicated PDF Audit Dossiers or RTC / Excel CSV registers per Police Wing.</p>
+            </div>
+          </div>
+        </div>
+        ${
+          store.can('exportData')
+            ? `<div class="dept-export-grid">
+                ${DEPARTMENTS.map((dept) => {
+                  const deptCount = vehicles.filter((v) => v.department === dept).length;
+                  return `
+                  <div class="dept-export-card">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                      <span class="dept-pill ${deptClass(dept)}">${escapeHTML(dept)}</span>
+                      <strong style="font-size:0.86rem;color:#0b1f3a;">${deptCount} Vehicles</strong>
+                    </div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px;">
+                      <button type="button" class="btn btn-gold btn-sm" data-dept-export-pdf="${escapeHTML(dept)}" ${deptCount === 0 ? 'disabled' : ''}>&#128196; PDF</button>
+                      <button type="button" class="btn btn-outline btn-sm" data-dept-export-csv="${escapeHTML(dept)}" ${deptCount === 0 ? 'disabled' : ''}>&#128202; CSV</button>
+                    </div>
+                  </div>
+                `;
+                }).join('')}
+              </div>`
+            : `<div style="padding:14px;color:#64748b;">Department exports are restricted for your role.</div>`
+        }
+      </section>
     `;
   }
 
@@ -490,11 +523,14 @@
             <span class="dept-pill ${deptClass(v.department)}">${escapeHTML(v.department)}</span>
             <span class="status-badge ${statusClass(v.status)}"><span class="status-dot"></span>${escapeHTML(v.status)}</span>
           </div>
-          ${
-            photos.exterior && ui.isSafeMediaUrl(photos.exterior.dataUrl, false)
-              ? `<img src="${escapeHTML(photos.exterior.dataUrl)}" alt="${escapeHTML(v.regNo)} Exterior" style="width:100%;height:140px;object-fit:cover;border-radius:8px;border:1px solid #cbd5e1;" />`
-              : renderVehicleSVG(v.vehicleType, v.department, 'large')
-          }
+          ${(() => {
+            const profilePhotoUrl = ['exterior', 'interior', 'engine']
+              .map((k) => photos[k] && photos[k].dataUrl)
+              .find((u) => u && ui.isSafeMediaUrl(u, false)) || '';
+            return profilePhotoUrl
+              ? `<img src="${escapeHTML(profilePhotoUrl)}" alt="${escapeHTML(v.regNo)} Condition Photo" style="width:100%;height:140px;object-fit:cover;border-radius:8px;border:1px solid #cbd5e1;" />`
+              : ui.renderOfficialPhotoPlaceholder(v, photoCount, 'profile');
+          })()}
           <div style="margin:12px 0 6px;">
             <span class="reg-plate" style="font-size:1rem;padding:4px 12px;"><span class="reg-plate-ind">IND</span>${escapeHTML(v.regNo)}</span>
           </div>
@@ -508,7 +544,7 @@
           <div style="display:grid;gap:8px;margin-top:10px;">
             ${canEdit ? `<a href="#/fleet/edit/${encodeURIComponent(v.id)}" class="btn btn-primary btn-sm">Edit Vehicle Details</a>` : ''}
             <button type="button" class="btn btn-outline btn-sm" data-open-ops="${escapeHTML(v.id)}">Update Status / Dates</button>
-            ${canDelete ? `<button type="button" class="btn btn-danger-outline btn-sm" data-delete-vehicle="${escapeHTML(v.id)}">Condemn / Delete Vehicle</button>` : ''}
+            ${canDelete ? `<button type="button" class="btn btn-danger-outline btn-sm" data-delete-vehicle="${escapeHTML(v.id)}">Delete / Condemn Vehicle</button>` : ''}
           </div>
         </aside>
 
@@ -987,6 +1023,39 @@
           </div>
         </section>
       </div>
+
+      <section class="page-card" style="margin-top:18px;">
+        <div class="page-card-head" style="margin-bottom:16px;">
+          <div style="display:flex;align-items:center;gap:10px;">
+            <img src="assets/up-police-logo.png" alt="Uttar Pradesh Police Emblem" class="up-police-logo up-police-logo-card" />
+            <div>
+              <h2 style="margin:0;">Department-Wise Quick Export</h2>
+              <p style="margin:2px 0 0;font-size:0.78rem;color:#475569;">Download dedicated PDF Audit Dossiers or RTC / Excel CSV registers per Police Wing.</p>
+            </div>
+          </div>
+        </div>
+        ${
+          store.can('exportData')
+            ? `<div class="dept-export-grid">
+                ${DEPARTMENTS.map((dept) => {
+                  const deptCount = vehicles.filter((v) => v.department === dept).length;
+                  return `
+                  <div class="dept-export-card">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                      <span class="dept-pill ${deptClass(dept)}">${escapeHTML(dept)}</span>
+                      <strong style="font-size:0.86rem;color:#0b1f3a;">${deptCount} Vehicles</strong>
+                    </div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px;">
+                      <button type="button" class="btn btn-gold btn-sm" data-dept-export-pdf="${escapeHTML(dept)}" ${deptCount === 0 ? 'disabled' : ''}>&#128196; PDF</button>
+                      <button type="button" class="btn btn-outline btn-sm" data-dept-export-csv="${escapeHTML(dept)}" ${deptCount === 0 ? 'disabled' : ''}>&#128202; CSV</button>
+                    </div>
+                  </div>
+                `;
+                }).join('')}
+              </div>`
+            : `<div style="padding:14px;color:#64748b;">Department exports are restricted for your role.</div>`
+        }
+      </section>
     `;
   }
 
@@ -1134,6 +1203,39 @@
           }
         </section>
       </div>
+
+      <section class="page-card" style="margin-top:18px;">
+        <div class="page-card-head" style="margin-bottom:16px;">
+          <div style="display:flex;align-items:center;gap:10px;">
+            <img src="assets/up-police-logo.png" alt="Uttar Pradesh Police Emblem" class="up-police-logo up-police-logo-card" />
+            <div>
+              <h2 style="margin:0;">Department-Wise Quick Export</h2>
+              <p style="margin:2px 0 0;font-size:0.78rem;color:#475569;">Download dedicated PDF Audit Dossiers or RTC / Excel CSV registers per Police Wing.</p>
+            </div>
+          </div>
+        </div>
+        ${
+          store.can('exportData')
+            ? `<div class="dept-export-grid">
+                ${DEPARTMENTS.map((dept) => {
+                  const deptCount = vehicles.filter((v) => v.department === dept).length;
+                  return `
+                  <div class="dept-export-card">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                      <span class="dept-pill ${deptClass(dept)}">${escapeHTML(dept)}</span>
+                      <strong style="font-size:0.86rem;color:#0b1f3a;">${deptCount} Vehicles</strong>
+                    </div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px;">
+                      <button type="button" class="btn btn-gold btn-sm" data-dept-export-pdf="${escapeHTML(dept)}" ${deptCount === 0 ? 'disabled' : ''}>&#128196; PDF</button>
+                      <button type="button" class="btn btn-outline btn-sm" data-dept-export-csv="${escapeHTML(dept)}" ${deptCount === 0 ? 'disabled' : ''}>&#128202; CSV</button>
+                    </div>
+                  </div>
+                `;
+                }).join('')}
+              </div>`
+            : `<div style="padding:14px;color:#64748b;">Department exports are restricted for your role.</div>`
+        }
+      </section>
     `;
   }
 
@@ -1179,6 +1281,7 @@
     }
     const logs = store.state.auditLogs;
     const userRoles = store.state.userRoles || [];
+    const demoCount = (store.state.vehicles || []).filter((v) => /^VEH-\d{3}$/.test(String(v.id || ''))).length;
     return `
       <div class="dashboard-split-grid" style="margin-top:0;">
         <section class="page-card">
@@ -1189,10 +1292,14 @@
             </span>
           </div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px;">
+            <button type="button" id="admin-add-officer-btn" class="btn btn-gold btn-sm">+ Add New Admin</button>
             <button type="button" id="admin-sync-sb-btn" class="btn btn-primary btn-sm" ${syncStatus.syncing ? 'disabled' : ''}>
               ${syncStatus.syncing ? 'Refreshing...' : 'Refresh Fleet Records'}
             </button>
             <button type="button" id="admin-change-pwd-btn" class="btn btn-outline btn-sm">Change My Password</button>
+            <button type="button" id="admin-clear-demo-btn" class="btn btn-danger-outline btn-sm" ${demoCount === 0 ? 'disabled title="No seeded demo vehicles remain"' : ''}>
+              Clear Demo/Sample Fleet Data (${demoCount})
+            </button>
           </div>
           ${
             userRoles.length > 0
@@ -1245,6 +1352,39 @@
           </div>
         </section>
       </div>
+
+      <section class="page-card" style="margin-top:18px;">
+        <div class="page-card-head" style="margin-bottom:16px;">
+          <div style="display:flex;align-items:center;gap:10px;">
+            <img src="assets/up-police-logo.png" alt="Uttar Pradesh Police Emblem" class="up-police-logo up-police-logo-card" />
+            <div>
+              <h2 style="margin:0;">Department-Wise Quick Export</h2>
+              <p style="margin:2px 0 0;font-size:0.78rem;color:#475569;">Download dedicated PDF Audit Dossiers or RTC / Excel CSV registers per Police Wing.</p>
+            </div>
+          </div>
+        </div>
+        ${
+          store.can('exportData')
+            ? `<div class="dept-export-grid">
+                ${DEPARTMENTS.map((dept) => {
+                  const deptCount = vehicles.filter((v) => v.department === dept).length;
+                  return `
+                  <div class="dept-export-card">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                      <span class="dept-pill ${deptClass(dept)}">${escapeHTML(dept)}</span>
+                      <strong style="font-size:0.86rem;color:#0b1f3a;">${deptCount} Vehicles</strong>
+                    </div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px;">
+                      <button type="button" class="btn btn-gold btn-sm" data-dept-export-pdf="${escapeHTML(dept)}" ${deptCount === 0 ? 'disabled' : ''}>&#128196; PDF</button>
+                      <button type="button" class="btn btn-outline btn-sm" data-dept-export-csv="${escapeHTML(dept)}" ${deptCount === 0 ? 'disabled' : ''}>&#128202; CSV</button>
+                    </div>
+                  </div>
+                `;
+                }).join('')}
+              </div>`
+            : `<div style="padding:14px;color:#64748b;">Department exports are restricted for your role.</div>`
+        }
+      </section>
     `;
   }
 

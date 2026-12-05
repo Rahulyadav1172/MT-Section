@@ -137,6 +137,19 @@
     if (roleEl) roleEl.textContent = user.title;
   }
 
+  function renderOfficialPhotoPlaceholder(v, photoCount = 0, variant = 'card') {
+    const isProfile = variant === 'profile';
+    return `
+      <div class="official-photo-placeholder ${isProfile ? 'is-profile' : ''}">
+        <div class="official-placeholder-crest">
+          <img src="assets/up-police-logo.png" alt="" aria-hidden="true" />
+        </div>
+        <div class="official-placeholder-badge">${photoCount}/3 Photos Uploaded</div>
+        <div class="official-placeholder-sub">${isProfile ? 'Upload Engine, Interior & Exterior photos' : escapeHTML(v.vehicleType || 'Fleet Unit')}</div>
+      </div>
+    `;
+  }
+
   // ==================== SHARED CATALOG RENDERERS ====================
   function renderVehicleGrid(vehicles) {
     return `
@@ -147,10 +160,12 @@
             const mil = evaluateMileage(v);
             const photos = v.photos || {};
             const photoCount = ['engine', 'interior', 'exterior'].filter((k) => Boolean(photos[k])).length;
-            const extUrl = photos.exterior && isSafeMediaUrl(photos.exterior.dataUrl, false) ? photos.exterior.dataUrl : '';
-            const mediaPreview = extUrl
-              ? `<img src="${escapeHTML(extUrl)}" alt="${escapeHTML(v.regNo)} Exterior" class="card-real-photo" />`
-              : renderVehicleSVG(v.vehicleType, v.department, 'card');
+            const previewUrl = ['exterior', 'interior', 'engine']
+              .map((k) => photos[k] && photos[k].dataUrl)
+              .find((u) => u && isSafeMediaUrl(u, false)) || '';
+            const mediaPreview = previewUrl
+              ? `<img src="${escapeHTML(previewUrl)}" alt="${escapeHTML(v.regNo)} Photo" class="card-real-photo" />`
+              : renderOfficialPhotoPlaceholder(v, photoCount, 'card');
             return `
             <article class="vehicle-card ${mil.isPoorPerforming ? 'flagged-poor-perf' : ''}">
               <div class="vehicle-card-media">
@@ -864,6 +879,52 @@
     });
   }
 
+  function openAddAdminModal() {
+    openModal({
+      eyebrow: 'Super Admin • User Management',
+      title: 'Create New Admin Account',
+      bodyHTML: `
+        <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px;margin-bottom:14px;font-size:0.78rem;color:#334155;">
+          New officers receive <strong>Admin</strong> permissions (vehicle registry, fuel &amp; maintenance logs, compliance updates, and reports). Vehicle deletion, audit logs, and user management remain restricted to Super Admin.
+        </div>
+        <form id="add-admin-officer-form" novalidate>
+          <div class="form-group">
+            <label for="na-name">Officer Full Name</label>
+            <input type="text" id="na-name" placeholder="e.g., Insp. Rajesh Kumar (MTO)" required />
+          </div>
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="na-email">Official Email</label>
+              <input type="email" id="na-email" autocomplete="off" placeholder="e.g., mto2@ayodhyapolice.in" required />
+            </div>
+            <div class="form-group">
+              <label for="na-username">Officer ID / Username (Optional)</label>
+              <input type="text" id="na-username" autocomplete="off" placeholder="e.g., mto_ayodhya_2" />
+            </div>
+          </div>
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="na-badge">Badge / PNO ID (Optional)</label>
+              <input type="text" id="na-badge" placeholder="e.g., MTO-AYD-02" />
+            </div>
+            <div class="form-group">
+              <label for="na-password">Temporary Password (min 8 chars)</label>
+              <div class="password-input-wrap">
+                <input type="password" id="na-password" autocomplete="new-password" placeholder="Minimum 8 characters" minlength="8" required />
+                <button type="button" id="toggle-na-pwd-btn" class="icon-btn-inline" aria-label="Show password">Show</button>
+              </div>
+            </div>
+          </div>
+          <div id="na-modal-error" class="form-error hidden" role="alert"></div>
+          <div class="modal-actions-bar">
+            <button type="button" class="btn btn-outline btn-sm" id="cancel-modal-btn">Cancel</button>
+            <button type="submit" id="na-submit-btn" class="btn btn-gold btn-sm">+ Create Admin Account</button>
+          </div>
+        </form>
+      `
+    });
+  }
+
   function openFuelEditModal(vehicleId, logId) {
     const v = store.getVehicleById(vehicleId);
     if (!v) return;
@@ -919,6 +980,7 @@
     docSummaryBadge,
     renderShellChrome,
     renderVehicleGrid,
+    renderOfficialPhotoPlaceholder,
     renderRegisterTable,
     renderPaginationHTML,
     renderConditionPhotoCards,
@@ -941,6 +1003,7 @@
     openOperationalUpdateModal,
     openChangePasswordModal,
     openEditOfficerModal,
+    openAddAdminModal,
     openFuelEditModal,
     showToast
   };
