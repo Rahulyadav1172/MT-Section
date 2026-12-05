@@ -688,6 +688,37 @@
     });
   }
 
+  function openChangePasswordModal() {
+    const user = store.state.currentUser;
+    if (!user) return;
+    openModal({
+      eyebrow: 'Officer Security & Credentials',
+      title: `${user.officerName} (${user.title})`,
+      bodyHTML: `
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;margin-bottom:16px;font-size:0.82rem;color:#334155;display:grid;gap:4px;">
+          <div><strong>Email:</strong> ${escapeHTML(user.email || '-')}</div>
+          <div><strong>Badge / Officer ID:</strong> ${escapeHTML(user.badgeId || '-')}</div>
+          <div><strong>Assigned Role:</strong> ${escapeHTML(user.title)}</div>
+        </div>
+        <form id="change-password-modal-form" novalidate>
+          <div class="form-group">
+            <label for="cp-new-password">New Password</label>
+            <input type="password" id="cp-new-password" autocomplete="new-password" placeholder="Minimum 6 characters" minlength="6" required />
+          </div>
+          <div class="form-group">
+            <label for="cp-confirm-password">Confirm New Password</label>
+            <input type="password" id="cp-confirm-password" autocomplete="new-password" placeholder="Re-enter New Password" minlength="6" required />
+          </div>
+          <div id="cp-modal-error" class="form-error hidden" role="alert"></div>
+          <div class="modal-actions-bar">
+            <button type="button" class="btn btn-outline btn-sm" id="cancel-modal-btn">Cancel</button>
+            <button type="submit" id="cp-submit-btn" class="btn btn-primary btn-sm">Update Password</button>
+          </div>
+        </form>
+      `
+    });
+  }
+
   function showToast(message, variant = 'info') {
     const stack = document.getElementById('toast-container');
     const el = document.createElement('div');
@@ -723,6 +754,7 @@
     openPhotoLightbox,
     openAttachmentViewer,
     openOperationalUpdateModal,
+    openChangePasswordModal,
     showToast
   };
 })(window);

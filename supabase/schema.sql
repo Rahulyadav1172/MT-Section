@@ -176,6 +176,63 @@ $$;
 REVOKE ALL ON FUNCTION public.resolve_officer_email(TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.resolve_officer_email(TEXT) TO anon, authenticated;
 
+-- Auto-link / provision public.user_roles whenever a user is created in Supabase Auth
+CREATE OR REPLACE FUNCTION public.handle_new_auth_user()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_role TEXT;
+  v_username TEXT;
+  v_officer_name TEXT;
+  v_badge_id TEXT;
+BEGIN
+  -- If pre-seeded by email in user_roles, attach the auth user_id
+  UPDATE public.user_roles
+  SET user_id = NEW.id
+  WHERE LOWER(email) = LOWER(NEW.email)
+    AND (user_id IS NULL OR user_id = NEW.id);
+
+  IF FOUND THEN
+    RETURN NEW;
+  END IF;
+
+  -- Assign 'super_admin' to the very first user, otherwise respect metadata or default to 'admin'
+  IF (SELECT COUNT(*) FROM public.user_roles) = 0 THEN
+    v_role := 'super_admin';
+  ELSIF LOWER(COALESCE(NEW.raw_user_meta_data->>'role', '')) = 'super_admin' THEN
+    v_role := 'super_admin';
+  ELSE
+    v_role := 'admin';
+  END IF;
+
+  v_username := COALESCE(NULLIF(TRIM(NEW.raw_user_meta_data->>'username'), ''), SPLIT_PART(NEW.email, '@', 1));
+  v_officer_name := COALESCE(NULLIF(TRIM(NEW.raw_user_meta_data->>'officer_name'), ''), v_username);
+  v_badge_id := COALESCE(NULLIF(TRIM(NEW.raw_user_meta_data->>'badge_id'), ''), UPPER(v_role) || '-' || LEFT(NEW.id::TEXT, 6));
+
+  INSERT INTO public.user_roles (user_id, email, username, role, role_title, officer_name, badge_id)
+  VALUES (
+    NEW.id,
+    NEW.email,
+    v_username,
+    v_role,
+    CASE WHEN v_role = 'super_admin' THEN 'Super Admin' ELSE 'Admin' END,
+    v_officer_name,
+    v_badge_id
+  )
+  ON CONFLICT (email) DO UPDATE SET user_id = EXCLUDED.user_id;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+CREATE TRIGGER on_auth_user_created
+  AFTER INSERT ON auth.users
+  FOR EACH ROW EXECUTE FUNCTION public.handle_new_auth_user();
+
 CREATE OR REPLACE FUNCTION public.touch_updated_at()
 RETURNS TRIGGER
 LANGUAGE plpgsql

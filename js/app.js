@@ -15,6 +15,7 @@
   let currentRoute = '/dashboard';
   let lastFormRouteKey = null;
   let gpsStreamTimer = null;
+  let recoveryAccessToken = null;
 
   function parseRoute() {
     const raw = (window.location.hash || '#/dashboard').replace(/^#/, '');
@@ -212,16 +213,64 @@
     });
   }
 
+  function setAuthCardMode(mode) {
+    const loginForm = document.getElementById('login-form');
+    const resetForm = document.getElementById('reset-request-form');
+    const recoveryForm = document.getElementById('recovery-update-form');
+    const loginErr = document.getElementById('login-error');
+    const resetStatus = document.getElementById('reset-request-status');
+    const recoveryStatus = document.getElementById('recovery-update-status');
+
+    loginForm.classList.toggle('hidden', mode !== 'login');
+    resetForm.classList.toggle('hidden', mode !== 'forgot');
+    recoveryForm.classList.toggle('hidden', mode !== 'recovery');
+
+    [loginErr, resetStatus, recoveryStatus].forEach((el) => {
+      if (el) el.classList.add('hidden');
+    });
+  }
+
   function setupLoginHandlers() {
     const usernameInput = document.getElementById('login-username');
     const passwordInput = document.getElementById('login-password');
     const submitBtn = document.getElementById('login-submit-btn');
     const errorBox = document.getElementById('login-error');
 
+    const resetIdentInput = document.getElementById('reset-ident');
+    const resetStatusBox = document.getElementById('reset-request-status');
+    const resetBtn = document.getElementById('reset-request-btn');
+
+    const recNewPwd = document.getElementById('recovery-new-password');
+    const recConfirmPwd = document.getElementById('recovery-confirm-password');
+    const recStatusBox = document.getElementById('recovery-update-status');
+    const recBtn = document.getElementById('recovery-submit-btn');
+
     document.getElementById('toggle-password-btn').addEventListener('click', (e) => {
       const isPwd = passwordInput.type === 'password';
       passwordInput.type = isPwd ? 'text' : 'password';
       e.currentTarget.textContent = isPwd ? 'Hide' : 'Show';
+    });
+
+    document.getElementById('toggle-recovery-pwd-btn').addEventListener('click', (e) => {
+      const isPwd = recNewPwd.type === 'password';
+      recNewPwd.type = isPwd ? 'text' : 'password';
+      e.currentTarget.textContent = isPwd ? 'Hide' : 'Show';
+    });
+
+    document.getElementById('forgot-password-link').addEventListener('click', () => {
+      resetIdentInput.value = usernameInput.value.trim();
+      setAuthCardMode('forgot');
+      resetIdentInput.focus();
+    });
+
+    document.getElementById('back-to-login-btn').addEventListener('click', () => {
+      setAuthCardMode('login');
+      usernameInput.focus();
+    });
+
+    document.getElementById('recovery-back-btn').addEventListener('click', () => {
+      recoveryAccessToken = null;
+      setAuthCardMode('login');
     });
 
     document.getElementById('login-form').addEventListener('submit', async (e) => {
@@ -258,6 +307,72 @@
         submitBtn.textContent = 'Sign In';
       }
     });
+
+    document.getElementById('reset-request-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const ident = resetIdentInput.value.trim();
+      if (!ident) {
+        resetStatusBox.className = 'form-error';
+        resetStatusBox.textContent = 'Please enter your registered Officer ID or Email.';
+        return;
+      }
+
+      resetStatusBox.classList.add('hidden');
+      resetBtn.disabled = true;
+      resetBtn.textContent = 'Sending Reset Link...';
+
+      try {
+        const sb = global.MTSupabase;
+        if (!sb) throw new Error('Supabase client not loaded.');
+        const { email } = await sb.requestPasswordReset(ident);
+        resetStatusBox.className = 'form-success';
+        resetStatusBox.textContent = `Password reset link sent to ${email}. Check your inbox and open the link to set a new password.`;
+      } catch (err) {
+        resetStatusBox.className = 'form-error';
+        resetStatusBox.textContent = err.message || 'Could not send password reset email.';
+      } finally {
+        resetBtn.disabled = false;
+        resetBtn.textContent = 'Send Password Reset Link';
+      }
+    });
+
+    document.getElementById('recovery-update-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const newPwd = recNewPwd.value;
+      const confirmPwd = recConfirmPwd.value;
+      if (!newPwd || newPwd.length < 6) {
+        recStatusBox.className = 'form-error';
+        recStatusBox.textContent = 'Password must be at least 6 characters.';
+        return;
+      }
+      if (newPwd !== confirmPwd) {
+        recStatusBox.className = 'form-error';
+        recStatusBox.textContent = 'Passwords do not match. Please re-enter.';
+        return;
+      }
+
+      recStatusBox.classList.add('hidden');
+      recBtn.disabled = true;
+      recBtn.textContent = 'Updating Password...';
+
+      try {
+        const sb = global.MTSupabase;
+        if (!sb) throw new Error('Supabase client not loaded.');
+        await sb.updateUserPassword(newPwd, recoveryAccessToken);
+        recoveryAccessToken = null;
+        recNewPwd.value = '';
+        recConfirmPwd.value = '';
+        recStatusBox.className = 'form-success';
+        recStatusBox.textContent = 'Password updated successfully! You can now sign in with your new password.';
+        setTimeout(() => setAuthCardMode('login'), 1800);
+      } catch (err) {
+        recStatusBox.className = 'form-error';
+        recStatusBox.textContent = err.message || 'Failed to update password. The recovery link may have expired.';
+      } finally {
+        recBtn.disabled = false;
+        recBtn.textContent = 'Update Password';
+      }
+    });
   }
 
   function setupShellHandlers() {
@@ -281,6 +396,10 @@
       if (e.target.closest('.sidebar-link')) {
         closeDrawer();
       }
+    });
+
+    document.getElementById('topbar-user-chip').addEventListener('click', () => {
+      ui.openChangePasswordModal();
     });
 
     document.getElementById('logout-btn').addEventListener('click', () => {
@@ -436,6 +555,10 @@
         const res = await store.syncFromSupabase();
         if (res.ok) ui.showToast(`Synced ${res.count} vehicles from Supabase PostgreSQL.`, 'success');
         else ui.showToast(res.error || 'Sync failed.', 'error');
+        return;
+      }
+      if (e.target.id === 'admin-change-pwd-btn') {
+        ui.openChangePasswordModal();
         return;
       }
 
@@ -844,8 +967,43 @@
       }
     });
 
-    modalRoot.addEventListener('submit', (e) => {
+    modalRoot.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (e.target.id === 'change-password-modal-form') {
+        const newPwd = document.getElementById('cp-new-password').value;
+        const confirmPwd = document.getElementById('cp-confirm-password').value;
+        const errBox = document.getElementById('cp-modal-error');
+        const btn = document.getElementById('cp-submit-btn');
+
+        if (!newPwd || newPwd.length < 6) {
+          errBox.textContent = 'Password must be at least 6 characters.';
+          errBox.classList.remove('hidden');
+          return;
+        }
+        if (newPwd !== confirmPwd) {
+          errBox.textContent = 'Passwords do not match.';
+          errBox.classList.remove('hidden');
+          return;
+        }
+
+        errBox.classList.add('hidden');
+        btn.disabled = true;
+        btn.textContent = 'Updating...';
+        try {
+          const sb = global.MTSupabase;
+          if (!sb) throw new Error('Supabase client not loaded.');
+          await sb.updateUserPassword(newPwd);
+          ui.closeModal();
+          ui.showToast('Password updated in Supabase Auth.', 'success');
+        } catch (err) {
+          errBox.textContent = err.message || 'Could not update password.';
+          errBox.classList.remove('hidden');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = 'Update Password';
+        }
+        return;
+      }
       if (e.target.id === 'ops-update-form') {
         const vid = e.target.dataset.vehicleId;
         const res = store.updateOperationalDetails(vid, {
@@ -895,6 +1053,19 @@
     setupPageContentHandlers();
     setupModalHandlers();
     startGpsStreamLoop();
+
+    const recovery = global.MTSupabase && global.MTSupabase.parseRecoveryHash();
+    if (recovery) {
+      recoveryAccessToken = recovery.accessToken;
+      if (store.state.currentUser) {
+        store.logout();
+      }
+      if (global.history && global.history.replaceState) {
+        global.history.replaceState(null, '', '#/');
+      }
+      setAuthCardMode('recovery');
+    }
+
     store.subscribe(() => renderCurrentRoute());
     renderCurrentRoute();
     store.initSupabaseConnection();

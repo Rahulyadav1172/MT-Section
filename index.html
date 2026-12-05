@@ -28,7 +28,10 @@
           </div>
 
           <div class="form-group">
-            <label for="login-password">Password</label>
+            <div class="form-label-row">
+              <label for="login-password">Password</label>
+              <button type="button" id="forgot-password-link" class="login-text-link">Forgot Password?</button>
+            </div>
             <div class="password-input-wrap">
               <input type="password" id="login-password" autocomplete="current-password" placeholder="Enter Password" required />
               <button type="button" id="toggle-password-btn" class="icon-btn-inline" aria-label="Show password">Show</button>
@@ -40,6 +43,45 @@
           <button type="submit" id="login-submit-btn" class="btn btn-primary btn-block btn-lg">
             Sign In
           </button>
+        </form>
+
+        <!-- Forgot Password Request Form -->
+        <form id="reset-request-form" class="hidden" novalidate>
+          <p class="login-reset-intro">Enter your registered Officer ID or Email to receive a secure Supabase password reset link.</p>
+          <div class="form-group">
+            <label for="reset-ident">Officer ID / Email</label>
+            <input type="text" id="reset-ident" autocomplete="username" placeholder="Enter Officer ID or Email" required />
+          </div>
+          <div id="reset-request-status" class="form-error hidden" role="alert"></div>
+          <button type="submit" id="reset-request-btn" class="btn btn-primary btn-block btn-lg">
+            Send Password Reset Link
+          </button>
+          <div class="login-back-row">
+            <button type="button" id="back-to-login-btn" class="login-text-link">&larr; Back to Sign In</button>
+          </div>
+        </form>
+
+        <!-- Complete Password Reset (From Supabase Email Recovery Link) -->
+        <form id="recovery-update-form" class="hidden" novalidate>
+          <p class="login-reset-intro">Verified recovery session. Set a new password for your Ayodhya Police MT account.</p>
+          <div class="form-group">
+            <label for="recovery-new-password">New Password</label>
+            <div class="password-input-wrap">
+              <input type="password" id="recovery-new-password" autocomplete="new-password" placeholder="Minimum 6 characters" minlength="6" required />
+              <button type="button" id="toggle-recovery-pwd-btn" class="icon-btn-inline" aria-label="Show new password">Show</button>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="recovery-confirm-password">Confirm New Password</label>
+            <input type="password" id="recovery-confirm-password" autocomplete="new-password" placeholder="Re-enter New Password" minlength="6" required />
+          </div>
+          <div id="recovery-update-status" class="form-error hidden" role="alert"></div>
+          <button type="submit" id="recovery-submit-btn" class="btn btn-primary btn-block btn-lg">
+            Update Password
+          </button>
+          <div class="login-back-row">
+            <button type="button" id="recovery-back-btn" class="login-text-link">&larr; Back to Sign In</button>
+          </div>
         </form>
       </div>
     </main>
@@ -124,13 +166,13 @@
         </div>
 
         <div class="topbar-right">
-          <div class="topbar-user-chip">
+          <button type="button" id="topbar-user-chip" class="topbar-user-chip" title="Account & Change Password">
             <span id="user-avatar-initials" class="user-avatar-sm">SA</span>
             <div class="topbar-user-text">
               <span id="user-name-label" class="topbar-user-name">SSP Ayodhya</span>
               <span id="user-role-label" class="topbar-role-badge">Super Admin</span>
             </div>
-          </div>
+          </button>
           <button type="button" id="logout-btn" class="btn btn-outline btn-sm">Logout</button>
         </div>
       </header>

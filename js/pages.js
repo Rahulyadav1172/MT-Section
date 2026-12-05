@@ -850,6 +850,7 @@
             <button type="button" id="admin-sync-sb-btn" class="btn btn-primary btn-sm" ${syncStatus.syncing ? 'disabled' : ''}>
               ${syncStatus.syncing ? 'Syncing...' : 'Sync Live from Supabase'}
             </button>
+            <button type="button" id="admin-change-pwd-btn" class="btn btn-outline btn-sm">Change My Password</button>
           </div>
           ${
             userRoles.length > 0

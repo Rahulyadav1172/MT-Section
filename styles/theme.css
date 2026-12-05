@@ -450,6 +450,56 @@ button, input, select, textarea {
   font-weight: 600;
 }
 
+.form-success {
+  margin-bottom: 12px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  color: #166534;
+  font-size: 0.83rem;
+  font-weight: 600;
+}
+
+.form-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.form-label-row label {
+  margin-bottom: 0;
+}
+
+.login-text-link {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--navy-700);
+  cursor: pointer;
+}
+
+.login-text-link:hover {
+  color: var(--gold-600);
+  text-decoration: underline;
+}
+
+.login-reset-intro {
+  margin: 0 0 16px;
+  font-size: 0.83rem;
+  line-height: 1.45;
+  color: var(--slate-600);
+  text-align: center;
+}
+
+.login-back-row {
+  margin-top: 14px;
+  text-align: center;
+}
+
 /* ==================== TOP UTILITY & HEADER (AMAZON / GEM STYLE) ==================== */
 .top-utility-strip {
   background: var(--navy-950);
@@ -3029,6 +3079,14 @@ button, input, select, textarea {
   border-radius: 999px;
   background: var(--slate-100);
   border: 1px solid var(--slate-200);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+
+.topbar-user-chip:hover {
+  border-color: var(--gold-500);
+  background: var(--white);
 }
 
 .user-avatar-sm {

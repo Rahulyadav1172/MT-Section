@@ -117,6 +117,49 @@
     return data;
   }
 
+  async function requestPasswordReset(ident) {
+    const email = await resolveLoginEmail(ident);
+    const redirectTo =
+      global.location && /^https?:/.test(global.location.protocol)
+        ? `${global.location.origin}${global.location.pathname}`
+        : '';
+    const path = redirectTo
+      ? `/auth/v1/recover?redirect_to=${encodeURIComponent(redirectTo)}`
+      : '/auth/v1/recover';
+    await requestJSON(path, {
+      method: 'POST',
+      body: JSON.stringify({ email })
+    });
+    return { email };
+  }
+
+  async function updateUserPassword(newPassword, overrideAccessToken = null) {
+    const token = overrideAccessToken || (authSession && authSession.access_token);
+    if (!token) throw new Error('Active session or recovery token required to update password.');
+    const data = await requestJSON('/auth/v1/user', {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({ password: String(newPassword || '') })
+    });
+    return data;
+  }
+
+  function parseRecoveryHash() {
+    const rawHash = String((global.location && global.location.hash) || '').replace(/^#/, '');
+    if (!rawHash || !rawHash.includes('type=recovery')) return null;
+    const params = new URLSearchParams(rawHash);
+    const type = params.get('type');
+    const accessToken = params.get('access_token');
+    if (type !== 'recovery' || !accessToken) return null;
+    return {
+      type,
+      accessToken,
+      refreshToken: params.get('refresh_token') || ''
+    };
+  }
+
   async function signOut() {
     try {
       if (authSession && authSession.access_token) {
@@ -450,6 +493,9 @@
     getConfig,
     getSession: () => authSession,
     signInWithPassword,
+    requestPasswordReset,
+    updateUserPassword,
+    parseRecoveryHash,
     signOut,
     fetchMyUserRole,
     fetchAllUserRoles,
