@@ -858,9 +858,7 @@
     insertAuditLog,
     uploadVehiclePhoto,
     uploadRepairBill,
-    deleteStorageObject
-  };
-    uploadRepairBill,
+    deleteStorageObject,
     vehicleToDbPayload
   };
 })(window);
