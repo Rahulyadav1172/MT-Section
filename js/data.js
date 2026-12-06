@@ -5,6 +5,8 @@
 (function (global) {
   'use strict';
 
+  const L = (en, hi) => (global.MTI18n && global.MTI18n.isHi() && hi !== undefined ? hi : en);
+
   const DEPARTMENTS = ['Civil Police', 'Traffic Police', 'UP 112 (PRV)'];
   const VEHICLE_TYPES = ['Heavy', 'Medium', 'Light (Small)', 'Two-Wheeler (Motorcycle)'];
   const FUEL_TYPES = ['Diesel', 'Petrol'];
@@ -274,7 +276,10 @@
         varianceLiters: Number(fuel.toFixed(1)),
         variancePct: 100,
         reconciliationStatus: 'Discrepancy',
-        reason: 'Odometer did not advance beyond previous reading (check logbook/meter).'
+        reason: L(
+          'Odometer did not advance beyond previous reading (check logbook/meter).',
+          'ओडोमीटर पिछली रीडिंग से आगे नहीं बढ़ा (लॉगबुक/मीटर जांचें)।'
+        )
       };
     }
 
@@ -284,16 +289,25 @@
     const variancePct = Number((((fuel - expectedLiters) / Math.max(0.1, expectedLiters)) * 100).toFixed(1));
 
     let reconciliationStatus = 'Verified';
-    let reason = 'Fuel issued aligns with distance traveled.';
+    let reason = L('Fuel issued aligns with distance traveled.', 'जारी ईंधन तय दूरी के अनुरूप है।');
     if (variancePct >= 28 || efficiency < baseline * 0.72) {
       reconciliationStatus = 'Discrepancy';
-      reason = `Excess fuel issued (+${varianceLiters} L / ${variancePct}% above expected) — suspected misuse or leakage.`;
+      reason = L(
+        `Excess fuel issued (+${varianceLiters} L / ${variancePct}% above expected) — suspected misuse or leakage.`,
+        `अधिक ईंधन जारी (+${varianceLiters} L / अनुमान से ${variancePct}% अधिक) — दुरुपयोग या रिसाव की जांच करें।`
+      );
     } else if (variancePct >= 15) {
       reconciliationStatus = 'Minor Variance';
-      reason = `Fuel usage ${variancePct}% above baseline; monitor next trip.`;
+      reason = L(
+        `Fuel usage ${variancePct}% above baseline; monitor next trip.`,
+        `ईंधन खपत सामान्य स्तर से ${variancePct}% अधिक; अगली ड्यूटी पर निगरानी रखें।`
+      );
     } else if (variancePct <= -40) {
       reconciliationStatus = 'Minor Variance';
-      reason = `Fuel logged (${variancePct}% vs expected) is unusually low for distance traveled — verify top-up or odometer.`;
+      reason = L(
+        `Fuel logged (${variancePct}% vs expected) is unusually low for distance traveled — verify top-up or odometer.`,
+        `दूरी की तुलना में दर्ज ईंधन (${variancePct}%) काफी कम है — टैंक टॉप-अप या ओडोमीटर जांचें।`
+      );
     }
 
     return {
@@ -320,7 +334,11 @@
     const isPoorPerforming = dropPct >= thresholdPct;
     const unitLabel = 'km/L';
     const varianceLabel =
-      dropPct > 0 ? `-${dropPct}% drop` : dropPct < 0 ? `+${Math.abs(dropPct)}% better` : '0% variance';
+      dropPct > 0
+        ? L(`-${dropPct}% drop`, `-${dropPct}% कम`)
+        : dropPct < 0
+        ? L(`+${Math.abs(dropPct)}% better`, `+${Math.abs(dropPct)}% बेहतर`)
+        : L('0% variance', '0% अंतर');
 
     return {
       original,
@@ -335,13 +353,13 @@
   }
 
   function formatDaysLeftBadge(dateISO, refDate = new Date()) {
-    if (!dateISO) return { daysLeft: null, text: 'Not set', cls: 'is-warn' };
+    if (!dateISO) return { daysLeft: null, text: L('Not set', 'सेट नहीं'), cls: 'is-warn' };
     const daysLeft = daysBetweenISO(dateISO, refDate);
-    if (Number.isNaN(daysLeft)) return { daysLeft: null, text: 'Invalid date', cls: 'is-exp' };
-    if (daysLeft < 0) return { daysLeft, text: `Expired ${Math.abs(daysLeft)}d ago`, cls: 'is-exp' };
-    if (daysLeft === 0) return { daysLeft, text: 'Due Today', cls: 'is-exp' };
-    if (daysLeft <= 30) return { daysLeft, text: `${daysLeft}d left`, cls: 'is-warn' };
-    return { daysLeft, text: `${daysLeft}d left`, cls: 'is-ok' };
+    if (Number.isNaN(daysLeft)) return { daysLeft: null, text: L('Invalid date', 'अमान्य तिथि'), cls: 'is-exp' };
+    if (daysLeft < 0) return { daysLeft, text: L(`Expired ${Math.abs(daysLeft)}d ago`, `${Math.abs(daysLeft)} दिन पहले समाप्त`), cls: 'is-exp' };
+    if (daysLeft === 0) return { daysLeft, text: L('Due Today', 'आज देय'), cls: 'is-exp' };
+    if (daysLeft <= 30) return { daysLeft, text: L(`${daysLeft}d left`, `${daysLeft} दिन शेष`), cls: 'is-warn' };
+    return { daysLeft, text: L(`${daysLeft}d left`, `${daysLeft} दिन शेष`), cls: 'is-ok' };
   }
 
   global.MTData = {

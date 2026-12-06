@@ -7,12 +7,16 @@
 
   const { evaluateVehicleDocs, evaluateMileage, formatDaysLeftBadge, getISTDateISO, addDaysISO } = global.MTData;
   const store = global.MTStore;
+  const i18n = global.MTI18n;
+  const { L, tDept, tType, tStatus, tFuelStatus, tJobState, tRoleTitle } = i18n;
 
-  const PHOTO_CATEGORIES = [
-    { key: 'engine', label: 'Engine Condition', badge: 'Engine', hint: 'No photo' },
-    { key: 'interior', label: 'Interior Condition', badge: 'Interior', hint: 'No photo' },
-    { key: 'exterior', label: 'Exterior Condition', badge: 'Exterior', hint: 'No photo' }
-  ];
+  function getPhotoCategories() {
+    return [
+      { key: 'engine', label: L('Engine Condition', 'इंजन की स्थिति'), badge: L('Engine', 'इंजन'), hint: L('No photo', 'फोटो नहीं') },
+      { key: 'interior', label: L('Interior Condition', 'इंटीरियर की स्थिति'), badge: L('Interior', 'इंटीरियर'), hint: L('No photo', 'फोटो नहीं') },
+      { key: 'exterior', label: L('Exterior Condition', 'बाहरी स्थिति'), badge: L('Exterior', 'बाहरी'), hint: L('No photo', 'फोटो नहीं') }
+    ];
+  }
 
   let draftFormPhotos = { engine: null, interior: null, exterior: null };
 
@@ -85,18 +89,24 @@
     if (evalDocs.overallHealth === 'expired') {
       return {
         cls: 'doc-expired',
-        text: `${evalDocs.expiredCount} Document Expired (${Math.abs(evalDocs.minDays)}d overdue)`
+        text: L(
+          `${evalDocs.expiredCount} Document Expired (${Math.abs(evalDocs.minDays)}d overdue)`,
+          `${evalDocs.expiredCount} दस्तावेज़ समाप्त (${Math.abs(evalDocs.minDays)} दिन देय)`
+        )
       };
     }
     if (evalDocs.overallHealth === 'expiring') {
       return {
         cls: 'doc-warn',
-        text: `Expiring in ${evalDocs.minDays} day${evalDocs.minDays === 1 ? '' : 's'}`
+        text: L(
+          `Expiring in ${evalDocs.minDays} day${evalDocs.minDays === 1 ? '' : 's'}`,
+          `${evalDocs.minDays} दिन में समाप्त`
+        )
       };
     }
     return {
       cls: 'doc-ok',
-      text: 'All Docs Valid'
+      text: L('All Docs Valid', 'सभी दस्तावेज़ वैध')
     };
   }
 
@@ -138,7 +148,7 @@
     const roleEl = document.getElementById('user-role-label');
     if (initialsEl) initialsEl.textContent = user.initials;
     if (nameEl) nameEl.textContent = user.officerName;
-    if (roleEl) roleEl.textContent = user.title;
+    if (roleEl) roleEl.textContent = tRoleTitle(user.title);
   }
 
   function renderOfficialPhotoPlaceholder(v, photoCount = 0, variant = 'card') {
@@ -148,8 +158,8 @@
         <div class="official-placeholder-crest">
           <img src="assets/up-police-logo.png" alt="" aria-hidden="true" />
         </div>
-        <div class="official-placeholder-badge">${photoCount}/3 Photos Uploaded</div>
-        <div class="official-placeholder-sub">${isProfile ? 'Upload Engine, Interior & Exterior photos' : escapeHTML(v.vehicleType || 'Fleet Unit')}</div>
+        <div class="official-placeholder-badge">${L(`${photoCount}/3 Photos Uploaded`, `${photoCount}/3 फोटो अपलोड`)}</div>
+        <div class="official-placeholder-sub">${isProfile ? L('Upload Engine, Interior & Exterior photos', 'इंजन, इंटीरियर और बाहरी फोटो अपलोड करें') : escapeHTML(tType(v.vehicleType) || L('Fleet Unit', 'फ्लीट वाहन'))}</div>
       </div>
     `;
   }
@@ -174,10 +184,10 @@
             <article class="vehicle-card ${mil.isPoorPerforming ? 'flagged-poor-perf' : ''}">
               <div class="vehicle-card-media">
                 <div class="card-top-badges">
-                  <span class="dept-pill ${deptClass(v.department)}">${escapeHTML(v.department)}</span>
+                  <span class="dept-pill ${deptClass(v.department)}">${escapeHTML(tDept(v.department))}</span>
                   <span class="status-badge ${statusClass(v.status)}">
                     <span class="status-dot"></span>
-                    ${escapeHTML(v.status)}
+                    ${escapeHTML(tStatus(v.status))}
                   </span>
                 </div>
                 <div class="vehicle-svg-stage">
@@ -186,8 +196,8 @@
                 <div class="plate-row">
                   <span class="reg-plate"><span class="reg-plate-ind">IND</span>${escapeHTML(v.regNo)}</span>
                   <div style="display:flex;align-items:center;gap:4px;">
-                    <span class="photo-count-pill ${photoCount === 3 ? 'complete' : ''}">${photoCount}/3 Photos</span>
-                    <span class="type-tag">${escapeHTML(v.vehicleType)}</span>
+                    <span class="photo-count-pill ${photoCount === 3 ? 'complete' : ''}">${L(`${photoCount}/3 Photos`, `${photoCount}/3 फोटो`)}</span>
+                    <span class="type-tag">${escapeHTML(tType(v.vehicleType))}</span>
                   </div>
                 </div>
               </div>
@@ -195,30 +205,30 @@
               <div class="vehicle-card-body">
                 <div>
                   <h3 class="vehicle-title">${escapeHTML(v.fullName)}</h3>
-                  <div class="vehicle-callsign">Call Sign: ${escapeHTML(v.callSign)} • Mfg. Year ${v.year}</div>
+                  <div class="vehicle-callsign">${L('Call Sign:', 'कॉल साइन:')} ${escapeHTML(v.callSign)} • ${L('Mfg. Year', 'निर्माण वर्ष')} ${v.year}</div>
                 </div>
 
                 ${
                   mil.isPoorPerforming
-                    ? `<div class="poor-perf-pill">&#9888; Poor Performing / High Fuel (${mil.current} vs ${mil.original} ${mil.unitLabel})</div>`
+                    ? `<div class="poor-perf-pill">&#9888; ${L('Poor Performing / High Fuel', 'खराब माइलेज / अधिक ईंधन')} (${mil.current} vs ${mil.original} ${mil.unitLabel})</div>`
                     : ''
                 }
 
                 <div class="vehicle-specs-mini">
                   <div class="spec-cell">
-                    <span>Allocation</span>
+                    <span>${L('Allocation', 'तैनाती / थाना')}</span>
                     <strong>${escapeHTML(v.unit)}</strong>
                   </div>
                   <div class="spec-cell">
-                    <span>Odometer / Mileage</span>
-                    <strong>${formatNumber(v.odometer)} km • ${mil.current} ${mil.unitLabel}</strong>
+                    <span>${L('Odometer / Mileage', 'ओडोमीटर / माइलेज')}</span>
+                    <strong>${formatNumber(v.odometer)} ${L('km', 'किमी')} • ${mil.current} ${mil.unitLabel}</strong>
                   </div>
                   <div class="spec-cell">
-                    <span>Driver (Badge/PNO)</span>
+                    <span>${L('Driver (Badge/PNO)', 'चालक (बैज/PNO)')}</span>
                     <strong>${escapeHTML(v.driverName)} (${escapeHTML(v.driverPNO)})</strong>
                   </div>
                   <div class="spec-cell">
-                    <span>Driver Mobile</span>
+                    <span>${L('Driver Mobile', 'चालक मोबाइल')}</span>
                     <strong>${escapeHTML(v.driverMobile || 'N/A')}</strong>
                   </div>
                 </div>
@@ -230,11 +240,11 @@
 
               <div class="vehicle-card-footer" style="display:flex;flex-wrap:wrap;gap:6px;">
                 <a href="#/fleet/${encodeURIComponent(v.id)}" class="btn btn-primary btn-sm" style="flex:1 1 auto;">
-                  Open Profile &rarr;
+                  ${L('Open Profile &rarr;', 'प्रोफ़ाइल देखें &rarr;')}
                 </a>
-                <button type="button" class="btn btn-outline btn-xs" data-open-ops="${escapeHTML(v.id)}" title="Update Status & Compliance Dates">Status</button>
-                ${store.can('exportData') ? `<button type="button" class="btn btn-outline btn-xs" data-export-vehicle-pdf="${escapeHTML(v.id)}" title="Download PDF Dossier">PDF</button>` : ''}
-                <button type="button" class="btn btn-outline btn-xs" data-print-duty="${escapeHTML(v.id)}" title="Print MT Duty Slip">Duty Slip</button>
+                <button type="button" class="btn btn-outline btn-xs" data-open-ops="${escapeHTML(v.id)}" title="${L('Update Status & Compliance Dates', 'स्थिति व दस्तावेज़ तिथि अपडेट करें')}">${L('Status', 'स्थिति')}</button>
+                ${store.can('exportData') ? `<button type="button" class="btn btn-outline btn-xs" data-export-vehicle-pdf="${escapeHTML(v.id)}" title="${L('Download PDF Dossier', 'PDF डोज़ियर डाउनलोड करें')}">PDF</button>` : ''}
+                <button type="button" class="btn btn-outline btn-xs" data-print-duty="${escapeHTML(v.id)}" title="${L('Print MT Duty Slip', 'MT ड्यूटी स्लिप प्रिंट करें')}">${L('Duty Slip', 'ड्यूटी स्लिप')}</button>
               </div>
             </article>
           `;
@@ -250,17 +260,17 @@
         <table class="register-table">
           <thead>
             <tr>
-              <th>Reg. Number</th>
-              <th>Vehicle Model</th>
-              <th>Department</th>
-              <th>Category</th>
-              <th>Allocation</th>
-              <th>Assigned Driver</th>
-              <th>Odometer / Mileage</th>
-              <th>Photos</th>
-              <th>Status</th>
-              <th>Doc Health</th>
-              <th>Action</th>
+              <th>${L('Reg. Number', 'रजिस्ट्रेशन नंबर')}</th>
+              <th>${L('Vehicle Model', 'वाहन मॉडल')}</th>
+              <th>${L('Department', 'विभाग')}</th>
+              <th>${L('Category', 'श्रेणी')}</th>
+              <th>${L('Allocation', 'तैनाती')}</th>
+              <th>${L('Assigned Driver', 'नियुक्त चालक')}</th>
+              <th>${L('Odometer / Mileage', 'ओडोमीटर / माइलेज')}</th>
+              <th>${L('Photos', 'फोटो')}</th>
+              <th>${L('Status', 'स्थिति')}</th>
+              <th>${L('Doc Health', 'दस्तावेज़ स्थिति')}</th>
+              <th>${L('Action', 'कार्रवाई')}</th>
             </tr>
           </thead>
           <tbody>
@@ -274,16 +284,16 @@
                 <tr style="${mil.isPoorPerforming ? 'background:#fff5f5;' : ''}">
                   <td><span class="reg-plate">${escapeHTML(v.regNo)}</span></td>
                   <td><strong>${escapeHTML(v.fullName)}</strong><br><span style="font-size:0.74rem;color:#64748b;">${escapeHTML(v.callSign)} • ${v.year}</span></td>
-                  <td><span class="dept-pill ${deptClass(v.department)}">${escapeHTML(v.department)}</span></td>
-                  <td>${escapeHTML(v.vehicleType)}</td>
+                  <td><span class="dept-pill ${deptClass(v.department)}">${escapeHTML(tDept(v.department))}</span></td>
+                  <td>${escapeHTML(tType(v.vehicleType))}</td>
                   <td>${escapeHTML(v.unit)}</td>
                   <td>${escapeHTML(v.driverName)}<br><span style="font-size:0.72rem;color:#64748b;">PNO ${escapeHTML(v.driverPNO)} • ${escapeHTML(v.driverMobile || '')}</span></td>
-                  <td>${formatNumber(v.odometer)} km<br>${mil.isPoorPerforming ? `<span class="poor-perf-pill" style="font-size:0.65rem;padding:1px 5px;margin-top:2px;">High Fuel (${mil.current} ${mil.unitLabel})</span>` : `<span style="font-size:0.72rem;color:#15803d;font-weight:600;">${mil.current} ${mil.unitLabel}</span>`}</td>
+                  <td>${formatNumber(v.odometer)} ${L('km', 'किमी')}<br>${mil.isPoorPerforming ? `<span class="poor-perf-pill" style="font-size:0.65rem;padding:1px 5px;margin-top:2px;">${L('High Fuel', 'कम माइलेज')} (${mil.current} ${mil.unitLabel})</span>` : `<span style="font-size:0.72rem;color:#15803d;font-weight:600;">${mil.current} ${mil.unitLabel}</span>`}</td>
                   <td><span class="photo-count-pill ${photoCount === 3 ? 'complete' : ''}">${photoCount}/3</span></td>
-                  <td><span class="status-badge ${statusClass(v.status)}"><span class="status-dot"></span>${escapeHTML(v.status)}</span></td>
+                  <td><span class="status-badge ${statusClass(v.status)}"><span class="status-dot"></span>${escapeHTML(tStatus(v.status))}</span></td>
                   <td><span class="doc-health-row ${docBadge.cls}" style="padding:3px 7px;font-size:0.72rem;">${escapeHTML(docBadge.text)}</span></td>
                   <td style="white-space:nowrap;">
-                    <a href="#/fleet/${encodeURIComponent(v.id)}" class="btn btn-primary btn-xs">Profile</a>
+                    <a href="#/fleet/${encodeURIComponent(v.id)}" class="btn btn-primary btn-xs">${L('Profile', 'प्रोफ़ाइल')}</a>
                     ${store.can('exportData') ? `<button type="button" class="btn btn-outline btn-xs" data-export-vehicle-pdf="${escapeHTML(v.id)}">PDF</button><button type="button" class="btn btn-outline btn-xs" data-export-vehicle-csv="${escapeHTML(v.id)}">CSV</button>` : ''}
                   </td>
                 </tr>
@@ -309,9 +319,9 @@
       }
     }
     return `
-      <span style="font-size:0.82rem;color:#475569;font-weight:600;">Page ${currentPage} of ${totalPages}</span>
+      <span style="font-size:0.82rem;color:#475569;font-weight:600;">${L(`Page ${currentPage} of ${totalPages}`, `पेज ${currentPage} / ${totalPages}`)}</span>
       <div class="page-buttons">
-        <button type="button" class="page-btn" data-page="${currentPage - 1}" ${currentPage === 1 ? 'disabled' : ''}>Prev</button>
+        <button type="button" class="page-btn" data-page="${currentPage - 1}" ${currentPage === 1 ? 'disabled' : ''}>${L('Prev', 'पिछला')}</button>
         ${pages
           .map((p) =>
             p === '...'
@@ -319,7 +329,7 @@
               : `<button type="button" class="page-btn ${p === currentPage ? 'active' : ''}" data-page="${p}">${p}</button>`
           )
           .join('')}
-        <button type="button" class="page-btn" data-page="${currentPage + 1}" ${currentPage === totalPages ? 'disabled' : ''}>Next</button>
+        <button type="button" class="page-btn" data-page="${currentPage + 1}" ${currentPage === totalPages ? 'disabled' : ''}>${L('Next', 'अगला')}</button>
       </div>
     `;
   }
@@ -327,9 +337,10 @@
   // ==================== CONDITION PHOTO CARDS ====================
   function renderConditionPhotoCards(photos, { mode, vehicleId, canUpload }) {
     const safePhotos = photos || {};
+    const cats = getPhotoCategories();
     return `
       <div class="photo-upload-grid">
-        ${PHOTO_CATEGORIES.map((cat) => {
+        ${cats.map((cat) => {
           const photo = safePhotos[cat.key];
           const inputId = `${mode}-photo-${cat.key}`;
           return `
@@ -338,7 +349,7 @@
                 <span>${escapeHTML(cat.label)}</span>
                 <span class="photo-cat-badge">${escapeHTML(cat.badge)}</span>
               </div>
-              <div class="photo-thumb-box ${photo ? 'is-zoomable' : ''}" ${photo ? `role="button" tabindex="0" data-zoom-photo="${escapeHTML(mode === 'form' ? '__draft__' : vehicleId)}:${cat.key}" title="Click or press Enter to enlarge" aria-label="View ${escapeHTML(cat.label)} full size"` : ''}>
+              <div class="photo-thumb-box ${photo ? 'is-zoomable' : ''}" ${photo ? `role="button" tabindex="0" data-zoom-photo="${escapeHTML(mode === 'form' ? '__draft__' : vehicleId)}:${cat.key}" title="${L('Click or press Enter to enlarge', 'बड़ा देखने के लिए क्लिक करें')}" aria-label="${L(`View ${cat.label} full size`, `${cat.label} बड़ी फोटो देखें`)}"` : ''}>
                 ${
                   photo && isSafeMediaUrl(photo.dataUrl, false)
                     ? `<img src="${escapeHTML(photo.dataUrl)}" alt="${escapeHTML(cat.label)}" />`
@@ -350,7 +361,7 @@
               </div>
               ${
                 photo
-                  ? `<div class="photo-meta-caption" title="${escapeHTML(photo.fileName || '')}">${escapeHTML(photo.fileName || 'Uploaded photo')} • ${escapeHTML(photo.uploadedAt || '')}</div>`
+                  ? `<div class="photo-meta-caption" title="${escapeHTML(photo.fileName || '')}">${escapeHTML(photo.fileName || L('Uploaded photo', 'अपलोड फोटो'))} • ${escapeHTML(photo.uploadedAt || '')}</div>`
                   : ''
               }
               <div class="photo-card-actions">
@@ -358,14 +369,14 @@
                   canUpload
                     ? `<label for="${inputId}" class="photo-upload-label">
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-                        ${photo ? 'Replace' : 'Upload Photo'}
+                        ${photo ? L('Replace', 'बदलें') : L('Upload Photo', 'फोटो अपलोड')}
                         <input type="file" id="${inputId}" class="sr-only" accept="image/*" data-photo-upload="${cat.key}" data-photo-mode="${mode}" data-vehicle-id="${escapeHTML(vehicleId || '')}" />
                       </label>`
-                    : `<span style="font-size:0.73rem;color:#64748b;">View Only</span>`
+                    : `<span style="font-size:0.73rem;color:#64748b;">${L('View Only', 'केवल देखें')}</span>`
                 }
                 ${
                   photo && canUpload
-                    ? `<button type="button" class="photo-remove-btn" data-photo-remove="${cat.key}" data-photo-mode="${mode}" data-vehicle-id="${escapeHTML(vehicleId || '')}">Remove</button>`
+                    ? `<button type="button" class="photo-remove-btn" data-photo-remove="${cat.key}" data-photo-mode="${mode}" data-vehicle-id="${escapeHTML(vehicleId || '')}">${L('Remove', 'हटाएं')}</button>`
                     : ''
                 }
               </div>
@@ -396,29 +407,29 @@
 
     return `
       <div class="dossier-section">
-        <h3>Comparative Mileage Analysis (Original vs Current)</h3>
+        <h3>${L('Comparative Mileage Analysis (Original vs Current)', 'तुलनात्मक माइलेज विश्लेषण (मूल बनाम वर्तमान)')}</h3>
         <div style="margin-bottom:10px;" id="mil-live-badge-wrap">
           ${
             mil.isPoorPerforming
-              ? `<span id="mil-live-badge" class="poor-perf-pill">&#9888; High Fuel Alert (${escapeHTML(mil.varianceLabel)} • Floor ${mil.minAcceptable} ${mil.unitLabel})</span>`
-              : `<span id="mil-live-badge" class="photo-count-pill complete">&#10003; Normal Mileage (${escapeHTML(mil.varianceLabel)} • Floor ${mil.minAcceptable} ${mil.unitLabel})</span>`
+              ? `<span id="mil-live-badge" class="poor-perf-pill">&#9888; ${L('High Fuel Alert', 'अधिक ईंधन अलर्ट')} (${escapeHTML(mil.varianceLabel)} • ${L('Floor', 'न्यूनतम')} ${mil.minAcceptable} ${mil.unitLabel})</span>`
+              : `<span id="mil-live-badge" class="photo-count-pill complete">&#10003; ${L('Normal Mileage', 'सामान्य माइलेज')} (${escapeHTML(mil.varianceLabel)} • ${L('Floor', 'न्यूनतम')} ${mil.minAcceptable} ${mil.unitLabel})</span>`
           }
         </div>
 
         <div id="mil-compare-box" class="mileage-compare-box ${mil.isPoorPerforming ? 'is-flagged' : ''}" data-unit-label="${escapeHTML(mil.unitLabel)}">
           <div class="mileage-bars-wrap">
             <div class="mileage-bar-row">
-              <span>Original Mileage (New)</span>
+              <span>${L('Original Mileage (New)', 'मूल माइलेज (नया वाहन)')}</span>
               <div class="mileage-bar-track"><div id="mil-bar-orig" class="mileage-bar-fill" style="width:${origWidth}%;background:#1b3b6f;"></div></div>
               <strong id="mil-val-orig" style="text-align:right;">${mil.original} ${mil.unitLabel}</strong>
             </div>
             <div class="mileage-bar-row">
-              <span id="mil-label-floor">Min Acceptable (-${mil.thresholdPct}%)</span>
+              <span id="mil-label-floor">${L('Min Acceptable', 'न्यूनतम स्वीकार्य')} (-${mil.thresholdPct}%)</span>
               <div class="mileage-bar-track"><div id="mil-bar-floor" class="mileage-bar-fill" style="width:${floorWidth}%;background:#d97706;"></div></div>
               <strong id="mil-val-floor" style="text-align:right;color:#b45309;">${mil.minAcceptable} ${mil.unitLabel}</strong>
             </div>
             <div class="mileage-bar-row">
-              <span>Current Mileage</span>
+              <span>${L('Current Mileage', 'वर्तमान माइलेज')}</span>
               <div class="mileage-bar-track"><div id="mil-bar-curr" class="mileage-bar-fill" style="width:${currWidth}%;background:${mil.isPoorPerforming ? '#dc2626' : '#16a34a'};"></div></div>
               <strong id="mil-val-curr" style="text-align:right;color:${mil.isPoorPerforming ? '#dc2626' : '#15803d'};">${mil.current} ${mil.unitLabel}</strong>
             </div>
@@ -429,24 +440,24 @@
               ? `<form id="mileage-analysis-form" data-vehicle-id="${escapeHTML(v.id)}" style="margin-top:12px;padding-top:12px;border-top:1px dashed #cbd5e1;">
                   <div class="form-grid-3">
                     <div class="form-group" style="margin-bottom:8px;">
-                      <label for="mil-orig">Original Mileage (${mil.unitLabel})</label>
+                      <label for="mil-orig">${L('Original Mileage', 'मूल माइलेज')} (${mil.unitLabel})</label>
                       <input type="number" step="0.1" min="0.5" id="mil-orig" value="${mil.original}" required />
                     </div>
                     <div class="form-group" style="margin-bottom:8px;">
-                      <label for="mil-curr">Current Mileage (${mil.unitLabel})</label>
+                      <label for="mil-curr">${L('Current Mileage', 'वर्तमान माइलेज')} (${mil.unitLabel})</label>
                       <input type="number" step="0.1" min="0.1" id="mil-curr" value="${mil.current}" required />
                     </div>
                     <div class="form-group" style="margin-bottom:8px;">
                       <div class="form-label-row">
-                        <label for="mil-drop-pct">Mileage Drop (%)</label>
-                        <span id="mil-box-pill" class="date-days-pill ${mil.isPoorPerforming ? 'is-exp' : 'is-ok'}">${mil.isPoorPerforming ? 'Alert' : 'Normal'}</span>
+                        <label for="mil-drop-pct">${L('Mileage Drop (%)', 'माइलेज अंतर (%)')}</label>
+                        <span id="mil-box-pill" class="date-days-pill ${mil.isPoorPerforming ? 'is-exp' : 'is-ok'}">${mil.isPoorPerforming ? L('Alert', 'अलर्ट') : L('Normal', 'सामान्य')}</span>
                       </div>
                       <input type="text" id="mil-drop-pct" class="live-calc-input ${mil.isPoorPerforming ? 'is-alert' : 'is-ok'}" value="${escapeHTML(mil.varianceLabel)}" readonly tabindex="-1" />
                       <input type="hidden" id="mil-threshold" value="${mil.thresholdPct}" />
                     </div>
                   </div>
                   <div style="display:flex;justify-content:flex-end;">
-                    <button type="submit" class="btn btn-primary btn-xs">Recalculate &amp; Save Mileage</button>
+                    <button type="submit" class="btn btn-primary btn-xs">${L('Recalculate & Save Mileage', 'माइलेज गणना व सेव करें')}</button>
                   </div>
                 </form>`
               : ''
@@ -492,7 +503,7 @@
 
   function renderExpenseTimelineHTML(v, filteredItems, canLog) {
     if (filteredItems.length === 0) {
-      return `<div class="timeline-item" style="color:#64748b;text-align:center;">No maintenance job cards logged for this period.</div>`;
+      return `<div class="timeline-item" style="color:#64748b;text-align:center;">${L('No maintenance job cards logged for this period.', 'इस अवधि के लिए कोई मरम्मत जॉब कार्ड दर्ज नहीं है।')}</div>`;
     }
     return filteredItems
       .map(
@@ -501,22 +512,22 @@
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-weight:700;color:#0b1f3a;">
                 <span>${escapeHTML(j.id)} • ${escapeHTML(j.date)}</span>
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                  <span>₹${formatNumber(j.cost)} (${escapeHTML(j.state)})</span>
-                  <button type="button" class="btn btn-outline btn-xs" data-print-job="${escapeHTML(v.id)}:${escapeHTML(j.id)}">Print Card</button>
+                  <span>₹${formatNumber(j.cost)} (${escapeHTML(tJobState(j.state))})</span>
+                  <button type="button" class="btn btn-outline btn-xs" data-print-job="${escapeHTML(v.id)}:${escapeHTML(j.id)}">${L('Print Card', 'कार्ड प्रिंट')}</button>
                   ${
                     canLog && j.state === 'In Progress'
-                      ? `<button type="button" class="btn btn-primary btn-xs" data-complete-job="${escapeHTML(v.id)}:${escapeHTML(j.id)}">Mark Completed</button>`
+                      ? `<button type="button" class="btn btn-primary btn-xs" data-complete-job="${escapeHTML(v.id)}:${escapeHTML(j.id)}">${L('Mark Completed', 'पूर्ण चिह्नित करें')}</button>`
                       : ''
                   }
                 </div>
               </div>
               <div style="margin-top:4px;font-weight:600;">${escapeHTML(j.work)}</div>
-              <div style="font-size:0.75rem;color:#64748b;margin-top:2px;">Workshop: ${escapeHTML(j.workshop)}</div>
+              <div style="font-size:0.75rem;color:#64748b;margin-top:2px;">${L('Workshop:', 'वर्कशॉप:')} ${escapeHTML(j.workshop)}</div>
               ${
                 j.jobCardFile || j.billFile
                   ? `<div style="margin-top:7px;display:flex;flex-wrap:wrap;gap:6px;">
-                      ${j.jobCardFile ? `<button type="button" class="attachment-chip" data-view-attachment="${escapeHTML(v.id)}:${escapeHTML(j.id)}:jobCardFile">&#128196; Job Card: ${escapeHTML(j.jobCardFile.name)}</button>` : ''}
-                      ${j.billFile ? `<button type="button" class="attachment-chip" data-view-attachment="${escapeHTML(v.id)}:${escapeHTML(j.id)}:billFile">&#129534; Repair Bill: ${escapeHTML(j.billFile.name)}</button>` : ''}
+                      ${j.jobCardFile ? `<button type="button" class="attachment-chip" data-view-attachment="${escapeHTML(v.id)}:${escapeHTML(j.id)}:jobCardFile">&#128196; ${L('Job Card:', 'जॉब कार्ड:')} ${escapeHTML(j.jobCardFile.name)}</button>` : ''}
+                      ${j.billFile ? `<button type="button" class="attachment-chip" data-view-attachment="${escapeHTML(v.id)}:${escapeHTML(j.id)}:billFile">&#129534; ${L('Repair Bill:', 'मरम्मत बिल:')} ${escapeHTML(j.billFile.name)}</button>` : ''}
                     </div>`
                   : ''
               }
@@ -538,18 +549,18 @@
     return `
       <div class="dossier-section">
         <div style="display:flex;align-items:center;justify-content:${hideHeading ? 'flex-end' : 'space-between'};flex-wrap:wrap;gap:8px;margin-bottom:12px;">
-          ${hideHeading ? '' : '<h3 style="margin:0;border:none;padding:0;">3-to-5-Year Repair &amp; Maintenance Expense History</h3>'}
+          ${hideHeading ? '' : `<h3 style="margin:0;border:none;padding:0;">${L('3-to-5-Year Repair &amp; Maintenance Expense History', '3 से 5 वर्ष का मरम्मत एवं सर्विसिंग व्यय विवरण')}</h3>`}
           <select id="expense-year-filter" class="mt-select mt-select-sm" data-vehicle-id="${escapeHTML(v.id)}">
-            <option value="all" ${effectiveFilter === 'all' ? 'selected' : ''}>All Years (${exp.years.length} yrs • ${exp.sorted.length} records)</option>
-            ${exp.years.map((yr) => `<option value="${yr}" ${effectiveFilter === yr ? 'selected' : ''}>Year ${yr} (₹${formatNumber(exp.byYear[yr])})</option>`).join('')}
+            <option value="all" ${effectiveFilter === 'all' ? 'selected' : ''}>${L(`All Years (${exp.years.length} yrs • ${exp.sorted.length} records)`, `सभी वर्ष (${exp.years.length} वर्ष • ${exp.sorted.length} रिकॉर्ड)`)}</option>
+            ${exp.years.map((yr) => `<option value="${yr}" ${effectiveFilter === yr ? 'selected' : ''}>${L('Year', 'वर्ष')} ${yr} (₹${formatNumber(exp.byYear[yr])})</option>`).join('')}
           </select>
         </div>
 
         <div class="expense-kpi-grid">
-          <div class="expense-kpi-card"><span>5-Yr Rolling Spend</span><strong>₹${formatNumber(exp.fiveYearCost)}</strong></div>
-          <div class="expense-kpi-card"><span>Year ${exp.currentYear} Spend</span><strong>₹${formatNumber(exp.thisYearCost)}</strong></div>
-          <div class="expense-kpi-card"><span>Avg Expense / Year</span><strong>₹${formatNumber(exp.avgAnnual)}</strong></div>
-          <div class="expense-kpi-card"><span id="expense-filtered-kpi-title">${effectiveFilter === 'all' ? 'Repair Cost / km' : `Filtered (${effectiveFilter})`}</span><strong id="expense-filtered-kpi-val">${effectiveFilter === 'all' ? `₹${exp.costPerKm.toFixed(2)}/km` : `₹${formatNumber(filteredTotal)} (${filteredItems.length})`}</strong></div>
+          <div class="expense-kpi-card"><span>${L('5-Yr Rolling Spend', '5-वर्षीय कुल खर्च')}</span><strong>₹${formatNumber(exp.fiveYearCost)}</strong></div>
+          <div class="expense-kpi-card"><span>${L(`Year ${exp.currentYear} Spend`, `वर्ष ${exp.currentYear} खर्च`)}</span><strong>₹${formatNumber(exp.thisYearCost)}</strong></div>
+          <div class="expense-kpi-card"><span>${L('Avg Expense / Year', 'औसत वार्षिक खर्च')}</span><strong>₹${formatNumber(exp.avgAnnual)}</strong></div>
+          <div class="expense-kpi-card"><span id="expense-filtered-kpi-title">${effectiveFilter === 'all' ? L('Repair Cost / km', 'मरम्मत खर्च / किमी') : `${L('Filtered', 'फ़िल्टर')} (${effectiveFilter})`}</span><strong id="expense-filtered-kpi-val">${effectiveFilter === 'all' ? `₹${exp.costPerKm.toFixed(2)}/${L('km', 'किमी')}` : `₹${formatNumber(filteredTotal)} (${filteredItems.length})`}</strong></div>
         </div>
 
         ${
@@ -574,18 +585,18 @@
         ${
           canLog
             ? `<form id="analytics-job-form" data-vehicle-id="${escapeHTML(v.id)}" style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:14px;margin-bottom:14px;">
-                <div style="font-size:0.8rem;font-weight:800;text-transform:uppercase;color:#0b1f3a;margin-bottom:10px;">+ Upload Digital Job Card &amp; Repair Bill</div>
+                <div style="font-size:0.8rem;font-weight:800;text-transform:uppercase;color:#0b1f3a;margin-bottom:10px;">${L('+ Upload Digital Job Card &amp; Repair Bill', '+ डिजिटल जॉब कार्ड एवं मरम्मत बिल अपलोड करें')}</div>
                 <div class="form-grid-2">
-                  <div class="form-group"><label for="ana-job-date">Service / Bill Date</label><input type="date" id="ana-job-date" value="${todayISO}" required /></div>
-                  <div class="form-group"><label for="ana-job-cost">Total Repair Cost (INR)</label><input type="number" id="ana-job-cost" step="0.01" min="0" value="4200" required /></div>
-                  <div class="form-group"><label for="ana-job-workshop">Workshop Details</label><input type="text" id="ana-job-workshop" value="Police Lines MT Workshop, Ayodhya" required /></div>
-                  <div class="form-group"><label for="ana-job-work">Repair / Work Summary</label><input type="text" id="ana-job-work" placeholder="e.g., Clutch plate replacement & service" required /></div>
-                  <div class="form-group"><label for="ana-job-card-file">Digital Job Card (PDF / Image)</label><div class="bill-upload-box"><input type="file" id="ana-job-card-file" accept="image/*,.pdf,application/pdf" /></div></div>
-                  <div class="form-group"><label for="ana-bill-file">Digital Repair Bill (PDF / Image)</label><div class="bill-upload-box"><input type="file" id="ana-bill-file" accept="image/*,.pdf,application/pdf" /></div></div>
+                  <div class="form-group"><label for="ana-job-date">${L('Service / Bill Date', 'सर्विस / बिल तिथि')}</label><input type="date" id="ana-job-date" value="${todayISO}" required /></div>
+                  <div class="form-group"><label for="ana-job-cost">${L('Total Repair Cost (INR)', 'कुल मरम्मत लागत (₹)')}</label><input type="number" id="ana-job-cost" step="0.01" min="0" value="4200" required /></div>
+                  <div class="form-group"><label for="ana-job-workshop">${L('Workshop Details', 'वर्कशॉप का विवरण')}</label><input type="text" id="ana-job-workshop" value="Police Lines MT Workshop, Ayodhya" required /></div>
+                  <div class="form-group"><label for="ana-job-work">${L('Repair / Work Summary', 'मरम्मत / कार्य विवरण')}</label><input type="text" id="ana-job-work" placeholder="${L('e.g., Clutch plate replacement & service', 'जैसे: क्लच प्लेट बदलना एवं सर्विस')}" required /></div>
+                  <div class="form-group"><label for="ana-job-card-file">${L('Digital Job Card (PDF / Image)', 'डिजिटल जॉब कार्ड (PDF / फोटो)')}</label><div class="bill-upload-box"><input type="file" id="ana-job-card-file" accept="image/*,.pdf,application/pdf" /></div></div>
+                  <div class="form-group"><label for="ana-bill-file">${L('Digital Repair Bill (PDF / Image)', 'डिजिटल मरम्मत बिल (PDF / फोटो)')}</label><div class="bill-upload-box"><input type="file" id="ana-bill-file" accept="image/*,.pdf,application/pdf" /></div></div>
                 </div>
                 <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
-                  <label style="display:flex;align-items:center;gap:7px;font-size:0.8rem;font-weight:600;"><input type="checkbox" id="ana-mark-maint" ${v.status === 'Under Maintenance' ? 'checked' : ''} /> Mark vehicle "Under Maintenance"</label>
-                  <button type="submit" class="btn btn-gold btn-sm">Save Expense &amp; Digital Bills</button>
+                  <label style="display:flex;align-items:center;gap:7px;font-size:0.8rem;font-weight:600;"><input type="checkbox" id="ana-mark-maint" ${v.status === 'Under Maintenance' ? 'checked' : ''} /> ${L('Mark vehicle "Under Maintenance"', 'वाहन को "मरम्मत में" चिह्नित करें')}</label>
+                  <button type="submit" class="btn btn-gold btn-sm">${L('Save Expense &amp; Digital Bills', 'खर्च एवं बिल सेव करें')}</button>
                 </div>
               </form>`
             : ''
@@ -608,26 +619,26 @@
 
     return `
       <div class="dossier-section">
-        <h3>Fuel &amp; Logbook Reconciliation</h3>
+        <h3>${L('Fuel &amp; Logbook Reconciliation', 'ईंधन एवं लॉगबुक मिलान')}</h3>
         ${
           canLog
             ? `<form id="fuel-log-form" data-vehicle-id="${escapeHTML(v.id)}" data-prev-odo="${prevOdo}" data-expected-kmpl="${expectedKmpl}" style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:14px;margin-bottom:14px;">
                 <div class="form-grid-2">
-                  <div class="form-group"><label for="fl-date">Issue Date</label><input type="date" id="fl-date" value="${todayISO}" required /></div>
-                  <div class="form-group"><label for="fl-liters">Fuel Issued (Liters)</label><input type="number" step="0.1" min="0.5" id="fl-liters" placeholder="e.g., 35" required /></div>
-                  <div class="form-group"><label for="fl-odo">New Odometer (Prev: ${formatNumber(prevOdo)} km)</label><input type="number" min="${prevOdo + 1}" id="fl-odo" placeholder="Above ${formatNumber(prevOdo)} km" required /></div>
-                  <div class="form-group"><label for="fl-slip">Fuel Slip Ref</label><input type="text" id="fl-slip" placeholder="e.g., SLIP-8842" /></div>
+                  <div class="form-group"><label for="fl-date">${L('Issue Date', 'जारी तिथि')}</label><input type="date" id="fl-date" value="${todayISO}" required /></div>
+                  <div class="form-group"><label for="fl-liters">${L('Fuel Issued (Liters)', 'जारी ईंधन (लीटर)')}</label><input type="number" step="0.1" min="0.5" id="fl-liters" placeholder="${L('e.g., 35', 'जैसे: 35')}" required /></div>
+                  <div class="form-group"><label for="fl-odo">${L('New Odometer', 'नया ओडोमीटर')} (${L('Prev:', 'पिछला:')} ${formatNumber(prevOdo)} ${L('km', 'किमी')})</label><input type="number" min="${prevOdo + 1}" id="fl-odo" placeholder="${L(`Above ${formatNumber(prevOdo)} km`, `${formatNumber(prevOdo)} किमी से अधिक`)}" required /></div>
+                  <div class="form-group"><label for="fl-slip">${L('Fuel Slip Ref', 'ईंधन स्लिप नंबर')}</label><input type="text" id="fl-slip" placeholder="${L('e.g., SLIP-8842', 'जैसे: SLIP-8842')}" /></div>
                 </div>
-                <div class="form-group"><label for="fl-notes">Duty / Remarks</label><input type="text" id="fl-notes" placeholder="e.g., Sector patrol duty" /></div>
+                <div class="form-group"><label for="fl-notes">${L('Duty / Remarks', 'ड्यूटी / टिप्पणी')}</label><input type="text" id="fl-notes" placeholder="${L('e.g., Sector patrol duty', 'जैसे: सेक्टर गश्त ड्यूटी')}" /></div>
                 <div id="fl-live-preview" class="hidden live-calc-strip" style="margin-bottom:10px;"></div>
-                <div style="display:flex;justify-content:flex-end;"><button type="submit" class="btn btn-gold btn-sm">Reconcile &amp; Save Fuel Entry</button></div>
+                <div style="display:flex;justify-content:flex-end;"><button type="submit" class="btn btn-gold btn-sm">${L('Reconcile &amp; Save Fuel Entry', 'ईंधन प्रविष्टि जांचें एवं सेव करें')}</button></div>
               </form>`
             : ''
         }
         <div class="timeline-list">
           ${
             logs.length === 0
-              ? `<div class="timeline-item" style="color:#64748b;text-align:center;">No fuel logbook entries recorded for this vehicle yet.</div>`
+              ? `<div class="timeline-item" style="color:#64748b;text-align:center;">${L('No fuel logbook entries recorded for this vehicle yet.', 'इस वाहन के लिए अभी कोई ईंधन प्रविष्टि दर्ज नहीं है।')}</div>`
               : logs
                   .map((l) => {
                     const cardCls = l.reconciliationStatus === 'Discrepancy' ? 'is-discrepancy' : l.reconciliationStatus === 'Minor Variance' ? 'is-minor' : '';
@@ -637,14 +648,14 @@
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
                   <strong>${escapeHTML(l.id)} • ${escapeHTML(l.date)} • ${escapeHTML(l.slipNo)}</strong>
                   <div style="display:flex;align-items:center;gap:6px;">
-                    <span class="fuel-status-badge ${badgeCls}">${escapeHTML(l.reconciliationStatus)}</span>
-                    ${canDeleteFuel ? `<button type="button" class="btn btn-outline btn-xs" data-edit-fuel="${escapeHTML(v.id)}:${escapeHTML(l.id)}">Edit</button><button type="button" class="btn btn-danger-outline btn-xs" data-del-fuel="${escapeHTML(v.id)}:${escapeHTML(l.id)}">Del</button>` : ''}
+                    <span class="fuel-status-badge ${badgeCls}">${escapeHTML(tFuelStatus(l.reconciliationStatus))}</span>
+                    ${canDeleteFuel ? `<button type="button" class="btn btn-outline btn-xs" data-edit-fuel="${escapeHTML(v.id)}:${escapeHTML(l.id)}">${L('Edit', 'संपादित')}</button><button type="button" class="btn btn-danger-outline btn-xs" data-del-fuel="${escapeHTML(v.id)}:${escapeHTML(l.id)}">${L('Del', 'हटाएं')}</button>` : ''}
                   </div>
                 </div>
                 <div style="margin-top:5px;display:flex;flex-wrap:wrap;gap:12px;font-size:0.79rem;">
-                  <span>Fuel: <strong>${l.liters} L</strong></span>
-                  <span>Odo: <strong>${formatNumber(l.prevOdometer)} &rarr; ${formatNumber(l.odometer)} km</strong> (${formatNumber(l.distance)} km)</span>
-                  <span>Eff: <strong>${l.efficiency} ${unitLabel}</strong> (Exp: ${l.expectedLiters} L)</span>
+                  <span>${L('Fuel:', 'ईंधन:')} <strong>${l.liters} L</strong></span>
+                  <span>${L('Odo:', 'ओडोमीटर:')} <strong>${formatNumber(l.prevOdometer)} &rarr; ${formatNumber(l.odometer)} ${L('km', 'किमी')}</strong> (${formatNumber(l.distance)} ${L('km', 'किमी')})</span>
+                  <span>${L('Eff:', 'माइलेज:')} <strong>${l.efficiency} ${unitLabel}</strong> (${L('Exp:', 'अनुमानित:')} ${l.expectedLiters} L)</span>
                 </div>
                 <div style="margin-top:4px;font-size:0.76rem;color:${l.reconciliationStatus === 'Discrepancy' ? '#b91c1c' : '#475569'};font-weight:${l.reconciliationStatus === 'Discrepancy' ? '700' : '500'};">${escapeHTML(l.reason)}</div>
               </div>
@@ -666,8 +677,8 @@
     if (modalRoot.classList.contains('hidden')) {
       lastModalOpener = document.activeElement;
     }
-    document.getElementById('modal-eyebrow').textContent = eyebrow || 'Ayodhya Police MT Branch';
-    document.getElementById('modal-title').textContent = title || 'Details';
+    document.getElementById('modal-eyebrow').textContent = eyebrow || L('Ayodhya Police MT Branch', 'अयोध्या पुलिस MT शाखा');
+    document.getElementById('modal-title').textContent = title || L('Details', 'विवरण');
     document.getElementById('modal-body').innerHTML = bodyHTML;
     modalRoot.classList.remove('hidden');
     const dialog = document.getElementById('modal-dialog-box');
@@ -684,14 +695,14 @@
     lastModalOpener = null;
   }
 
-  function openConfirmModal({ eyebrow = 'Confirm Action', title, message, confirmLabel = 'Confirm', dangerous = false, onConfirm }) {
+  function openConfirmModal({ eyebrow = L('Confirm Action', 'कार्रवाई की पुष्टि करें'), title, message, confirmLabel = L('Confirm', 'पुष्टि करें'), dangerous = false, onConfirm }) {
     openModal({
       eyebrow,
       title,
       bodyHTML: `
         <p style="margin:0 0 18px;font-size:0.9rem;color:#334155;line-height:1.5;">${escapeHTML(message)}</p>
         <div class="modal-actions-bar">
-          <button type="button" class="btn btn-outline btn-sm" id="cancel-modal-btn">Cancel</button>
+          <button type="button" class="btn btn-outline btn-sm" id="cancel-modal-btn">${L('Cancel', 'रद्द करें')}</button>
           <button type="button" class="btn ${dangerous ? 'btn-danger-outline' : 'btn-primary'} btn-sm" id="confirm-modal-ok-btn">${escapeHTML(confirmLabel)}</button>
         </div>
       `
@@ -709,8 +720,8 @@
 
   function openPhotoLightbox(vehicleId, category) {
     let photo = null;
-    let headerReg = 'Draft Vehicle';
-    let headerName = 'Condition Photo Preview';
+    let headerReg = L('Draft Vehicle', 'ड्राफ्ट वाहन');
+    let headerName = L('Condition Photo Preview', 'वाहन फोटो पूर्वावलोकन');
     if (vehicleId === '__draft__') {
       photo = draftFormPhotos && draftFormPhotos[category];
     } else {
@@ -722,15 +733,15 @@
       }
     }
     if (!photo) return;
-    const catMeta = PHOTO_CATEGORIES.find((c) => c.key === category) || { label: category };
+    const catMeta = getPhotoCategories().find((c) => c.key === category) || { label: category };
     const safeSrc = isSafeMediaUrl(photo.dataUrl, false) ? photo.dataUrl : '';
     openModal({
-      eyebrow: `Vehicle Digital Profile • ${headerReg}`,
+      eyebrow: `${L('Vehicle Digital Profile', 'वाहन डिजिटल प्रोफ़ाइल')} • ${headerReg}`,
       title: `${catMeta.label} — ${headerName}`,
       bodyHTML: `
         <div class="lightbox-stage">
-          ${safeSrc ? `<img src="${escapeHTML(safeSrc)}" alt="${escapeHTML(catMeta.label)}" />` : `<div style="padding:24px;color:#b91c1c;font-weight:700;">Blocked invalid image URL.</div>`}
-          <p style="margin:10px 0 0;font-size:0.82rem;color:#475569;">File: <strong>${escapeHTML(photo.fileName || 'condition.jpg')}</strong> • Uploaded: <strong>${escapeHTML(photo.uploadedAt || '')}</strong></p>
+          ${safeSrc ? `<img src="${escapeHTML(safeSrc)}" alt="${escapeHTML(catMeta.label)}" />` : `<div style="padding:24px;color:#b91c1c;font-weight:700;">${L('Blocked invalid image URL.', 'अमान्य फोटो URL अवरुद्ध किया गया।')}</div>`}
+          <p style="margin:10px 0 0;font-size:0.82rem;color:#475569;">${L('File:', 'फ़ाइल:')} <strong>${escapeHTML(photo.fileName || 'condition.jpg')}</strong> • ${L('Uploaded:', 'अपलोड:')} <strong>${escapeHTML(photo.uploadedAt || '')}</strong></p>
         </div>
       `
     });
@@ -755,12 +766,12 @@
     const safeUrl = isSafeMediaUrl(file.dataUrl, isPDF) ? file.dataUrl : '';
     openModal({
       eyebrow: `${v.regNo} • ${job.id} (${job.date})`,
-      title: `${kind === 'jobCardFile' ? 'Digital Job Card' : 'Digital Repair Bill'} — ${file.name}`,
+      title: `${kind === 'jobCardFile' ? L('Digital Job Card', 'डिजिटल जॉब कार्ड') : L('Digital Repair Bill', 'डिजिटल मरम्मत बिल')} — ${file.name}`,
       bodyHTML: `
         <div class="lightbox-stage">
           ${
             !safeUrl
-              ? `<div style="padding:24px;color:#b91c1c;font-weight:700;">Blocked attachment: unsafe or unrecognized file URL.</div>`
+              ? `<div style="padding:24px;color:#b91c1c;font-weight:700;">${L('Blocked attachment: unsafe or unrecognized file URL.', 'असुरक्षित फ़ाइल URL अवरुद्ध किया गया।')}</div>`
               : isPDF
               ? `<iframe src="${escapeHTML(safeUrl)}" title="${escapeHTML(file.name)}" referrerpolicy="no-referrer" style="width:100%;height:58vh;border:1px solid #cbd5e1;border-radius:8px;"></iframe>`
               : `<img src="${escapeHTML(safeUrl)}" alt="${escapeHTML(file.name)}" />`
@@ -769,7 +780,7 @@
         ${
           safeUrl
             ? `<div class="modal-actions-bar">
-                <a href="${escapeHTML(safeUrl)}" download="${escapeHTML(file.name)}" rel="noopener noreferrer" class="btn btn-primary btn-sm">Download File</a>
+                <a href="${escapeHTML(safeUrl)}" download="${escapeHTML(file.name)}" rel="noopener noreferrer" class="btn btn-primary btn-sm">${L('Download File', 'फ़ाइल डाउनलोड करें')}</a>
               </div>`
             : ''
         }
@@ -792,32 +803,32 @@
     if (!v) return;
     const svcDate = v.documents.serviceExpiry || addDaysISO(new Date(), 90);
     openModal({
-      eyebrow: 'Operational & Compliance Renewal',
-      title: `Update ${v.regNo} (${v.fullName})`,
+      eyebrow: L('Operational & Compliance Renewal', 'संचालन एवं दस्तावेज़ नवीनीकरण'),
+      title: `${L('Update', 'अपडेट करें')} ${v.regNo} (${v.fullName})`,
       bodyHTML: `
         <form id="ops-update-form" data-vehicle-id="${escapeHTML(v.id)}">
           <div class="form-grid-2">
             <div class="form-group">
-              <label for="ops-status">Operational Status</label>
+              <label for="ops-status">${L('Operational Status', 'संचालन स्थिति')}</label>
               <select id="ops-status" required>
-                <option value="Active" ${v.status === 'Active' ? 'selected' : ''}>Active / On Duty</option>
-                <option value="Under Maintenance" ${v.status === 'Under Maintenance' ? 'selected' : ''}>Under Maintenance</option>
-                <option value="Reserve" ${v.status === 'Reserve' ? 'selected' : ''}>Police Lines Reserve</option>
+                <option value="Active" ${v.status === 'Active' ? 'selected' : ''}>${L('Active / On Duty', 'सक्रिय / ड्यूटी पर (Active)')}</option>
+                <option value="Under Maintenance" ${v.status === 'Under Maintenance' ? 'selected' : ''}>${L('Under Maintenance', 'मरम्मत में (Maintenance)')}</option>
+                <option value="Reserve" ${v.status === 'Reserve' ? 'selected' : ''}>${L('Police Lines Reserve', 'पुलिस लाइन रिज़र्व (Reserve)')}</option>
               </select>
             </div>
             <div class="form-group">
-              <label for="ops-odometer">Odometer Reading (km)</label>
+              <label for="ops-odometer">${L('Odometer Reading (km)', 'ओडोमीटर (कुल किमी)')}</label>
               <input type="number" id="ops-odometer" min="0" value="${v.odometer}" required />
-              <div id="ops-odo-delta" data-base-odo="${v.odometer}" class="live-calc-note">Recorded: ${formatNumber(v.odometer)} km</div>
+              <div id="ops-odo-delta" data-base-odo="${v.odometer}" class="live-calc-note">${L('Recorded:', 'दर्ज:')} ${formatNumber(v.odometer)} ${L('km', 'किमी')}</div>
             </div>
-            <div class="form-group">${dateLabelWithPill('ops-svc', 'Next Servicing Due', svcDate)}<input type="date" id="ops-svc" data-live-date-pill value="${escapeHTML(svcDate)}" required /></div>
-            <div class="form-group">${dateLabelWithPill('ops-puc', 'PUC Expiry', v.documents.pucExpiry)}<input type="date" id="ops-puc" data-live-date-pill value="${escapeHTML(v.documents.pucExpiry)}" required /></div>
-            <div class="form-group">${dateLabelWithPill('ops-fit', 'Fitness Expiry', v.documents.fitnessExpiry)}<input type="date" id="ops-fit" data-live-date-pill value="${escapeHTML(v.documents.fitnessExpiry)}" required /></div>
-            <div class="form-group">${dateLabelWithPill('ops-rc', 'RC Validity', v.documents.rcExpiry)}<input type="date" id="ops-rc" data-live-date-pill value="${escapeHTML(v.documents.rcExpiry)}" required /></div>
+            <div class="form-group">${dateLabelWithPill('ops-svc', L('Next Servicing Due', 'अगली सर्विसिंग तिथि'), svcDate)}<input type="date" id="ops-svc" data-live-date-pill value="${escapeHTML(svcDate)}" required /></div>
+            <div class="form-group">${dateLabelWithPill('ops-puc', L('PUC Expiry', 'PUC वैधता तिथि'), v.documents.pucExpiry)}<input type="date" id="ops-puc" data-live-date-pill value="${escapeHTML(v.documents.pucExpiry)}" required /></div>
+            <div class="form-group">${dateLabelWithPill('ops-fit', L('Fitness Expiry', 'फिटनेस वैधता तिथि'), v.documents.fitnessExpiry)}<input type="date" id="ops-fit" data-live-date-pill value="${escapeHTML(v.documents.fitnessExpiry)}" required /></div>
+            <div class="form-group">${dateLabelWithPill('ops-rc', L('RC Validity', 'RC वैधता तिथि'), v.documents.rcExpiry)}<input type="date" id="ops-rc" data-live-date-pill value="${escapeHTML(v.documents.rcExpiry)}" required /></div>
           </div>
           <div class="modal-actions-bar">
-            <button type="button" class="btn btn-outline btn-sm" id="cancel-modal-btn">Cancel</button>
-            <button type="submit" class="btn btn-primary btn-sm">Save Status &amp; Compliance Dates</button>
+            <button type="button" class="btn btn-outline btn-sm" id="cancel-modal-btn">${L('Cancel', 'रद्द करें')}</button>
+            <button type="submit" class="btn btn-primary btn-sm">${L('Save Status &amp; Compliance Dates', 'स्थिति व दस्तावेज़ तिथियां सेव करें')}</button>
           </div>
         </form>
       `
@@ -828,27 +839,27 @@
     const user = store.state.currentUser;
     if (!user) return;
     openModal({
-      eyebrow: 'Officer Security & Credentials',
-      title: `${user.officerName} (${user.title})`,
+      eyebrow: L('Officer Security & Credentials', 'अधिकारी सुरक्षा एवं पासवर्ड'),
+      title: `${user.officerName} (${tRoleTitle(user.title)})`,
       bodyHTML: `
         <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;margin-bottom:16px;font-size:0.82rem;color:#334155;display:grid;gap:4px;">
-          <div><strong>Email:</strong> ${escapeHTML(user.email || '-')}</div>
-          <div><strong>Badge / Officer ID:</strong> ${escapeHTML(user.badgeId || '-')}</div>
-          <div><strong>Assigned Role:</strong> ${escapeHTML(user.title)}</div>
+          <div><strong>${L('Email:', 'ईमेल:')}</strong> ${escapeHTML(user.email || '-')}</div>
+          <div><strong>${L('Badge / Officer ID:', 'बैज / अधिकारी आईडी:')}</strong> ${escapeHTML(user.badgeId || '-')}</div>
+          <div><strong>${L('Assigned Role:', 'निर्धारित भूमिका:')}</strong> ${escapeHTML(tRoleTitle(user.title))}</div>
         </div>
         <form id="change-password-modal-form" novalidate>
           <div class="form-group">
-            <label for="cp-new-password">New Password</label>
-            <input type="password" id="cp-new-password" autocomplete="new-password" placeholder="Minimum 8 characters" minlength="8" required />
+            <label for="cp-new-password">${L('New Password', 'नया पासवर्ड')}</label>
+            <input type="password" id="cp-new-password" autocomplete="new-password" placeholder="${L('Minimum 8 characters', 'न्यूनतम 8 अक्षर')}" minlength="8" required />
           </div>
           <div class="form-group">
-            <label for="cp-confirm-password">Confirm New Password</label>
-            <input type="password" id="cp-confirm-password" autocomplete="new-password" placeholder="Re-enter New Password" minlength="8" required />
+            <label for="cp-confirm-password">${L('Confirm New Password', 'नया पासवर्ड कन्फर्म करें')}</label>
+            <input type="password" id="cp-confirm-password" autocomplete="new-password" placeholder="${L('Re-enter New Password', 'पासवर्ड दोबारा दर्ज करें')}" minlength="8" required />
           </div>
           <div id="cp-modal-error" class="form-error hidden" role="alert"></div>
           <div class="modal-actions-bar">
-            <button type="button" class="btn btn-outline btn-sm" id="cancel-modal-btn">Cancel</button>
-            <button type="submit" id="cp-submit-btn" class="btn btn-primary btn-sm">Update Password</button>
+            <button type="button" class="btn btn-outline btn-sm" id="cancel-modal-btn">${L('Cancel', 'रद्द करें')}</button>
+            <button type="submit" id="cp-submit-btn" class="btn btn-primary btn-sm">${L('Update Password', 'पासवर्ड अपडेट करें')}</button>
           </div>
         </form>
       `
@@ -864,28 +875,28 @@
       store.state.currentUser.email &&
       u.email.toLowerCase() === store.state.currentUser.email.toLowerCase();
     openModal({
-      eyebrow: 'User & RBAC Directory',
-      title: `Edit Officer — ${u.officer_name || u.email}`,
+      eyebrow: L('User & RBAC Directory', 'यूज़र एवं भूमिका निर्देशिका'),
+      title: `${L('Edit Officer', 'अधिकारी संपादित करें')} — ${u.officer_name || u.email}`,
       bodyHTML: `
         <form id="officer-edit-form" data-row-id="${escapeHTML(u.id)}">
           <div class="form-group">
-            <label for="eo-name">Officer Full Name</label>
+            <label for="eo-name">${L('Officer Full Name', 'अधिकारी का पूरा नाम')}</label>
             <input type="text" id="eo-name" value="${escapeHTML(u.officer_name || '')}" required />
           </div>
           <div class="form-group">
-            <label for="eo-badge">Badge / PNO / Officer ID</label>
+            <label for="eo-badge">${L('Badge / PNO / Officer ID', 'बैज / PNO / अधिकारी आईडी')}</label>
             <input type="text" id="eo-badge" value="${escapeHTML(u.badge_id || '')}" required />
           </div>
           <div class="form-group">
-            <label for="eo-role">Portal Role</label>
+            <label for="eo-role">${L('Portal Role', 'पोर्टल भूमिका')}</label>
             <select id="eo-role" ${isSelf ? 'disabled' : ''}>
-              <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin</option>
-              <option value="super_admin" ${u.role === 'super_admin' ? 'selected' : ''}>Super Admin</option>
+              <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>${L('Admin', 'एडमिन (Admin)')}</option>
+              <option value="super_admin" ${u.role === 'super_admin' ? 'selected' : ''}>${L('Super Admin', 'सुपर एडमिन (Super Admin)')}</option>
             </select>
           </div>
           <div class="modal-actions-bar">
-            <button type="button" class="btn btn-outline btn-sm" id="cancel-modal-btn">Cancel</button>
-            <button type="submit" class="btn btn-primary btn-sm">Save Officer Profile</button>
+            <button type="button" class="btn btn-outline btn-sm" id="cancel-modal-btn">${L('Cancel', 'रद्द करें')}</button>
+            <button type="submit" class="btn btn-primary btn-sm">${L('Save Officer Profile', 'अधिकारी प्रोफ़ाइल सेव करें')}</button>
           </div>
         </form>
       `
@@ -894,44 +905,47 @@
 
   function openAddAdminModal() {
     openModal({
-      eyebrow: 'Super Admin • User Management',
-      title: 'Create New Admin Account',
+      eyebrow: L('Super Admin • User Management', 'सुपर एडमिन • यूज़र प्रबंधन'),
+      title: L('Create New Admin Account', 'नया एडमिन खाता बनाएं'),
       bodyHTML: `
         <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px;margin-bottom:14px;font-size:0.78rem;color:#334155;">
-          New officers receive <strong>Admin</strong> permissions (vehicle registry, fuel &amp; maintenance logs, compliance updates, and reports). Vehicle deletion, audit logs, and user management remain restricted to Super Admin.
+          ${L(
+            'New officers receive <strong>Admin</strong> permissions (vehicle registry, fuel &amp; maintenance logs, compliance updates, and reports). Vehicle deletion, audit logs, and user management remain restricted to Super Admin.',
+            'नए अधिकारियों को <strong>एडमिन (Admin)</strong> अनुमतियां मिलेंगी (वाहन जोड़ना/संपादित करना, ईंधन व मरम्मत लॉग, दस्तावेज़ अपडेट और रिपोर्ट)। वाहन हटाना, ऑडिट लॉग और यूज़र प्रबंधन केवल सुपर एडमिन तक सीमित रहेंगे।'
+          )}
         </div>
         <form id="add-admin-officer-form" novalidate>
           <div class="form-group">
-            <label for="na-name">Officer Full Name</label>
-            <input type="text" id="na-name" placeholder="e.g., Insp. Rajesh Kumar (MTO)" required />
+            <label for="na-name">${L('Officer Full Name', 'अधिकारी का पूरा नाम')}</label>
+            <input type="text" id="na-name" placeholder="${L('e.g., Insp. Rajesh Kumar (MTO)', 'जैसे: निरीक्षक राजेश कुमार (MTO)')}" required />
           </div>
           <div class="form-grid-2">
             <div class="form-group">
-              <label for="na-email">Official Email</label>
-              <input type="email" id="na-email" autocomplete="off" placeholder="e.g., mto2@ayodhyapolice.in" required />
+              <label for="na-email">${L('Official Email', 'आधिकारिक ईमेल')}</label>
+              <input type="email" id="na-email" autocomplete="off" placeholder="mto2@ayodhyapolice.in" required />
             </div>
             <div class="form-group">
-              <label for="na-username">Officer ID / Username (Optional)</label>
-              <input type="text" id="na-username" autocomplete="off" placeholder="e.g., mto_ayodhya_2" />
+              <label for="na-username">${L('Officer ID / Username (Optional)', 'लॉगिन आईडी / यूज़रनेम (वैकल्पिक)')}</label>
+              <input type="text" id="na-username" autocomplete="off" placeholder="mto_ayodhya_2" />
             </div>
           </div>
           <div class="form-grid-2">
             <div class="form-group">
-              <label for="na-badge">Badge / PNO ID (Optional)</label>
-              <input type="text" id="na-badge" placeholder="e.g., MTO-AYD-02" />
+              <label for="na-badge">${L('Badge / PNO ID (Optional)', 'बैज / PNO आईडी (वैकल्पिक)')}</label>
+              <input type="text" id="na-badge" placeholder="MTO-AYD-02" />
             </div>
             <div class="form-group">
-              <label for="na-password">Temporary Password (min 8 chars)</label>
+              <label for="na-password">${L('Temporary Password (min 8 chars)', 'अस्थायी पासवर्ड (न्यूनतम 8 अक्षर)')}</label>
               <div class="password-input-wrap">
-                <input type="password" id="na-password" autocomplete="new-password" placeholder="Minimum 8 characters" minlength="8" required />
-                <button type="button" id="toggle-na-pwd-btn" class="icon-btn-inline" aria-label="Show password">Show</button>
+                <input type="password" id="na-password" autocomplete="new-password" placeholder="${L('Minimum 8 characters', 'न्यूनतम 8 अक्षर')}" minlength="8" required />
+                <button type="button" id="toggle-na-pwd-btn" class="icon-btn-inline" aria-label="${L('Show password', 'पासवर्ड देखें')}">${L('Show', 'देखें')}</button>
               </div>
             </div>
           </div>
           <div id="na-modal-error" class="form-error hidden" role="alert"></div>
           <div class="modal-actions-bar">
-            <button type="button" class="btn btn-outline btn-sm" id="cancel-modal-btn">Cancel</button>
-            <button type="submit" id="na-submit-btn" class="btn btn-gold btn-sm">+ Create Admin Account</button>
+            <button type="button" class="btn btn-outline btn-sm" id="cancel-modal-btn">${L('Cancel', 'रद्द करें')}</button>
+            <button type="submit" id="na-submit-btn" class="btn btn-gold btn-sm">${L('+ Create Admin Account', '+ नया एडमिन खाता बनाएं')}</button>
           </div>
         </form>
       `
@@ -944,21 +958,21 @@
     const log = (v.fuelLogs || []).find((f) => f.id === logId);
     if (!log) return;
     openModal({
-      eyebrow: `Fuel Log Correction • ${v.regNo}`,
-      title: `Edit Slip ${log.slipNo} (${log.id})`,
+      eyebrow: `${L('Fuel Log Correction', 'ईंधन लॉग संशोधन')} • ${v.regNo}`,
+      title: `${L('Edit Slip', 'स्लिप संपादित करें')} ${log.slipNo} (${log.id})`,
       bodyHTML: `
         <form id="fuel-edit-form" data-vehicle-id="${escapeHTML(v.id)}" data-log-id="${escapeHTML(log.id)}">
           <div class="form-grid-2">
-            <div class="form-group"><label for="fe-date">Issue Date</label><input type="date" id="fe-date" value="${escapeHTML(log.date)}" required /></div>
-            <div class="form-group"><label for="fe-slip">Slip Number</label><input type="text" id="fe-slip" value="${escapeHTML(log.slipNo)}" required /></div>
-            <div class="form-group"><label for="fe-liters">Fuel Issued (Liters)</label><input type="number" step="0.1" min="0.5" id="fe-liters" value="${log.liters}" required /></div>
-            <div class="form-group"><label for="fe-prev-odo">Previous Odometer (km)</label><input type="number" min="0" id="fe-prev-odo" value="${log.prevOdometer}" required /></div>
-            <div class="form-group"><label for="fe-new-odo">New Odometer (km)</label><input type="number" min="0" id="fe-new-odo" value="${log.odometer}" required /></div>
-            <div class="form-group"><label for="fe-notes">Duty / Remarks</label><input type="text" id="fe-notes" value="${escapeHTML(log.notes || '')}" /></div>
+            <div class="form-group"><label for="fe-date">${L('Issue Date', 'जारी तिथि')}</label><input type="date" id="fe-date" value="${escapeHTML(log.date)}" required /></div>
+            <div class="form-group"><label for="fe-slip">${L('Slip Number', 'स्लिप नंबर')}</label><input type="text" id="fe-slip" value="${escapeHTML(log.slipNo)}" required /></div>
+            <div class="form-group"><label for="fe-liters">${L('Fuel Issued (Liters)', 'जारी ईंधन (लीटर)')}</label><input type="number" step="0.1" min="0.5" id="fe-liters" value="${log.liters}" required /></div>
+            <div class="form-group"><label for="fe-prev-odo">${L('Previous Odometer (km)', 'पिछला ओडोमीटर (किमी)')}</label><input type="number" min="0" id="fe-prev-odo" value="${log.prevOdometer}" required /></div>
+            <div class="form-group"><label for="fe-new-odo">${L('New Odometer (km)', 'नया ओडोमीटर (किमी)')}</label><input type="number" min="0" id="fe-new-odo" value="${log.odometer}" required /></div>
+            <div class="form-group"><label for="fe-notes">${L('Duty / Remarks', 'ड्यूटी / टिप्पणी')}</label><input type="text" id="fe-notes" value="${escapeHTML(log.notes || '')}" /></div>
           </div>
           <div class="modal-actions-bar">
-            <button type="button" class="btn btn-outline btn-sm" id="cancel-modal-btn">Cancel</button>
-            <button type="submit" class="btn btn-primary btn-sm">Save Correction &amp; Recalculate</button>
+            <button type="button" class="btn btn-outline btn-sm" id="cancel-modal-btn">${L('Cancel', 'रद्द करें')}</button>
+            <button type="submit" class="btn btn-primary btn-sm">${L('Save Correction &amp; Recalculate', 'संशोधन सेव एवं पुनः गणना करें')}</button>
           </div>
         </form>
       `

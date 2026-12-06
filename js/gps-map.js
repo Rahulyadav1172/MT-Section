@@ -7,6 +7,10 @@
 
   const gpsService = global.MTGpsService;
   const store = global.MTStore;
+  const i18n = global.MTI18n;
+  const L = (en, hi) => (i18n ? i18n.L(en, hi) : en);
+  const tDept = (v) => (i18n ? i18n.tDept(v) : v);
+  const tGpsStatus = (v) => (i18n ? i18n.tGpsStatus(v) : v);
 
   const MAP_WIDTH = 1200;
   const MAP_HEIGHT = 760;
@@ -195,21 +199,21 @@
           </div>
           <button type="button" id="gps-popup-close" class="gps-popup-close" aria-label="Close popup">&times;</button>
         </div>
-        <div class="gps-popup-body">
+          <div class="gps-popup-body">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:7px;">
             <strong style="font-size:0.86rem;color:#0b1f3a;">${escapeHTML(v.fullName)}</strong>
-            <span class="gps-status-pill ${statusBadgeClass(g.gpsStatus)}">${escapeHTML(g.gpsStatus)}</span>
+            <span class="gps-status-pill ${statusBadgeClass(g.gpsStatus)}">${escapeHTML(tGpsStatus(g.gpsStatus))}</span>
           </div>
           <div class="gps-popup-grid">
-            <div><span>Department</span><strong>${escapeHTML(v.department)}</strong></div>
-            <div><span>Current Speed</span><strong>${g.speedKmh} km/h</strong></div>
-            <div><span>Driver Name</span><strong>${escapeHTML(v.driverName)}</strong></div>
-            <div><span>Driver Mobile</span><strong>${escapeHTML(v.driverMobile || 'N/A')}</strong></div>
-            <div style="grid-column:span 2;"><span>Live Location Coordinates</span><strong style="font-family:var(--font-mono);font-size:0.77rem;">${g.lat.toFixed(5)}° N, ${g.lng.toFixed(5)}° E</strong></div>
-            <div style="grid-column:span 2;"><span>Unit / Nearest Sector</span><strong>${escapeHTML(v.unit)} (${escapeHTML(g.landmark)})</strong></div>
+            <div><span>${escapeHTML(L('Department', 'विभाग'))}</span><strong>${escapeHTML(tDept(v.department))}</strong></div>
+            <div><span>${escapeHTML(L('Current Speed', 'वर्तमान गति'))}</span><strong>${g.speedKmh} km/h</strong></div>
+            <div><span>${escapeHTML(L('Driver Name', 'चालक नाम'))}</span><strong>${escapeHTML(v.driverName)}</strong></div>
+            <div><span>${escapeHTML(L('Driver Mobile', 'चालक मोबाइल'))}</span><strong>${escapeHTML(v.driverMobile || 'N/A')}</strong></div>
+            <div style="grid-column:span 2;"><span>${escapeHTML(L('Live Location Coordinates', 'लाइव लोकेशन निर्देशांक'))}</span><strong style="font-family:var(--font-mono);font-size:0.77rem;">${g.lat.toFixed(5)}° N, ${g.lng.toFixed(5)}° E</strong></div>
+            <div style="grid-column:span 2;"><span>${escapeHTML(L('Unit / Nearest Sector', 'तैनाती / निकटतम क्षेत्र'))}</span><strong>${escapeHTML(v.unit)} (${escapeHTML(g.landmark)})</strong></div>
           </div>
           <div style="margin-top:9px;display:flex;gap:6px;">
-            <a href="#/fleet/${encodeURIComponent(v.id)}" class="btn btn-primary btn-xs" style="flex:1;">Open Vehicle Profile</a>
+            <a href="#/fleet/${encodeURIComponent(v.id)}" class="btn btn-primary btn-xs" style="flex:1;">${escapeHTML(L('Open Vehicle Profile', 'वाहन प्रोफ़ाइल खोलें'))}</a>
           </div>
         </div>
       </div>
@@ -218,7 +222,7 @@
 
   function renderUnitListHTML(liveList) {
     if (liveList.length === 0) {
-      return `<div style="padding:18px;text-align:center;color:#64748b;font-size:0.82rem;">No matching GPS units.</div>`;
+      return `<div style="padding:18px;text-align:center;color:#64748b;font-size:0.82rem;">${escapeHTML(L('No matching GPS units.', 'कोई मेल खाती GPS यूनिट नहीं मिली।'))}</div>`;
     }
     return liveList
       .map(({ vehicle: v, gps: g }) => {
@@ -227,9 +231,9 @@
           <button type="button" class="gps-unit-row ${isSel ? 'active' : ''}" data-gps-select="${escapeHTML(v.id)}">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
               <strong style="font-family:var(--font-mono);font-size:0.8rem;">${escapeHTML(v.regNo)}</strong>
-              <span class="gps-status-pill ${statusBadgeClass(g.gpsStatus)}">${escapeHTML(g.gpsStatus)} • ${g.speedKmh} km/h</span>
+              <span class="gps-status-pill ${statusBadgeClass(g.gpsStatus)}">${escapeHTML(tGpsStatus(g.gpsStatus))} • ${g.speedKmh} km/h</span>
             </div>
-            <div style="font-size:0.74rem;color:#334155;margin-top:2px;">${escapeHTML(v.department)} • ${escapeHTML(v.driverName)}</div>
+            <div style="font-size:0.74rem;color:#334155;margin-top:2px;">${escapeHTML(tDept(v.department))} • ${escapeHTML(v.driverName)}</div>
             <div style="font-size:0.71rem;color:#64748b;">${escapeHTML(v.unit)} • ${g.lat.toFixed(4)}, ${g.lng.toFixed(4)}</div>
           </button>
         `;
@@ -250,8 +254,8 @@
             class="gps-marker ${deptColorClass(v.department)} ${g.gpsStatus === 'Moving' ? 'is-moving' : g.gpsStatus === 'Idle' ? 'is-idle' : 'is-stopped'} ${isSel ? 'selected' : ''}"
             style="left:${leftPct}%;top:${topPct}%;"
             data-gps-select="${escapeHTML(v.id)}"
-            title="${escapeHTML(v.regNo)} (${escapeHTML(v.department)}) — ${g.speedKmh} km/h (${g.gpsStatus})"
-            aria-label="${escapeHTML(v.regNo)} ${escapeHTML(v.department)}"
+            title="${escapeHTML(v.regNo)} (${escapeHTML(tDept(v.department))}) — ${g.speedKmh} km/h (${escapeHTML(tGpsStatus(g.gpsStatus))})"
+            aria-label="${escapeHTML(v.regNo)} ${escapeHTML(tDept(v.department))}"
           >
             <span class="marker-core"></span>
           </button>
@@ -281,8 +285,8 @@
     if (store.state.syncStatus && store.state.syncStatus.syncing && vehicles.length === 0 && !document.getElementById('gps-markers-layer')) {
       container.innerHTML = `
         <div class="page-card" style="padding:28px 24px;" aria-busy="true">
-          <div style="font-size:1rem;font-weight:800;color:#0b1f3a;margin-bottom:4px;">Loading Live GPS Tracking...</div>
-          <p style="margin:0 0 18px;font-size:0.84rem;color:#475569;">Syncing district fleet coordinates and GPS unit list.</p>
+          <div style="font-size:1rem;font-weight:800;color:#0b1f3a;margin-bottom:4px;">${escapeHTML(L('Loading Live GPS Tracking...', 'लाइव GPS ट्रैकिंग लोड हो रही है...'))}</div>
+          <p style="margin:0 0 18px;font-size:0.84rem;color:#475569;">${escapeHTML(L('Syncing district fleet coordinates and GPS unit list.', 'जिला फ्लीट के निर्देशांक और GPS यूनिट सूची सिंक हो रही है।'))}</p>
           <div class="skeleton-grid">
             <div class="skeleton-card"><div class="skeleton-line w-40"></div><div class="skeleton-line w-80"></div></div>
             <div class="skeleton-card"><div class="skeleton-line w-40"></div><div class="skeleton-line w-80"></div></div>
@@ -291,6 +295,7 @@
       `;
       return;
     }
+    const curLang = i18n ? i18n.getLang() : 'en';
     gpsService.initTelemetry(vehicles);
     const stats = gpsService.getGpsStats(vehicles);
     const liveList = gpsService.getLiveVehicles(vehicles, {
@@ -303,47 +308,49 @@
       ? liveList.find((x) => x.vehicle.id === gpsUIState.selectedVehicleId) || null
       : null;
 
-    // Incremental update when GPS shell is already mounted (preserves dropdowns, focus, scroll)
+    // Incremental update when GPS shell is already mounted in same language (preserves dropdowns, focus, scroll)
     const existingMarkersLayer = document.getElementById('gps-markers-layer');
     const existingListEl = document.getElementById('gps-unit-list');
     const existingPopupSlot = document.getElementById('gps-popup-slot');
     const existingCanvas = document.getElementById('gps-map-canvas');
-    if (existingMarkersLayer && existingListEl && existingPopupSlot && existingCanvas) {
+    const existingWsGrid = document.getElementById('gps-workspace-grid');
+    if (existingMarkersLayer && existingListEl && existingPopupSlot && existingCanvas && existingWsGrid && existingWsGrid.dataset.gpsLang === curLang) {
       const kpiTotal = document.getElementById('gps-kpi-total');
       const kpiMoving = document.getElementById('gps-kpi-moving');
       const kpiIdle = document.getElementById('gps-kpi-idle');
       const kpiStopped = document.getElementById('gps-kpi-stopped');
-      if (kpiTotal) kpiTotal.textContent = `${stats.total} Vehicles`;
-      if (kpiMoving) kpiMoving.textContent = `${stats.moving} Moving`;
-      if (kpiIdle) kpiIdle.textContent = `${stats.idle} Idle`;
-      if (kpiStopped) kpiStopped.textContent = `${stats.stopped} Stopped`;
+      if (kpiTotal) kpiTotal.textContent = `${stats.total} ${L('Vehicles', 'वाहन')}`;
+      if (kpiMoving) kpiMoving.textContent = `${stats.moving} ${tGpsStatus('Moving')}`;
+      if (kpiIdle) kpiIdle.textContent = `${stats.idle} ${tGpsStatus('Idle')}`;
+      if (kpiStopped) kpiStopped.textContent = `${stats.stopped} ${tGpsStatus('Stopped')}`;
 
       const deptSel = document.getElementById('gps-dept-filter');
       if (deptSel && document.activeElement !== deptSel) {
         const opts = deptSel.options;
-        if (opts[0]) opts[0].textContent = `All Depts (${stats.total})`;
-        if (opts[1]) opts[1].textContent = `Civil Police (${stats.byDept['Civil Police']})`;
-        if (opts[2]) opts[2].textContent = `Traffic (${stats.byDept['Traffic Police']})`;
-        if (opts[3]) opts[3].textContent = `UP 112 (${stats.byDept['UP 112 (PRV)']})`;
+        if (opts[0]) opts[0].textContent = `${L('All Depts', 'सभी विभाग')} (${stats.total})`;
+        if (opts[1]) opts[1].textContent = `${tDept('Civil Police')} (${stats.byDept['Civil Police']})`;
+        if (opts[2]) opts[2].textContent = `${L('Traffic', 'ट्रैफिक')} (${stats.byDept['Traffic Police']})`;
+        if (opts[3]) opts[3].textContent = `${L('UP 112', 'यूपी 112')} (${stats.byDept['UP 112 (PRV)']})`;
         deptSel.value = gpsUIState.deptFilter;
       }
       const statSel = document.getElementById('gps-status-filter');
       if (statSel && document.activeElement !== statSel) {
         const opts = statSel.options;
-        if (opts[1]) opts[1].textContent = `Moving (${stats.moving})`;
-        if (opts[2]) opts[2].textContent = `Idle (${stats.idle})`;
-        if (opts[3]) opts[3].textContent = `Stopped (${stats.stopped})`;
+        if (opts[0]) opts[0].textContent = L('All Motion', 'सभी स्थिति');
+        if (opts[1]) opts[1].textContent = `${tGpsStatus('Moving')} (${stats.moving})`;
+        if (opts[2]) opts[2].textContent = `${tGpsStatus('Idle')} (${stats.idle})`;
+        if (opts[3]) opts[3].textContent = `${tGpsStatus('Stopped')} (${stats.stopped})`;
         statSel.value = gpsUIState.statusFilter;
       }
 
       const wsGrid = document.getElementById('gps-workspace-grid');
       if (wsGrid) wsGrid.classList.toggle('sidebar-collapsed', Boolean(gpsUIState.sidebarCollapsed));
       const colBtn = document.getElementById('gps-collapse-sidebar-btn');
-      if (colBtn) colBtn.textContent = gpsUIState.sidebarCollapsed ? 'Show Vehicle List' : 'Hide Vehicle List';
+      if (colBtn) colBtn.textContent = gpsUIState.sidebarCollapsed ? L('Show Vehicle List', 'वाहन सूची दिखाएं') : L('Hide Vehicle List', 'वाहन सूची छुपाएं');
       const stBtn = document.getElementById('gps-stream-toggle');
       if (stBtn) {
         stBtn.className = `btn btn-sm ${gpsUIState.liveStream ? 'btn-primary' : 'btn-outline'}`;
-        stBtn.innerHTML = `<span class="live-dot ${gpsUIState.liveStream ? 'pulsing' : ''}"></span> ${gpsUIState.liveStream ? 'Live Stream: ON (3s)' : 'Live Stream: Paused'}`;
+        stBtn.innerHTML = `<span class="live-dot ${gpsUIState.liveStream ? 'pulsing' : ''}"></span> ${escapeHTML(gpsUIState.liveStream ? L('Live Stream: ON (3s)', 'लाइव स्ट्रीम: चालू (3 सेकंड)') : L('Live Stream: Paused', 'लाइव स्ट्रीम: रुकी हुई'))}`;
       }
 
       const activeEl = document.activeElement;
@@ -373,14 +380,14 @@
 
     container.innerHTML = `
       <div class="gps-page-header" style="justify-content:space-between;flex-wrap:wrap;gap:10px;">
-        <span class="gps-sim-pill" title="Telemetry auto-steps locally until live AIS-140 / webhook hardware is linked">Telemetry Mode: Demo / Simulated Feed</span>
+        <span class="gps-sim-pill" title="${escapeHTML(L('Telemetry auto-steps locally until live AIS-140 / webhook hardware is linked', 'लाइव AIS-140 / वेबहुक हार्डवेयर जुड़ने तक टेलीमेट्री स्थानीय रूप से अपडेट होती है'))}">${escapeHTML(L('Telemetry Mode: Demo / Simulated Feed', 'टेलीमेट्री मोड: डेमो / सिमुलेटेड फ़ीड'))}</span>
         <div class="gps-header-controls">
           <button type="button" id="gps-collapse-sidebar-btn" class="btn btn-outline btn-sm">
-            ${gpsUIState.sidebarCollapsed ? 'Show Vehicle List' : 'Hide Vehicle List'}
+            ${escapeHTML(gpsUIState.sidebarCollapsed ? L('Show Vehicle List', 'वाहन सूची दिखाएं') : L('Hide Vehicle List', 'वाहन सूची छुपाएं'))}
           </button>
           <button type="button" id="gps-stream-toggle" class="btn btn-sm ${gpsUIState.liveStream ? 'btn-primary' : 'btn-outline'}">
             <span class="live-dot ${gpsUIState.liveStream ? 'pulsing' : ''}"></span>
-            ${gpsUIState.liveStream ? 'Live Stream: ON (3s)' : 'Live Stream: Paused'}
+            ${escapeHTML(gpsUIState.liveStream ? L('Live Stream: ON (3s)', 'लाइव स्ट्रीम: चालू (3 सेकंड)') : L('Live Stream: Paused', 'लाइव स्ट्रीम: रुकी हुई'))}
           </button>
         </div>
       </div>
@@ -388,41 +395,41 @@
       <!-- Telemetry KPI Summary -->
       <div class="expense-kpi-grid" style="margin-bottom:14px;">
         <div class="expense-kpi-card">
-          <span>Tracked GPS Terminals</span>
-          <strong id="gps-kpi-total">${stats.total} Vehicles</strong>
+          <span>${escapeHTML(L('Tracked GPS Terminals', 'ट्रैक किए गए GPS टर्मिनल'))}</span>
+          <strong id="gps-kpi-total">${stats.total} ${escapeHTML(L('Vehicles', 'वाहन'))}</strong>
         </div>
         <div class="expense-kpi-card" style="background:#f0fdf4;border-color:#bbf7d0;">
-          <span>Moving on Patrol</span>
-          <strong id="gps-kpi-moving" style="color:#15803d;">${stats.moving} Moving</strong>
+          <span>${escapeHTML(L('Moving on Patrol', 'गश्त पर गतिशील'))}</span>
+          <strong id="gps-kpi-moving" style="color:#15803d;">${stats.moving} ${escapeHTML(tGpsStatus('Moving'))}</strong>
         </div>
         <div class="expense-kpi-card" style="background:#fffbeb;border-color:#fde68a;">
-          <span>Idle (Ignition ON)</span>
-          <strong id="gps-kpi-idle" style="color:#b45309;">${stats.idle} Idle</strong>
+          <span>${escapeHTML(L('Idle (Ignition ON)', 'खड़े (इंजन चालू)'))}</span>
+          <strong id="gps-kpi-idle" style="color:#b45309;">${stats.idle} ${escapeHTML(tGpsStatus('Idle'))}</strong>
         </div>
         <div class="expense-kpi-card">
-          <span>Stopped / Yard / Maint.</span>
-          <strong id="gps-kpi-stopped" style="color:#475569;">${stats.stopped} Stopped</strong>
+          <span>${escapeHTML(L('Stopped / Yard / Maint.', 'रुके / यार्ड / मरम्मत'))}</span>
+          <strong id="gps-kpi-stopped" style="color:#475569;">${stats.stopped} ${escapeHTML(tGpsStatus('Stopped'))}</strong>
         </div>
       </div>
 
       <!-- Interactive Map Canvas -->
-        <div id="gps-workspace-grid" class="gps-workspace-grid ${gpsUIState.sidebarCollapsed ? 'sidebar-collapsed' : ''}">
+        <div id="gps-workspace-grid" data-gps-lang="${escapeHTML(curLang)}" class="gps-workspace-grid ${gpsUIState.sidebarCollapsed ? 'sidebar-collapsed' : ''}">
           <!-- Left Telemetry Sidebar -->
           <aside class="gps-sidebar">
             <div class="gps-sidebar-filters">
-              <input type="search" id="gps-search-input" class="search-main-input" style="border:1px solid #cbd5e1;border-radius:6px;height:36px;width:100%;margin-bottom:8px;" placeholder="Filter Reg. No, Driver, Thana..." value="${escapeHTML(gpsUIState.search)}" />
+              <input type="search" id="gps-search-input" class="search-main-input" style="border:1px solid #cbd5e1;border-radius:6px;height:36px;width:100%;margin-bottom:8px;" placeholder="${escapeHTML(L('Filter Reg. No, Driver, Thana...', 'रजिस्ट्रेशन नंबर, चालक, थाना खोजें...'))}" value="${escapeHTML(gpsUIState.search)}" />
               <div class="gps-filters-row">
                 <select id="gps-dept-filter" class="mt-select mt-select-sm" style="width:100%;">
-                  <option value="all" ${gpsUIState.deptFilter === 'all' ? 'selected' : ''}>All Depts (${stats.total})</option>
-                  <option value="Civil Police" ${gpsUIState.deptFilter === 'Civil Police' ? 'selected' : ''}>Civil Police (${stats.byDept['Civil Police']})</option>
-                  <option value="Traffic Police" ${gpsUIState.deptFilter === 'Traffic Police' ? 'selected' : ''}>Traffic (${stats.byDept['Traffic Police']})</option>
-                  <option value="UP 112 (PRV)" ${gpsUIState.deptFilter === 'UP 112 (PRV)' ? 'selected' : ''}>UP 112 (${stats.byDept['UP 112 (PRV)']})</option>
+                  <option value="all" ${gpsUIState.deptFilter === 'all' ? 'selected' : ''}>${escapeHTML(L('All Depts', 'सभी विभाग'))} (${stats.total})</option>
+                  <option value="Civil Police" ${gpsUIState.deptFilter === 'Civil Police' ? 'selected' : ''}>${escapeHTML(tDept('Civil Police'))} (${stats.byDept['Civil Police']})</option>
+                  <option value="Traffic Police" ${gpsUIState.deptFilter === 'Traffic Police' ? 'selected' : ''}>${escapeHTML(L('Traffic', 'ट्रैफिक'))} (${stats.byDept['Traffic Police']})</option>
+                  <option value="UP 112 (PRV)" ${gpsUIState.deptFilter === 'UP 112 (PRV)' ? 'selected' : ''}>${escapeHTML(L('UP 112', 'यूपी 112'))} (${stats.byDept['UP 112 (PRV)']})</option>
                 </select>
                 <select id="gps-status-filter" class="mt-select mt-select-sm" style="width:100%;">
-                  <option value="all" ${gpsUIState.statusFilter === 'all' ? 'selected' : ''}>All Motion</option>
-                  <option value="Moving" ${gpsUIState.statusFilter === 'Moving' ? 'selected' : ''}>Moving (${stats.moving})</option>
-                  <option value="Idle" ${gpsUIState.statusFilter === 'Idle' ? 'selected' : ''}>Idle (${stats.idle})</option>
-                  <option value="Stopped" ${gpsUIState.statusFilter === 'Stopped' ? 'selected' : ''}>Stopped (${stats.stopped})</option>
+                  <option value="all" ${gpsUIState.statusFilter === 'all' ? 'selected' : ''}>${escapeHTML(L('All Motion', 'सभी स्थिति'))}</option>
+                  <option value="Moving" ${gpsUIState.statusFilter === 'Moving' ? 'selected' : ''}>${escapeHTML(tGpsStatus('Moving'))} (${stats.moving})</option>
+                  <option value="Idle" ${gpsUIState.statusFilter === 'Idle' ? 'selected' : ''}>${escapeHTML(tGpsStatus('Idle'))} (${stats.idle})</option>
+                  <option value="Stopped" ${gpsUIState.statusFilter === 'Stopped' ? 'selected' : ''}>${escapeHTML(tGpsStatus('Stopped'))} (${stats.stopped})</option>
                 </select>
               </div>
             </div>
@@ -435,9 +442,9 @@
           <!-- Interactive Ayodhya District Map Viewport -->
           <div class="gps-map-stage-wrap">
             <div class="gps-map-legend">
-              <span><i class="legend-dot dot-civil"></i> Civil Police</span>
-              <span><i class="legend-dot dot-traffic"></i> Traffic Police</span>
-              <span><i class="legend-dot dot-up112"></i> UP 112 (PRV)</span>
+              <span><i class="legend-dot dot-civil"></i> ${escapeHTML(tDept('Civil Police'))}</span>
+              <span><i class="legend-dot dot-traffic"></i> ${escapeHTML(tDept('Traffic Police'))}</span>
+              <span><i class="legend-dot dot-up112"></i> ${escapeHTML(tDept('UP 112 (PRV)'))}</span>
             </div>
 
             <div class="gps-map-viewport" id="gps-map-viewport">
@@ -453,9 +460,9 @@
 
               <!-- Map Zoom Controls -->
               <div class="gps-zoom-controls">
-                <button type="button" id="gps-zoom-in" title="Zoom In">+</button>
-                <button type="button" id="gps-zoom-reset" title="Reset Map View">1:1</button>
-                <button type="button" id="gps-zoom-out" title="Zoom Out">&minus;</button>
+                <button type="button" id="gps-zoom-in" title="${escapeHTML(L('Zoom In', 'ज़ूम इन'))}">+</button>
+                <button type="button" id="gps-zoom-reset" title="${escapeHTML(L('Reset Map View', 'मैप दृश्य रीसेट'))}">1:1</button>
+                <button type="button" id="gps-zoom-out" title="${escapeHTML(L('Zoom Out', 'ज़ूम आउट'))}">&minus;</button>
               </div>
             </div>
           </div>

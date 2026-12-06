@@ -11,6 +11,12 @@
   const pages = global.MTPages;
   const gpsService = global.MTGpsService;
   const gpsMap = global.MTGpsMap;
+  const i18n = global.MTI18n;
+  const L = (en, hi) => (i18n ? i18n.L(en, hi) : en);
+  const tDept = (v) => (i18n ? i18n.tDept(v) : v);
+  const tFuelStatus = (v) => (i18n ? i18n.tFuelStatus(v) : v);
+  const tRoleTitle = (v) => (i18n ? i18n.tRoleTitle(v) : v);
+  const tRoleShort = (v) => (i18n ? i18n.tRoleShort(v) : v);
 
   let currentRoute = '/dashboard';
   let lastFormRouteKey = null;
@@ -74,22 +80,22 @@
   function validateWizardChecks(d, onlyStep = null) {
     const mobileDigits = String(d.driverMobile || '').replace(/\D/g, '');
     const allChecks = [
-      { step: 1, id: 'vf-regno', label: 'Registration Number', ok: Boolean(String(d.regNo || '').trim()) },
-      { step: 1, id: 'vf-callsign', label: 'Call Sign / Fleet Code', ok: Boolean(String(d.callSign || '').trim()) },
-      { step: 1, id: 'vf-make', label: 'Vehicle Make / Brand', ok: Boolean(String(d.make || '').trim()) },
-      { step: 1, id: 'vf-model', label: 'Vehicle Model', ok: Boolean(String(d.model || '').trim()) },
-      { step: 1, id: 'vf-year', label: 'Manufacturing Year (2000–2035)', ok: d.year !== '' && Number(d.year) >= 2000 && Number(d.year) <= 2035 },
-      { step: 2, id: 'vf-unit', label: 'Current Allocation', ok: Boolean(String(d.unit || '').trim()) },
-      { step: 2, id: 'vf-odometer', label: 'Current Odometer Reading (0 or greater)', ok: d.odometer !== '' && Number.isFinite(Number(d.odometer)) && Number(d.odometer) >= 0 },
-      { step: 2, id: 'vf-driver', label: 'Assigned Driver Name', ok: Boolean(String(d.driverName || '').trim()) },
-      { step: 2, id: 'vf-pno', label: 'Badge / PNO Number', ok: Boolean(String(d.driverPNO || '').trim()) },
-      { step: 2, id: 'vf-mobile', label: 'Valid Driver Mobile Number (min 10 digits)', ok: mobileDigits.length >= 10 },
-      { step: 3, id: 'vf-orig-mil', label: 'Original Mileage (> 0 km/L)', ok: d.originalMileage !== '' && Number.isFinite(Number(d.originalMileage)) && Number(d.originalMileage) > 0 },
-      { step: 3, id: 'vf-curr-mil', label: 'Current Mileage (> 0 km/L)', ok: d.currentMileage !== '' && Number.isFinite(Number(d.currentMileage)) && Number(d.currentMileage) > 0 },
-      { step: 3, id: 'vf-svc', label: 'Next Servicing Due Date', ok: Boolean(d.serviceExpiry) },
-      { step: 3, id: 'vf-puc', label: 'PUC Expiry Date', ok: Boolean(d.pucExpiry) },
-      { step: 3, id: 'vf-fit', label: 'Fitness Expiry Date', ok: Boolean(d.fitnessExpiry) },
-      { step: 3, id: 'vf-rc', label: 'RC Validity Date', ok: Boolean(d.rcExpiry) }
+      { step: 1, id: 'vf-regno', label: L('Registration Number', 'रजिस्ट्रेशन नंबर'), ok: Boolean(String(d.regNo || '').trim()) },
+      { step: 1, id: 'vf-callsign', label: L('Call Sign / Fleet Code', 'कॉल साइन / फ्लीट कोड'), ok: Boolean(String(d.callSign || '').trim()) },
+      { step: 1, id: 'vf-make', label: L('Vehicle Make / Brand', 'वाहन कंपनी / ब्रांड'), ok: Boolean(String(d.make || '').trim()) },
+      { step: 1, id: 'vf-model', label: L('Vehicle Model', 'मॉडल'), ok: Boolean(String(d.model || '').trim()) },
+      { step: 1, id: 'vf-year', label: L('Manufacturing Year (2000–2035)', 'निर्माण वर्ष (2000–2035)'), ok: d.year !== '' && Number(d.year) >= 2000 && Number(d.year) <= 2035 },
+      { step: 2, id: 'vf-unit', label: L('Current Allocation', 'वर्तमान तैनाती'), ok: Boolean(String(d.unit || '').trim()) },
+      { step: 2, id: 'vf-odometer', label: L('Current Odometer Reading (0 or greater)', 'ओडोमीटर रीडिंग (0 या अधिक)'), ok: d.odometer !== '' && Number.isFinite(Number(d.odometer)) && Number(d.odometer) >= 0 },
+      { step: 2, id: 'vf-driver', label: L('Assigned Driver Name', 'चालक का नाम'), ok: Boolean(String(d.driverName || '').trim()) },
+      { step: 2, id: 'vf-pno', label: L('Badge / PNO Number', 'बैज / PNO नंबर'), ok: Boolean(String(d.driverPNO || '').trim()) },
+      { step: 2, id: 'vf-mobile', label: L('Valid Driver Mobile Number (min 10 digits)', 'मान्य चालक मोबाइल नंबर (न्यूनतम 10 अंक)'), ok: mobileDigits.length >= 10 },
+      { step: 3, id: 'vf-orig-mil', label: L('Original Mileage (> 0 km/L)', 'मूल माइलेज (> 0 km/L)'), ok: d.originalMileage !== '' && Number.isFinite(Number(d.originalMileage)) && Number(d.originalMileage) > 0 },
+      { step: 3, id: 'vf-curr-mil', label: L('Current Mileage (> 0 km/L)', 'वर्तमान माइलेज (> 0 km/L)'), ok: d.currentMileage !== '' && Number.isFinite(Number(d.currentMileage)) && Number(d.currentMileage) > 0 },
+      { step: 3, id: 'vf-svc', label: L('Next Servicing Due Date', 'अगली सर्विसिंग तिथि'), ok: Boolean(d.serviceExpiry) },
+      { step: 3, id: 'vf-puc', label: L('PUC Expiry Date', 'PUC समाप्ति तिथि'), ok: Boolean(d.pucExpiry) },
+      { step: 3, id: 'vf-fit', label: L('Fitness Expiry Date', 'फिटनेस समाप्ति तिथि'), ok: Boolean(d.fitnessExpiry) },
+      { step: 3, id: 'vf-rc', label: L('RC Validity Date', 'RC वैधता तिथि'), ok: Boolean(d.rcExpiry) }
     ];
     const subset = onlyStep ? allChecks.filter((c) => c.step === onlyStep) : allChecks;
     return subset.find((c) => !c.ok) || null;
@@ -116,7 +122,7 @@
     const selStart = activeEl && typeof activeEl.selectionStart === 'number' ? activeEl.selectionStart : null;
 
     const container = document.getElementById('page-content');
-    let title = 'Dashboard';
+    let title = L('Dashboard', 'डैशबोर्ड');
     let html = '';
 
     if (route === '/fleet/add' || route.startsWith('/fleet/edit/')) {
@@ -127,13 +133,13 @@
 
     try {
       if (route === '/dashboard' || route === '/') {
-        title = 'Dashboard';
+        title = L('Dashboard', 'डैशबोर्ड');
         html = pages.renderDashboardPage();
       } else if (route === '/fleet') {
-        title = 'Fleet Directory';
+        title = L('Fleet Directory', 'वाहन सूची (Fleet)');
         html = pages.renderFleetDirectoryPage();
       } else if (route === '/fleet/add') {
-        title = 'Add New Vehicle';
+        title = L('Add New Vehicle', 'नया वाहन जोड़ें');
         if (lastFormRouteKey !== route) {
           pages.initFormDraft(null);
           lastFormRouteKey = route;
@@ -141,7 +147,7 @@
         html = pages.renderVehicleFormPage(null);
       } else if (route.startsWith('/fleet/edit/')) {
         const editId = decodeURIComponent(route.replace('/fleet/edit/', ''));
-        title = 'Edit Vehicle Profile';
+        title = L('Edit Vehicle Profile', 'वाहन विवरण संपादित करें');
         if (lastFormRouteKey !== route) {
           pages.initFormDraft(editId);
           lastFormRouteKey = route;
@@ -150,40 +156,40 @@
       } else if (route.startsWith('/fleet/')) {
         const vid = decodeURIComponent(route.replace('/fleet/', ''));
         const v = store.getVehicleById(vid);
-        title = v ? `Vehicle Profile — ${v.regNo}` : 'Vehicle Profile';
+        title = v ? `${L('Vehicle Profile', 'वाहन प्रोफ़ाइल')} — ${v.regNo}` : L('Vehicle Profile', 'वाहन प्रोफ़ाइल');
         html = pages.renderVehicleProfilePage(vid);
       } else if (route === '/maintenance') {
-        title = 'Maintenance & Repairs';
+        title = L('Maintenance & Repairs', 'मरम्मत एवं सर्विसिंग');
         html = pages.renderMaintenancePage();
       } else if (route === '/fuel') {
-        title = 'Fuel & Logbook';
+        title = L('Fuel & Logbook', 'ईंधन एवं लॉगबुक');
         html = pages.renderFuelPage();
       } else if (route === '/alerts') {
-        title = 'Compliance & Alerts';
+        title = L('Compliance & Alerts', 'दस्तावेज़ एवं अलर्ट');
         html = pages.renderAlertsPage();
       } else if (route === '/gps') {
         lastFormRouteKey = null;
-        title = 'Live GPS Tracking';
+        title = L('Live GPS Tracking', 'लाइव GPS ट्रैकिंग');
         ui.renderShellChrome(route, title);
         gpsMap.renderGpsPage();
         return;
       } else if (route === '/reports') {
-        title = 'Reports & Exports';
+        title = L('Reports & Exports', 'रिपोर्ट एवं एक्सपोर्ट');
         html = pages.renderReportsPage();
       } else if (route === '/admin') {
-        title = 'User & Audit Management';
+        title = L('User & Audit Mgmt', 'यूज़र एवं ऑडिट प्रबंधन');
         html = pages.renderAdminPage();
       } else {
-        title = 'Dashboard';
+        title = L('Dashboard', 'डैशबोर्ड');
         html = pages.renderDashboardPage();
       }
     } catch (renderErr) {
       console.error('Page render error:', renderErr);
       html = `
         <div class="page-card" style="padding:32px;text-align:center;">
-          <h2 style="color:#b91c1c;margin-top:0;">Unable to render view</h2>
-          <p style="color:#475569;font-size:0.86rem;">${ui.escapeHTML(renderErr && renderErr.message ? renderErr.message : 'An unexpected display error occurred.')}</p>
-          <a href="#/dashboard" class="btn btn-primary btn-sm">Reload Dashboard</a>
+          <h2 style="color:#b91c1c;margin-top:0;">${ui.escapeHTML(L('Unable to render view', 'दृश्य लोड करने में असमर्थ'))}</h2>
+          <p style="color:#475569;font-size:0.86rem;">${ui.escapeHTML(renderErr && renderErr.message ? renderErr.message : L('An unexpected display error occurred.', 'एक अप्रत्याशित त्रुटि उत्पन्न हुई।'))}</p>
+          <a href="#/dashboard" class="btn btn-primary btn-sm">${ui.escapeHTML(L('Reload Dashboard', 'डैशबोर्ड पुनः लोड करें'))}</a>
         </div>
       `;
     }
@@ -211,18 +217,18 @@
   function compressImageFile(file, maxWidth = 720, quality = 0.78) {
     return new Promise((resolve, reject) => {
       if (!file || !file.type.startsWith('image/')) {
-        reject(new Error('Please select a valid image file (JPG, PNG, WEBP).'));
+        reject(new Error(L('Please select a valid image file (JPG, PNG, WEBP).', 'कृपया मान्य इमेज फ़ाइल चुनें (JPG, PNG, WEBP)।')));
         return;
       }
       if (file.size > MAX_RAW_IMAGE_BYTES) {
-        reject(new Error(`Image "${file.name}" exceeds 5 MB limit.`));
+        reject(new Error(L(`Image "${file.name}" exceeds 5 MB limit.`, `इमेज "${file.name}" 5 MB सीमा से अधिक है।`)));
         return;
       }
       const reader = new FileReader();
-      reader.onerror = () => reject(new Error('Failed to read selected image file.'));
+      reader.onerror = () => reject(new Error(L('Failed to read selected image file.', 'चयनित इमेज फ़ाइल पढ़ने में विफल।')));
       reader.onload = () => {
         const img = new Image();
-        img.onerror = () => reject(new Error('Could not decode selected image.'));
+        img.onerror = () => reject(new Error(L('Could not decode selected image.', 'चयनित इमेज लोड नहीं हो सकी।')));
         img.onload = () => {
           const scale = img.width > maxWidth ? maxWidth / img.width : 1;
           const width = Math.round(img.width * scale);
@@ -257,14 +263,14 @@
     }
     const isPDF = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
     if (!isPDF) {
-      return Promise.reject(new Error('Only PDF or Image files (JPG, PNG, WEBP) are allowed.'));
+      return Promise.reject(new Error(L('Only PDF or Image files (JPG, PNG, WEBP) are allowed.', 'केवल PDF या इमेज फ़ाइलें (JPG, PNG, WEBP) मान्य हैं।')));
     }
     if (file.size > 1.5 * 1024 * 1024) {
-      return Promise.reject(new Error(`PDF "${file.name}" exceeds 1.5 MB limit.`));
+      return Promise.reject(new Error(L(`PDF "${file.name}" exceeds 1.5 MB limit.`, `PDF "${file.name}" 1.5 MB सीमा से अधिक है।`)));
     }
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
-      reader.onerror = () => reject(new Error('Failed to read PDF file.'));
+      reader.onerror = () => reject(new Error(L('Failed to read PDF file.', 'PDF फ़ाइल पढ़ने में विफल।')));
       reader.onload = () => {
         resolve({
           name: file.name,
@@ -312,13 +318,13 @@
     document.getElementById('toggle-password-btn').addEventListener('click', (e) => {
       const isPwd = passwordInput.type === 'password';
       passwordInput.type = isPwd ? 'text' : 'password';
-      e.currentTarget.textContent = isPwd ? 'Hide' : 'Show';
+      e.currentTarget.textContent = isPwd ? L('Hide', 'छुपाएं') : L('Show', 'दिखाएं');
     });
 
     document.getElementById('toggle-recovery-pwd-btn').addEventListener('click', (e) => {
       const isPwd = recNewPwd.type === 'password';
       recNewPwd.type = isPwd ? 'text' : 'password';
-      e.currentTarget.textContent = isPwd ? 'Hide' : 'Show';
+      e.currentTarget.textContent = isPwd ? L('Hide', 'छुपाएं') : L('Show', 'दिखाएं');
     });
 
     document.getElementById('forgot-password-link').addEventListener('click', () => {
@@ -342,14 +348,14 @@
       const ident = usernameInput.value.trim();
       const pwd = passwordInput.value;
       if (!ident || !pwd) {
-        errorBox.textContent = 'Please enter both Officer ID / Email and Password.';
+        errorBox.textContent = L('Please enter both Officer ID / Email and Password.', 'कृपया लॉगिन आईडी / ईमेल और पासवर्ड दोनों दर्ज करें।');
         errorBox.classList.remove('hidden');
         return;
       }
 
       errorBox.classList.add('hidden');
       submitBtn.disabled = true;
-      submitBtn.textContent = 'Signing In...';
+      submitBtn.textContent = L('Signing In...', 'साइन इन हो रहा है...');
 
       try {
         const res = await store.loginWithSupabase(ident, pwd);
@@ -362,17 +368,18 @@
 
         passwordInput.value = '';
         passwordInput.type = 'password';
-        document.getElementById('toggle-password-btn').textContent = 'Show';
+        document.getElementById('toggle-password-btn').textContent = L('Show', 'दिखाएं');
 
         navigate('/dashboard');
+        const roleLabel = tRoleTitle(res.user.id);
         if (res.syncError) {
-          ui.showToast(`Signed in as ${res.user.title}. Database sync warning: ${res.syncError}`, 'warning');
+          ui.showToast(L(`Signed in as ${roleLabel}. Database sync warning: ${res.syncError}`, `${roleLabel} के रूप में साइन इन। डेटाबेस सिंक चेतावनी: ${res.syncError}`), 'warning');
         } else {
-          ui.showToast(`Signed in as ${res.user.title}`, 'success');
+          ui.showToast(L(`Signed in as ${roleLabel}`, `${roleLabel} के रूप में सफलतापूर्वक लॉगिन`), 'success');
         }
       } finally {
         submitBtn.disabled = false;
-        submitBtn.textContent = 'Sign In';
+        submitBtn.textContent = L('Sign In', 'साइन इन करें');
       }
     });
 
@@ -381,31 +388,34 @@
       const ident = resetIdentInput.value.trim();
       if (!ident) {
         resetStatusBox.className = 'form-error';
-        resetStatusBox.textContent = 'Please enter your registered Officer ID or Email.';
+        resetStatusBox.textContent = L('Please enter your registered Officer ID or Email.', 'कृपया अपनी पंजीकृत अधिकारी आईडी या ईमेल दर्ज करें।');
         return;
       }
 
       resetStatusBox.classList.add('hidden');
       resetBtn.disabled = true;
-      resetBtn.textContent = 'Sending Reset Link...';
+      resetBtn.textContent = L('Sending Reset Link...', 'रीसेट लिंक भेजा जा रहा है...');
 
       try {
         const sb = global.MTSupabase;
-        if (!sb) throw new Error('Authentication service unavailable. Please refresh the page.');
+        if (!sb) throw new Error(L('Authentication service unavailable. Please refresh the page.', 'प्रमाणीकरण सेवा उपलब्ध नहीं है। कृपया पेज रीफ़्रेश करें।'));
         const { email } = await sb.requestPasswordReset(ident);
         const [localPart, domainPart] = String(email || '').split('@');
         const maskedEmail =
           localPart && domainPart
             ? `${localPart.slice(0, 2)}***@${domainPart}`
-            : 'your registered email';
+            : L('your registered email', 'आपका पंजीकृत ईमेल');
         resetStatusBox.className = 'form-success';
-        resetStatusBox.textContent = `If an account matches, a password reset link has been sent to ${maskedEmail}. Check your inbox to set a new password.`;
+        resetStatusBox.textContent = L(
+          `If an account matches, a password reset link has been sent to ${maskedEmail}. Check your inbox to set a new password.`,
+          `यदि खाता मौजूद है, तो ${maskedEmail} पर पासवर्ड रीसेट लिंक भेजा गया है। कृपया अपना इनबॉक्स जांचें।`
+        );
       } catch (err) {
         resetStatusBox.className = 'form-error';
-        resetStatusBox.textContent = err.message || 'Could not send password reset email.';
+        resetStatusBox.textContent = err.message || L('Could not send password reset email.', 'पासवर्ड रीसेट ईमेल नहीं भेजा जा सका।');
       } finally {
         resetBtn.disabled = false;
-        resetBtn.textContent = 'Send Password Reset Link';
+        resetBtn.textContent = L('Send Password Reset Link', 'पासवर्ड रीसेट लिंक भेजें');
       }
     });
 
@@ -415,35 +425,35 @@
       const confirmPwd = recConfirmPwd.value;
       if (!newPwd || newPwd.length < 8) {
         recStatusBox.className = 'form-error';
-        recStatusBox.textContent = 'Password must be at least 8 characters.';
+        recStatusBox.textContent = L('Password must be at least 8 characters.', 'पासवर्ड कम से कम 8 अक्षरों का होना चाहिए।');
         return;
       }
       if (newPwd !== confirmPwd) {
         recStatusBox.className = 'form-error';
-        recStatusBox.textContent = 'Passwords do not match. Please re-enter.';
+        recStatusBox.textContent = L('Passwords do not match. Please re-enter.', 'पासवर्ड मेल नहीं खाते। कृपया पुनः दर्ज करें।');
         return;
       }
 
       recStatusBox.classList.add('hidden');
       recBtn.disabled = true;
-      recBtn.textContent = 'Updating Password...';
+      recBtn.textContent = L('Updating Password...', 'पासवर्ड अपडेट हो रहा है...');
 
       try {
         const sb = global.MTSupabase;
-        if (!sb) throw new Error('Authentication service unavailable. Please refresh the page.');
+        if (!sb) throw new Error(L('Authentication service unavailable. Please refresh the page.', 'प्रमाणीकरण सेवा उपलब्ध नहीं है। कृपया पेज रीफ़्रेश करें।'));
         await sb.updateUserPassword(newPwd, recoveryAccessToken);
         recoveryAccessToken = null;
         recNewPwd.value = '';
         recConfirmPwd.value = '';
         recStatusBox.className = 'form-success';
-        recStatusBox.textContent = 'Password updated successfully! You can now sign in with your new password.';
+        recStatusBox.textContent = L('Password updated successfully! You can now sign in with your new password.', 'पासवर्ड सफलतापूर्वक अपडेट हो गया! अब आप नए पासवर्ड से साइन इन कर सकते हैं।');
         setTimeout(() => setAuthCardMode('login'), 1800);
       } catch (err) {
         recStatusBox.className = 'form-error';
-        recStatusBox.textContent = err.message || 'Failed to update password. The recovery link may have expired.';
+        recStatusBox.textContent = err.message || L('Failed to update password. The recovery link may have expired.', 'पासवर्ड अपडेट विफल। रिकवरी लिंक समाप्त हो सकता है।');
       } finally {
         recBtn.disabled = false;
-        recBtn.textContent = 'Update Password';
+        recBtn.textContent = L('Update Password', 'पासवर्ड अपडेट करें');
       }
     });
   }
@@ -496,9 +506,9 @@
         loginPwd.value = '';
         loginPwd.type = 'password';
       }
-      if (toggleBtn) toggleBtn.textContent = 'Show';
+      if (toggleBtn) toggleBtn.textContent = L('Show', 'दिखाएं');
       store.logout();
-      ui.showToast('Signed out of Ayodhya Police MT Portal.');
+      ui.showToast(L('Signed out of Ayodhya Police MT Portal.', 'अयोध्या पुलिस MT पोर्टल से साइन आउट हो गए।'));
     });
 
     window.addEventListener('hashchange', () => {
@@ -532,7 +542,7 @@
       if (e.target.id === 'fleet-export-csv-btn') {
         const res = store.exportFilteredCSV('filtered');
         if (!res.ok) ui.showToast(res.error, 'error');
-        else ui.showToast(`Exported ${res.count} filtered vehicles to CSV.`, 'success');
+        else ui.showToast(L(`Exported ${res.count} filtered vehicles to CSV.`, `${res.count} फ़िल्टर वाहन CSV में डाउनलोड किए गए।`), 'success');
         return;
       }
       if (e.target.id === 'fleet-export-pdf-btn') {
@@ -540,7 +550,7 @@
         try {
           const res = await store.exportFleetPDF('filtered');
           if (!res.ok) ui.showToast(res.error, 'error');
-          else ui.showToast(`Downloaded Filtered PDF Report (${res.count} vehicles).`, 'success');
+          else ui.showToast(L(`Downloaded Filtered PDF Report (${res.count} vehicles).`, `फ़िल्टर की गई PDF रिपोर्ट (${res.count} वाहन) डाउनलोड हुई।`), 'success');
         } finally {
           e.target.disabled = false;
         }
@@ -585,7 +595,7 @@
           if (invalid) {
             const field = document.getElementById(invalid.id);
             if (field) field.focus();
-            ui.showToast(`Please enter ${invalid.label} (Step ${invalid.step}).`, 'error');
+            ui.showToast(L(`Please enter ${invalid.label} (Step ${invalid.step}).`, `कृपया ${invalid.label} दर्ज करें (चरण ${invalid.step})।`), 'error');
             return;
           }
         }
@@ -619,16 +629,17 @@
       const removePhotoBtn = e.target.closest('[data-photo-remove]');
       if (removePhotoBtn) {
         const category = removePhotoBtn.dataset.photoRemove;
+        const catLabel = category === 'engine' ? L('Engine', 'इंजन') : category === 'interior' ? L('Interior', 'इंटीरियर') : L('Exterior', 'एक्सटीरियर');
         const mode = removePhotoBtn.dataset.photoMode;
         const vid = removePhotoBtn.dataset.vehicleId;
         if (mode === 'form') {
           ui.setDraftFormPhoto(category, null);
           ui.refreshFormPhotoSection(vid);
-          ui.showToast(`Removed ${category} condition photo from draft.`);
+          ui.showToast(L(`Removed ${category} condition photo from draft.`, `ड्राफ्ट से ${catLabel} फ़ोटो हटाई गई।`));
         } else if (vid) {
           const res = await store.updateVehiclePhotos(vid, { [category]: null });
           if (!res.ok) ui.showToast(res.error, 'error');
-          else ui.showToast(`Removed ${category} photo from ${res.vehicle.regNo}.`);
+          else ui.showToast(L(`Removed ${category} photo from ${res.vehicle.regNo}.`, `${res.vehicle.regNo} से ${catLabel} फ़ोटो हटाई गई।`));
         }
         return;
       }
@@ -641,19 +652,22 @@
         if (v) {
           const activeWarn =
             v.status === 'Active'
-              ? ` Warning: This vehicle is currently marked Active on duty (${v.unit}).`
+              ? L(` Warning: This vehicle is currently marked Active on duty (${v.unit}).`, ` चेतावनी: यह वाहन वर्तमान में ड्यूटी पर सक्रिय है (${v.unit})।`)
               : '';
           ui.openConfirmModal({
-            eyebrow: 'Condemn / Permanent Removal',
-            title: `Remove ${v.regNo} (${v.fullName})?`,
-            message: `This will permanently remove ${v.regNo}, its maintenance logs, fuel logs, and photos from the active district registry.${activeWarn}`,
-            confirmLabel: 'Confirm Condemn / Remove',
+            eyebrow: L('Condemn / Permanent Removal', 'वाहन कंडम / स्थायी विलोपन'),
+            title: L(`Remove ${v.regNo} (${v.fullName})?`, `क्या ${v.regNo} (${v.fullName}) को हटाएं?`),
+            message: L(
+              `This will permanently remove ${v.regNo}, its maintenance logs, fuel logs, and photos from the active district registry.${activeWarn}`,
+              `यह ${v.regNo}, उसके मरम्मत लॉग, ईंधन लॉग और फ़ोटो को जिला सूची से स्थायी रूप से हटा देगा।${activeWarn}`
+            ),
+            confirmLabel: L('Confirm Condemn / Remove', 'हटाने / कंडम की पुष्टि करें'),
             dangerous: true,
             onConfirm: async () => {
               const res = await store.deleteVehicle(vid);
               if (!res.ok) ui.showToast(res.error, 'error');
               else {
-                ui.showToast(`Removed ${v.regNo} from fleet registry.`, 'success');
+                ui.showToast(L(`Removed ${v.regNo} from fleet registry.`, `${v.regNo} को वाहन सूची से हटाया गया।`), 'success');
                 navigate('/fleet');
               }
             }
@@ -696,15 +710,18 @@
         const log = v && (v.fuelLogs || []).find((f) => f.id === logId);
         if (v && log) {
           ui.openConfirmModal({
-            eyebrow: 'Fuel Logbook Correction',
-            title: `Delete Fuel Slip ${log.slipNo}?`,
-            message: `Remove ${log.liters} L (${log.date}) for ${v.regNo}? Vehicle odometer and mileage average will recalculate automatically.`,
-            confirmLabel: 'Delete Fuel Entry',
+            eyebrow: L('Fuel Logbook Correction', 'ईंधन लॉगबुक सुधार'),
+            title: L(`Delete Fuel Slip ${log.slipNo}?`, `ईंधन पर्ची ${log.slipNo} हटाएं?`),
+            message: L(
+              `Remove ${log.liters} L (${log.date}) for ${v.regNo}? Vehicle odometer and mileage average will recalculate automatically.`,
+              `क्या ${v.regNo} की ${log.liters} लीटर (${log.date}) एंट्री हटाएं? ओडोमीटर और औसत माइलेज की पुनः गणना स्वतः होगी।`
+            ),
+            confirmLabel: L('Delete Fuel Entry', 'ईंधन एंट्री हटाएं'),
             dangerous: true,
             onConfirm: async () => {
               const res = await store.deleteFuelEntry(vid, logId);
               if (!res.ok) ui.showToast(res.error, 'error');
-              else ui.showToast(`Deleted fuel slip ${log.slipNo}.`, 'success');
+              else ui.showToast(L(`Deleted fuel slip ${log.slipNo}.`, `ईंधन पर्ची ${log.slipNo} हटाई गई।`), 'success');
             }
           });
         }
@@ -719,7 +736,7 @@
         const res = await store.completeMaintenanceJob(vid, jobId);
         completeJobBtn.disabled = false;
         if (!res.ok) ui.showToast(res.error, 'error');
-        else ui.showToast(`Marked ${jobId} as Completed.`, 'success');
+        else ui.showToast(L(`Marked ${jobId} as Completed.`, `जॉब कार्ड ${jobId} पूर्ण चिह्नित हुआ।`), 'success');
         return;
       }
 
@@ -751,7 +768,7 @@
         }
         const res = store.exportComplianceCSV(exportItems);
         if (!res.ok) ui.showToast(res.error, 'error');
-        else ui.showToast(`Exported ${res.count} compliance alerts to CSV.`, 'success');
+        else ui.showToast(L(`Exported ${res.count} compliance alerts to CSV.`, `${res.count} दस्तावेज़ अलर्ट CSV में एक्सपोर्ट हुए।`), 'success');
         return;
       }
       if (e.target.id === 'fuel-export-csv-btn' || e.target.id === 'report-fuel-csv-btn') {
@@ -772,7 +789,7 @@
         });
         const res = store.exportFuelCSV(allFuelRows);
         if (!res.ok) ui.showToast(res.error, 'error');
-        else ui.showToast(`Exported ${res.count} fuel log entries to CSV.`, 'success');
+        else ui.showToast(L(`Exported ${res.count} fuel log entries to CSV.`, `${res.count} ईंधन लॉग एंट्री CSV में एक्सपोर्ट हुईं।`), 'success');
         return;
       }
 
@@ -782,7 +799,7 @@
         try {
           const res = await store.exportFleetPDF('all');
           if (!res.ok) ui.showToast(res.error, 'error');
-          else ui.showToast(`Downloaded Fleet PDF Report (${res.count} vehicles).`, 'success');
+          else ui.showToast(L(`Downloaded Fleet PDF Report (${res.count} vehicles).`, `फ्लीट PDF रिपोर्ट (${res.count} वाहन) डाउनलोड हुई।`), 'success');
         } finally {
           e.target.disabled = false;
         }
@@ -791,7 +808,7 @@
       if (e.target.id === 'report-fleet-csv-btn') {
         const res = store.exportFilteredCSV('all');
         if (!res.ok) ui.showToast(res.error, 'error');
-        else ui.showToast(`Downloaded RTC / CSV Register (${res.count} vehicles).`, 'success');
+        else ui.showToast(L(`Downloaded RTC / CSV Register (${res.count} vehicles).`, `RTC / CSV रजिस्टर (${res.count} वाहन) डाउनलोड हुआ।`), 'success');
         return;
       }
       const deptPdfBtn = e.target.closest('[data-dept-export-pdf]');
@@ -801,7 +818,7 @@
         try {
           const res = await store.exportDepartmentPDF(dept);
           if (!res.ok) ui.showToast(res.error, 'error');
-          else ui.showToast(`Downloaded ${dept} PDF Report (${res.count} vehicles).`, 'success');
+          else ui.showToast(L(`Downloaded ${dept} PDF Report (${res.count} vehicles).`, `${tDept(dept)} PDF रिपोर्ट (${res.count} वाहन) डाउनलोड हुई।`), 'success');
         } finally {
           deptPdfBtn.disabled = false;
         }
@@ -812,7 +829,7 @@
         const dept = deptCsvBtn.dataset.deptExportCsv;
         const res = store.exportDepartmentCSV(dept);
         if (!res.ok) ui.showToast(res.error, 'error');
-        else ui.showToast(`Downloaded ${dept} RTC / CSV (${res.count} vehicles).`, 'success');
+        else ui.showToast(L(`Downloaded ${dept} RTC / CSV (${res.count} vehicles).`, `${tDept(dept)} RTC / CSV (${res.count} वाहन) डाउनलोड हुआ।`), 'success');
         return;
       }
       const expPdfBtn = e.target.closest('[data-export-vehicle-pdf]');
@@ -821,7 +838,7 @@
         try {
           const res = await store.exportVehiclePDF(expPdfBtn.dataset.exportVehiclePdf);
           if (!res.ok) ui.showToast(res.error, 'error');
-          else ui.showToast(`Downloaded PDF Report for ${res.vehicle.regNo}.`, 'success');
+          else ui.showToast(L(`Downloaded PDF Report for ${res.vehicle.regNo}.`, `${res.vehicle.regNo} की PDF रिपोर्ट डाउनलोड हुई।`), 'success');
         } finally {
           expPdfBtn.disabled = false;
         }
@@ -831,7 +848,7 @@
       if (expCsvBtn) {
         const res = store.exportVehicleCSV(expCsvBtn.dataset.exportVehicleCsv);
         if (!res.ok) ui.showToast(res.error, 'error');
-        else ui.showToast(`Downloaded RTC / CSV for ${res.vehicle.regNo}.`, 'success');
+        else ui.showToast(L(`Downloaded RTC / CSV for ${res.vehicle.regNo}.`, `${res.vehicle.regNo} की RTC / CSV डाउनलोड हुई।`), 'success');
         return;
       }
 
@@ -843,27 +860,30 @@
       if (e.target.id === 'admin-clear-demo-btn') {
         const demoCount = (store.state.vehicles || []).filter((v) => /^VEH-\d{3}$/.test(String(v.id || ''))).length;
         if (demoCount === 0) {
-          ui.showToast('No demo/sample fleet records remain.', 'info');
+          ui.showToast(L('No demo/sample fleet records remain.', 'कोई डेमो/सैंपल फ्लीट रिकॉर्ड शेष नहीं है।'), 'info');
           return;
         }
         ui.openConfirmModal({
-          eyebrow: 'Pre-Launch Database Cleanup',
-          title: `Clear ${demoCount} Demo/Sample Fleet Vehicles?`,
-          message: `This will permanently delete the ${demoCount} seeded demo vehicles (VEH-001 to VEH-222) and their sample maintenance, fuel, and compliance logs from Supabase so you can start clean live data entry. Any vehicles you added manually will be preserved.`,
-          confirmLabel: `Clear ${demoCount} Demo Vehicles`,
+          eyebrow: L('Pre-Launch Database Cleanup', 'डेटाबेस सफाई'),
+          title: L(`Clear ${demoCount} Demo/Sample Fleet Vehicles?`, `क्या ${demoCount} डेमो/सैंपल वाहन हटाएं?`),
+          message: L(
+            `This will permanently delete the ${demoCount} seeded demo vehicles (VEH-001 to VEH-222) and their sample maintenance, fuel, and compliance logs from Supabase so you can start clean live data entry. Any vehicles you added manually will be preserved.`,
+            `यह डेटाबेस से ${demoCount} डेमो वाहन (VEH-001 से VEH-222) तथा उनके सैंपल मरम्मत, ईंधन और दस्तावेज़ लॉग स्थायी रूप से हटा देगा। आपके द्वारा मैन्युअल रूप से जोड़े गए वाहन सुरक्षित रहेंगे।`
+          ),
+          confirmLabel: L(`Clear ${demoCount} Demo Vehicles`, `${demoCount} डेमो वाहन हटाएं`),
           dangerous: true,
           onConfirm: async () => {
             const res = await store.clearDemoFleetData();
             if (!res.ok) ui.showToast(res.error, 'error');
-            else ui.showToast(`Cleared ${res.count} demo/sample fleet vehicles from database.`, 'success');
+            else ui.showToast(L(`Cleared ${res.count} demo/sample fleet vehicles from database.`, `डेटाबेस से ${res.count} डेमो/सैंपल वाहन हटाए गए।`), 'success');
           }
         });
         return;
       }
       if (e.target.id === 'admin-sync-sb-btn') {
         const res = await store.syncFromSupabase();
-        if (res.ok) ui.showToast(`Refreshed ${res.count} fleet vehicle records.`, 'success');
-        else ui.showToast(res.error || 'Refresh failed.', 'error');
+        if (res.ok) ui.showToast(L(`Refreshed ${res.count} fleet vehicle records.`, `${res.count} वाहन रिकॉर्ड रीफ़्रेश किए गए।`), 'success');
+        else ui.showToast(res.error || L('Refresh failed.', 'रीफ़्रेश विफल।'), 'error');
         return;
       }
       if (e.target.id === 'admin-change-pwd-btn') {
@@ -877,7 +897,7 @@
           : store.state.auditLogs;
         const res = store.exportAuditCSV(filteredLogs);
         if (!res.ok) ui.showToast(res.error, 'error');
-        else ui.showToast(`Exported ${res.count} audit entries to CSV.`, 'success');
+        else ui.showToast(L(`Exported ${res.count} audit entries to CSV.`, `${res.count} ऑडिट लॉग एंट्री CSV में एक्सपोर्ट हुईं।`), 'success');
         return;
       }
       const editOfficerBtn = e.target.closest('[data-edit-officer]');
@@ -894,26 +914,29 @@
         const res = await store.updateOfficerRole(rowId, sel.value);
         saveRoleBtn.disabled = false;
         if (!res.ok) ui.showToast(res.error, 'error');
-        else ui.showToast(`Updated role for ${res.officer.officer_name || res.officer.email} to ${res.officer.role_title}.`, 'success');
+        else ui.showToast(L(`Updated role for ${res.officer.officer_name || res.officer.email} to ${res.officer.role_title}.`, `${res.officer.officer_name || res.officer.email} की भूमिका ${tRoleShort(res.officer.role)} के रूप में अपडेट की गई।`), 'success');
         return;
       }
       const sendResetBtn = e.target.closest('[data-send-reset-officer]');
       if (sendResetBtn) {
         const email = sendResetBtn.dataset.sendResetOfficer;
         ui.openConfirmModal({
-          eyebrow: 'Security Confirmation',
-          title: 'Send Password Reset Email?',
-          message: `This will send a password recovery link to ${email} and record the action in the System Audit Log.`,
-          confirmLabel: 'Send Reset Link',
+          eyebrow: L('Security Confirmation', 'सुरक्षा पुष्टि'),
+          title: L('Send Password Reset Email?', 'पासवर्ड रीसेट ईमेल भेजें?'),
+          message: L(
+            `This will send a password recovery link to ${email} and record the action in the System Audit Log.`,
+            `यह ${email} पर पासवर्ड रिकवरी लिंक भेजेगा और इसे सिस्टम ऑडिट लॉग में दर्ज करेगा।`
+          ),
+          confirmLabel: L('Send Reset Link', 'रीसेट लिंक भेजें'),
           onConfirm: async () => {
             try {
               const sb = global.MTSupabase;
-              if (!sb) throw new Error('Authentication service unavailable.');
+              if (!sb) throw new Error(L('Authentication service unavailable.', 'प्रमाणीकरण सेवा उपलब्ध नहीं है।'));
               await sb.requestPasswordReset(email);
               store.recordAudit('Password Reset Sent', `Super Admin triggered password reset email to ${email}.`);
-              ui.showToast(`Sent password reset email to ${email}.`, 'success');
+              ui.showToast(L(`Sent password reset email to ${email}.`, `${email} पर पासवर्ड रीसेट ईमेल भेजा गया।`), 'success');
             } catch (err) {
-              ui.showToast(err.message || 'Could not send reset email.', 'error');
+              ui.showToast(err.message || L('Could not send reset email.', 'रीसेट ईमेल नहीं भेजा जा सका।'), 'error');
             }
           }
         });
@@ -1028,7 +1051,7 @@
           const filteredTotal = filteredItems.reduce((sum, j) => sum + (Number(j.cost) || 0), 0);
           const titleEl = document.getElementById('expense-filtered-kpi-title');
           const valEl = document.getElementById('expense-filtered-kpi-val');
-          if (titleEl) titleEl.textContent = selectedYr === 'all' ? 'Repair Cost / km' : `Filtered (${selectedYr})`;
+          if (titleEl) titleEl.textContent = selectedYr === 'all' ? L('Repair Cost / km', 'मरम्मत लागत / किमी') : L(`Filtered (${selectedYr})`, `फ़िल्टर (${selectedYr})`);
           if (valEl) valEl.textContent = selectedYr === 'all' ? `₹${exp.costPerKm.toFixed(2)}/km` : `₹${filteredTotal.toLocaleString('en-IN')} (${filteredItems.length})`;
           listEl.innerHTML = ui.renderExpenseTimelineHTML(v, filteredItems, store.can('logMaintenance'));
         } else {
@@ -1062,7 +1085,7 @@
           if (odoInput) {
             odoInput.min = String(prevOdo + 1);
             odoInput.value = '';
-            odoInput.placeholder = `Above ${prevOdo} km`;
+            odoInput.placeholder = L(`Above ${prevOdo} km`, `${prevOdo} किमी से अधिक`);
           }
           const preview = document.getElementById('ffl-live-preview');
           if (preview) preview.classList.add('hidden');
@@ -1156,17 +1179,18 @@
 
         compressImageFile(file)
           .then(async (photoObj) => {
+            const catLabel = category === 'engine' ? L('Engine', 'इंजन') : category === 'interior' ? L('Interior', 'इंटीरियर') : L('Exterior', 'एक्सटीरियर');
             if (mode === 'form') {
               ui.setDraftFormPhoto(category, photoObj);
               ui.refreshFormPhotoSection(vid);
-              ui.showToast(`Attached ${category} condition photo.`, 'success');
+              ui.showToast(L(`Attached ${category} condition photo.`, `${catLabel} फ़ोटो संलग्न की गई।`), 'success');
             } else if (vid) {
               const res = await store.updateVehiclePhotos(vid, { [category]: photoObj });
               if (!res.ok) ui.showToast(res.error, 'error');
-              else ui.showToast(`Updated ${category} photo for ${res.vehicle.regNo}.`, 'success');
+              else ui.showToast(L(`Updated ${category} photo for ${res.vehicle.regNo}.`, `${res.vehicle.regNo} की ${catLabel} फ़ोटो अपडेट की गई।`), 'success');
             }
           })
-          .catch((err) => ui.showToast(err.message || 'Unable to process image.', 'error'));
+          .catch((err) => ui.showToast(err.message || L('Unable to process image.', 'इमेज प्रोसेस करने में असमर्थ।'), 'error'));
       }
     });
 
@@ -1274,7 +1298,7 @@
           renderCurrentRoute();
           const field = document.getElementById(invalid.id);
           if (field) field.focus();
-          ui.showToast(`Please enter ${invalid.label} (Step ${invalid.step}).`, 'error');
+          ui.showToast(L(`Please enter ${invalid.label} (Step ${invalid.step}).`, `कृपया ${invalid.label} दर्ज करें (चरण ${invalid.step})।`), 'error');
           return;
         }
 
@@ -1298,7 +1322,7 @@
               return;
             }
             lastFormRouteKey = null;
-            ui.showToast(`Registered ${res.vehicle.regNo} into fleet.`, 'success');
+            ui.showToast(L(`Registered ${res.vehicle.regNo} into fleet.`, `${res.vehicle.regNo} को वाहन सूची में पंजीकृत किया गया।`), 'success');
             navigate(`/fleet/${encodeURIComponent(res.vehicle.id)}`);
           } else {
             const res = await store.updateVehicle(vid, payload);
@@ -1307,7 +1331,7 @@
               return;
             }
             lastFormRouteKey = null;
-            ui.showToast(`Saved changes for ${res.vehicle.regNo}.`, 'success');
+            ui.showToast(L(`Saved changes for ${res.vehicle.regNo}.`, `${res.vehicle.regNo} के बदलाव सहेजे गए।`), 'success');
             navigate(`/fleet/${encodeURIComponent(vid)}`);
           }
         } finally {
@@ -1332,9 +1356,9 @@
             return;
           }
           if (res.mileage.isPoorPerforming) {
-            ui.showToast(`FLAGGED: ${res.vehicle.regNo} marked Poor Performing / High Fuel (-${res.mileage.dropPct}%).`, 'error');
+            ui.showToast(L(`FLAGGED: ${res.vehicle.regNo} marked Poor Performing / High Fuel (-${res.mileage.dropPct}%).`, `चेतावनी: ${res.vehicle.regNo} को कम माइलेज / अधिक ईंधन (-${res.mileage.dropPct}%) के रूप में चिह्नित किया गया।`), 'error');
           } else {
-            ui.showToast(`Updated mileage comparison for ${res.vehicle.regNo}.`, 'success');
+            ui.showToast(L(`Updated mileage comparison for ${res.vehicle.regNo}.`, `${res.vehicle.regNo} का माइलेज तुलना विवरण अपडेट हुआ।`), 'success');
           }
         } finally {
           if (btn) btn.disabled = false;
@@ -1349,7 +1373,7 @@
         const workText = workInput ? workInput.value.trim() : '';
         if (!workText) {
           if (workInput) workInput.focus();
-          ui.showToast('Please enter a Repair / Work Summary description.', 'error');
+          ui.showToast(L('Please enter a Repair / Work Summary description.', 'कृपया मरम्मत / कार्य का विवरण दर्ज करें।'), 'error');
           return;
         }
         const jcInput = document.getElementById('ana-job-card-file');
@@ -1374,9 +1398,9 @@
             ui.showToast(res.error, 'error');
             return;
           }
-          ui.showToast(`Saved ${res.job.id} (₹${res.job.cost}).`, 'success');
+          ui.showToast(L(`Saved ${res.job.id} (₹${res.job.cost}).`, `जॉब कार्ड ${res.job.id} (₹${res.job.cost}) सहेजा गया।`), 'success');
         } catch (err) {
-          ui.showToast(err.message || 'Unable to attach file.', 'error');
+          ui.showToast(err.message || L('Unable to attach file.', 'फ़ाइल संलग्न करने में असमर्थ।'), 'error');
         } finally {
           if (btn) btn.disabled = false;
         }
@@ -1402,8 +1426,8 @@
           }
           ui.showToast(
             res.entry.reconciliationStatus === 'Discrepancy'
-              ? `DISCREPANCY FLAGGED for ${res.vehicle.regNo}: ${res.entry.reason}`
-              : `Reconciled ${res.entry.liters} L for ${res.vehicle.regNo}.`,
+              ? L(`DISCREPANCY FLAGGED for ${res.vehicle.regNo}: ${res.entry.reason}`, `${res.vehicle.regNo} में ईंधन विसंगति चिह्नित: ${res.entry.reason}`)
+              : L(`Reconciled ${res.entry.liters} L for ${res.vehicle.regNo}.`, `${res.vehicle.regNo} के लिए ${res.entry.liters} लीटर ईंधन एंट्री सहेजी गई।`),
             res.entry.reconciliationStatus === 'Discrepancy' ? 'error' : 'success'
           );
         } finally {
@@ -1434,8 +1458,8 @@
           }
           ui.showToast(
             res.entry.reconciliationStatus === 'Discrepancy'
-              ? `DISCREPANCY FLAGGED for ${res.vehicle.regNo}: ${res.entry.reason}`
-              : `Reconciled ${res.entry.liters} L for ${res.vehicle.regNo}.`,
+              ? L(`DISCREPANCY FLAGGED for ${res.vehicle.regNo}: ${res.entry.reason}`, `${res.vehicle.regNo} में ईंधन विसंगति चिह्नित: ${res.entry.reason}`)
+              : L(`Reconciled ${res.entry.liters} L for ${res.vehicle.regNo}.`, `${res.vehicle.regNo} के लिए ${res.entry.liters} लीटर ईंधन एंट्री सहेजी गई।`),
             res.entry.reconciliationStatus === 'Discrepancy' ? 'error' : 'success'
           );
         } finally {
@@ -1575,7 +1599,7 @@
     }
     if (newOdo <= prevOdo) {
       previewEl.className = 'live-calc-strip is-alert';
-      previewEl.innerHTML = `<strong style="color:#b91c1c;">Invalid Odometer:</strong> Must exceed previous reading (${prevOdo.toLocaleString('en-IN')} km).`;
+      previewEl.innerHTML = `<strong style="color:#b91c1c;">${ui.escapeHTML(L('Invalid Odometer:', 'अमान्य ओडोमीटर:'))}</strong> ${ui.escapeHTML(L(`Must exceed previous reading (${prevOdo.toLocaleString('en-IN')} km).`, `पिछली रीडिंग (${prevOdo.toLocaleString('en-IN')} किमी) से अधिक होना चाहिए।`))}`;
       return;
     }
     const check = global.MTData.evaluateFuelEntry({ prevOdometer: prevOdo, newOdometer: newOdo, liters, expectedKmpl });
@@ -1587,7 +1611,7 @@
         ? '#b45309'
         : '#15803d';
     previewEl.className = `live-calc-strip ${cls}`;
-    previewEl.innerHTML = `<strong style="color:${color};">${check.reconciliationStatus}:</strong> Distance <strong>${check.distance} km</strong> • Eff: <strong>${check.efficiency} ${unitLabel}</strong> (Exp: ${check.expectedLiters} L) — ${check.reason}`;
+    previewEl.innerHTML = `<strong style="color:${color};">${ui.escapeHTML(tFuelStatus(check.reconciliationStatus))}:</strong> ${ui.escapeHTML(L('Distance', 'दूरी'))} <strong>${check.distance} km</strong> • ${ui.escapeHTML(L('Eff:', 'औसत:'))} <strong>${check.efficiency} ${unitLabel}</strong> (${ui.escapeHTML(L('Exp:', 'अपेक्षित:'))} ${check.expectedLiters} L) — ${ui.escapeHTML(check.reason)}`;
   }
 
   function applyMileageInputBox(dropInputEl, pillEl, mil, includeFloor, unitLabel) {
@@ -1598,9 +1622,9 @@
     if (pillEl) {
       pillEl.className = `date-days-pill ${mil.isPoorPerforming ? 'is-exp' : 'is-ok'}`;
       if (includeFloor) {
-        pillEl.innerHTML = `${mil.isPoorPerforming ? 'High Fuel Alert' : 'Normal'} • Floor ${mil.minAcceptable} <span data-mil-unit>${unitLabel}</span>`;
+        pillEl.innerHTML = `${ui.escapeHTML(mil.isPoorPerforming ? L('High Fuel Alert', 'अधिक ईंधन अलर्ट') : L('Normal', 'सामान्य'))} • ${ui.escapeHTML(L('Floor', 'न्यूनतम'))} ${mil.minAcceptable} <span data-mil-unit>${unitLabel}</span>`;
       } else {
-        pillEl.textContent = mil.isPoorPerforming ? 'Alert' : 'Normal';
+        pillEl.textContent = mil.isPoorPerforming ? L('Alert', 'अलर्ट') : L('Normal', 'सामान्य');
       }
     }
   }
@@ -1635,8 +1659,8 @@
     if (badge) {
       badge.className = mil.isPoorPerforming ? 'poor-perf-pill' : 'photo-count-pill complete';
       badge.innerHTML = mil.isPoorPerforming
-        ? `&#9888; High Fuel Alert (${mil.varianceLabel} • Floor ${mil.minAcceptable} ${unitLabel})`
-        : `&#10003; Normal Mileage (${mil.varianceLabel} • Floor ${mil.minAcceptable} ${unitLabel})`;
+        ? `&#9888; ${ui.escapeHTML(L('High Fuel Alert', 'अधिक ईंधन अलर्ट'))} (${ui.escapeHTML(mil.varianceLabel)} • ${ui.escapeHTML(L('Floor', 'न्यूनतम'))} ${mil.minAcceptable} ${unitLabel})`
+        : `&#10003; ${ui.escapeHTML(L('Normal Mileage', 'सामान्य माइलेज'))} (${ui.escapeHTML(mil.varianceLabel)} • ${ui.escapeHTML(L('Floor', 'न्यूनतम'))} ${mil.minAcceptable} ${unitLabel})`;
     }
     box.classList.toggle('is-flagged', mil.isPoorPerforming);
     const barOrig = document.getElementById('mil-bar-orig');
@@ -1648,7 +1672,7 @@
     const valCurr = document.getElementById('mil-val-curr');
     if (barOrig) barOrig.style.width = `${origW}%`;
     if (valOrig) valOrig.textContent = `${mil.original} ${unitLabel}`;
-    if (lblFloor) lblFloor.textContent = `Min Acceptable (-${mil.thresholdPct}%)`;
+    if (lblFloor) lblFloor.textContent = L(`Min Acceptable (-${mil.thresholdPct}%)`, `न्यूनतम स्वीकृत (-${mil.thresholdPct}%)`);
     if (barFloor) barFloor.style.width = `${floorW}%`;
     if (valFloor) valFloor.textContent = `${mil.minAcceptable} ${unitLabel}`;
     if (barCurr) {
@@ -1694,7 +1718,7 @@
         if (pwdEl) {
           const isPwd = pwdEl.type === 'password';
           pwdEl.type = isPwd ? 'text' : 'password';
-          e.target.textContent = isPwd ? 'Hide' : 'Show';
+          e.target.textContent = isPwd ? L('Hide', 'छुपाएं') : L('Show', 'दिखाएं');
         }
         return;
       }
@@ -1717,13 +1741,13 @@
         const diff = val - base;
         if (diff > 0) {
           deltaEl.style.color = '#15803d';
-          deltaEl.textContent = `+${diff.toLocaleString('en-IN')} km since last record (${base.toLocaleString('en-IN')} km)`;
+          deltaEl.textContent = L(`+${diff.toLocaleString('en-IN')} km since last record (${base.toLocaleString('en-IN')} km)`, `पिछले रिकॉर्ड (${base.toLocaleString('en-IN')} किमी) से +${diff.toLocaleString('en-IN')} किमी अधिक`);
         } else if (diff < 0) {
           deltaEl.style.color = '#b91c1c';
-          deltaEl.textContent = `${diff.toLocaleString('en-IN')} km below last recorded (${base.toLocaleString('en-IN')} km)`;
+          deltaEl.textContent = L(`${diff.toLocaleString('en-IN')} km below last recorded (${base.toLocaleString('en-IN')} km)`, `पिछले रिकॉर्ड (${base.toLocaleString('en-IN')} किमी) से ${diff.toLocaleString('en-IN')} किमी कम`);
         } else {
           deltaEl.style.color = '#475569';
-          deltaEl.textContent = `Recorded: ${base.toLocaleString('en-IN')} km`;
+          deltaEl.textContent = L(`Recorded: ${base.toLocaleString('en-IN')} km`, `दर्ज: ${base.toLocaleString('en-IN')} किमी`);
         }
       }
     });
@@ -1743,31 +1767,31 @@
         const btn = document.getElementById('cp-submit-btn');
 
         if (!newPwd || newPwd.length < 8) {
-          errBox.textContent = 'Password must be at least 8 characters.';
+          errBox.textContent = L('Password must be at least 8 characters.', 'पासवर्ड कम से कम 8 अक्षरों का होना चाहिए।');
           errBox.classList.remove('hidden');
           return;
         }
         if (newPwd !== confirmPwd) {
-          errBox.textContent = 'Passwords do not match.';
+          errBox.textContent = L('Passwords do not match.', 'पासवर्ड मेल नहीं खाते।');
           errBox.classList.remove('hidden');
           return;
         }
 
         errBox.classList.add('hidden');
         btn.disabled = true;
-        btn.textContent = 'Updating...';
+        btn.textContent = L('Updating...', 'अपडेट हो रहा है...');
         try {
           const sb = global.MTSupabase;
-          if (!sb) throw new Error('Authentication service unavailable. Please refresh the page.');
+          if (!sb) throw new Error(L('Authentication service unavailable. Please refresh the page.', 'प्रमाणीकरण सेवा उपलब्ध नहीं है। कृपया पेज रीफ़्रेश करें।'));
           await sb.updateUserPassword(newPwd);
           ui.closeModal();
-          ui.showToast('Password updated successfully.', 'success');
+          ui.showToast(L('Password updated successfully.', 'पासवर्ड सफलतापूर्वक अपडेट हो गया।'), 'success');
         } catch (err) {
-          errBox.textContent = err.message || 'Could not update password.';
+          errBox.textContent = err.message || L('Could not update password.', 'पासवर्ड अपडेट नहीं हो सका।');
           errBox.classList.remove('hidden');
         } finally {
           btn.disabled = false;
-          btn.textContent = 'Update Password';
+          btn.textContent = L('Update Password', 'पासवर्ड अपडेट करें');
         }
         return;
       }
@@ -1791,7 +1815,7 @@
             return;
           }
           ui.closeModal();
-          ui.showToast(`Updated status & compliance dates for ${res.vehicle.regNo}.`, 'success');
+          ui.showToast(L(`Updated status & compliance dates for ${res.vehicle.regNo}.`, `${res.vehicle.regNo} की स्थिति और दस्तावेज़ तिथियां अपडेट हुईं।`), 'success');
         } finally {
           if (btn) btn.disabled = false;
         }
@@ -1808,7 +1832,7 @@
 
         if (!name || !email || !email.includes('@') || !password || password.length < 8) {
           if (errBox) {
-            errBox.textContent = 'Please enter Officer Name, valid Email, and Password (minimum 8 characters).';
+            errBox.textContent = L('Please enter Officer Name, valid Email, and Password (minimum 8 characters).', 'कृपया अधिकारी का नाम, मान्य ईमेल और पासवर्ड (न्यूनतम 8 अक्षर) दर्ज करें।');
             errBox.classList.remove('hidden');
           }
           return;
@@ -1816,7 +1840,7 @@
         if (errBox) errBox.classList.add('hidden');
         if (btn) {
           btn.disabled = true;
-          btn.textContent = 'Creating Admin...';
+          btn.textContent = L('Creating Admin...', 'एडमिन बनाया जा रहा है...');
         }
         try {
           const res = await store.createAdminOfficer({
@@ -1836,11 +1860,11 @@
             return;
           }
           ui.closeModal();
-          ui.showToast(`Created Admin account for ${res.officer.officer_name || email}.`, 'success');
+          ui.showToast(L(`Created Admin account for ${res.officer.officer_name || email}.`, `${res.officer.officer_name || email} के लिए एडमिन खाता बनाया गया।`), 'success');
         } finally {
           if (btn) {
             btn.disabled = false;
-            btn.textContent = '+ Create Admin Account';
+            btn.textContent = L('+ Create Admin Account', '+ एडमिन खाता बनाएं');
           }
         }
         return;
@@ -1859,7 +1883,7 @@
             return;
           }
           ui.closeModal();
-          ui.showToast(`Saved profile for ${res.officer.officer_name}.`, 'success');
+          ui.showToast(L(`Saved profile for ${res.officer.officer_name}.`, `${res.officer.officer_name} की प्रोफ़ाइल सहेजी गई।`), 'success');
         } finally {
           if (btn) btn.disabled = false;
         }
@@ -1884,7 +1908,7 @@
             return;
           }
           ui.closeModal();
-          ui.showToast(`Updated fuel slip ${res.entry.slipNo}.`, 'success');
+          ui.showToast(L(`Updated fuel slip ${res.entry.slipNo}.`, `ईंधन पर्ची ${res.entry.slipNo} अपडेट हुई।`), 'success');
         } finally {
           if (btn) btn.disabled = false;
         }
@@ -1930,7 +1954,29 @@
     }, 3000);
   }
 
+  function setupLanguageSwitcher() {
+    document.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-set-lang]');
+      if (!btn || !i18n) return;
+      i18n.setLang(btn.dataset.setLang);
+    });
+    if (!i18n) return;
+    i18n.applyStaticDOM();
+    i18n.subscribe(() => {
+      const lp = document.getElementById('login-password');
+      const tb = document.getElementById('toggle-password-btn');
+      if (lp && tb) tb.textContent = lp.type === 'password' ? L('Show', 'दिखाएं') : L('Hide', 'छुपाएं');
+      const rp = document.getElementById('recovery-new-password');
+      const rtb = document.getElementById('toggle-recovery-pwd-btn');
+      if (rp && rtb) rtb.textContent = rp.type === 'password' ? L('Show', 'दिखाएं') : L('Hide', 'छुपाएं');
+      if (store.state.currentUser) {
+        renderCurrentRoute();
+      }
+    });
+  }
+
   function bootstrap() {
+    setupLanguageSwitcher();
     setupLoginHandlers();
     setupShellHandlers();
     setupPageContentHandlers();

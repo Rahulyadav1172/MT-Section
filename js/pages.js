@@ -9,6 +9,16 @@
   const { DEPARTMENTS, VEHICLE_TYPES, FUEL_TYPES, UNITS, ROLES, evaluateVehicleDocs, evaluateMileage, getISTDateISO, addDaysISO } = global.MTData;
   const store = global.MTStore;
   const ui = global.MTUI;
+  const i18n = global.MTI18n;
+  const L = (en, hi) => (i18n ? i18n.L(en, hi) : en);
+  const tDept = (v) => (i18n ? i18n.tDept(v) : v);
+  const tType = (v) => (i18n ? i18n.tType(v) : v);
+  const tTypeShort = (v) => (i18n ? i18n.tTypeShort(v) : v);
+  const tFuel = (v) => (i18n ? i18n.tFuel(v) : v);
+  const tStatus = (v) => (i18n ? i18n.tStatus(v) : v);
+  const tDocLabel = (v) => (i18n ? i18n.tDocLabel(v) : v);
+  const tFuelStatus = (v) => (i18n ? i18n.tFuelStatus(v) : v);
+  const tRoleShort = (v) => (i18n ? i18n.tRoleShort(v) : v);
   const { escapeHTML, formatNumber, deptClass, statusClass } = ui;
 
   const pageState = {
@@ -30,7 +40,10 @@
     auditSearch: ''
   };
 
-  function renderSyncSkeletonHTML(title = 'Loading Fleet Records...', subtitle = 'Syncing vehicle registry, logs, and alerts from database.') {
+  function renderSyncSkeletonHTML(
+    title = L('Loading Fleet Records...', 'वाहन रिकॉर्ड लोड हो रहे हैं...'),
+    subtitle = L('Syncing vehicle registry, logs, and alerts from database.', 'डेटाबेस से वाहन सूची, लॉग और अलर्ट सिंक हो रहे हैं।')
+  ) {
     return `
       <div class="page-card" style="padding:28px 24px;" aria-busy="true" aria-live="polite">
         <div style="font-size:1rem;font-weight:800;color:#0b1f3a;margin-bottom:4px;">${escapeHTML(title)}</div>
@@ -50,7 +63,10 @@
     const syncStatus = store.state.syncStatus || {};
     const vehicles = Array.isArray(store.state.vehicles) ? store.state.vehicles : [];
     if (syncStatus.syncing && vehicles.length === 0) {
-      return renderSyncSkeletonHTML('Loading Ayodhya District Police Fleet...', 'Syncing 222+ vehicle records, maintenance history, and compliance alerts from database.');
+      return renderSyncSkeletonHTML(
+        L('Loading Ayodhya District Police Fleet...', 'अयोध्या जिला पुलिस फ्लीट लोड हो रही है...'),
+        L('Syncing vehicle records, maintenance history, and compliance alerts from database.', 'डेटाबेस से वाहन रिकॉर्ड, मरम्मत इतिहास और दस्तावेज़ अलर्ट सिंक हो रहे हैं।')
+      );
     }
     const kpis = store.getKPIs();
     const matrix = store.getDeptMatrix();
@@ -72,10 +88,10 @@
         kpis.total === 0
           ? `<div class="page-card" style="margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;background:#f8fafc;border-color:#cbd5e1;">
               <div>
-                <strong style="color:#0b1f3a;font-size:0.95rem;">Fleet Registry Empty — Ready for Live Entry</strong>
-                <div style="font-size:0.8rem;color:#475569;margin-top:2px;">Add your first police vehicle to begin tracking mileage, fuel slips, maintenance bills, and compliance alerts.</div>
+                <strong style="color:#0b1f3a;font-size:0.95rem;">${escapeHTML(L('Fleet Registry Empty — Ready for Live Entry', 'वाहन सूची खाली है — लाइव एंट्री के लिए तैयार'))}</strong>
+                <div style="font-size:0.8rem;color:#475569;margin-top:2px;">${escapeHTML(L('Add your first police vehicle to begin tracking mileage, fuel slips, maintenance bills, and compliance alerts.', 'माइलेज, ईंधन पर्ची, मरम्मत बिल और दस्तावेज़ अलर्ट ट्रैक करने के लिए पहला पुलिस वाहन जोड़ें।'))}</div>
               </div>
-              ${store.can('addVehicle') ? `<a href="#/fleet/add" class="btn btn-gold btn-sm">+ Add First Vehicle</a>` : ''}
+              ${store.can('addVehicle') ? `<a href="#/fleet/add" class="btn btn-gold btn-sm">${escapeHTML(L('+ Add First Vehicle', '+ पहला वाहन जोड़ें'))}</a>` : ''}
             </div>`
           : ''
       }
@@ -85,73 +101,73 @@
           ? `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
               ${
                 poorPerfCount > 0
-                  ? `<a href="#/maintenance" class="poor-perf-pill" style="text-decoration:none;">&#9888; ${poorPerfCount} Poor Performing / High Fuel Vehicles &rarr;</a>`
+                  ? `<a href="#/maintenance" class="poor-perf-pill" style="text-decoration:none;">&#9888; ${poorPerfCount} ${escapeHTML(L('Poor Performing / High Fuel Vehicles', 'कम माइलेज / अधिक ईंधन वाले वाहन'))} &rarr;</a>`
                   : ''
               }
               ${
                 fuelSummary.discrepancyCount > 0
-                  ? `<a href="#/fuel" class="fuel-status-badge fuel-status-discrepancy" style="padding:5px 11px;text-decoration:none;">&#9981; ${fuelSummary.discrepancyCount} Fuel Log Discrepancies Flagged &rarr;</a>`
+                  ? `<a href="#/fuel" class="fuel-status-badge fuel-status-discrepancy" style="padding:5px 11px;text-decoration:none;">&#9981; ${fuelSummary.discrepancyCount} ${escapeHTML(L('Fuel Log Discrepancies Flagged', 'ईंधन लॉग विसंगतियां चिह्नित'))} &rarr;</a>`
                   : ''
               }
             </div>`
           : ''
       }
       <!-- 4 KPI Summary Cards -->
-      <section class="kpi-grid" aria-label="Fleet Summary Metrics">
+      <section class="kpi-grid" aria-label="${escapeHTML(L('Fleet Summary Metrics', 'फ्लीट सारांश आंकड़े'))}">
         <a href="#/fleet" class="kpi-card kpi-navy" data-dash-kpi="all">
           <div class="kpi-top-row">
-            <span class="kpi-label">Total Fleet</span>
+            <span class="kpi-label">${escapeHTML(L('Total Fleet', 'कुल वाहन'))}</span>
             <span class="kpi-icon-box" aria-hidden="true">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 17H3a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h11l4 4h3a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2h-1"/><circle cx="7.5" cy="17.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>
             </span>
           </div>
           <div class="kpi-value-row">
             <span class="kpi-value">${kpis.total}</span>
-            <span class="kpi-delta">3 Depts • 4 Classes</span>
+            <span class="kpi-delta">${escapeHTML(L('3 Depts • 4 Classes', '3 विभाग • 4 श्रेणियां'))}</span>
           </div>
-          <div class="kpi-sub"><span>Registered District Fleet</span><span class="kpi-cta-link">Open Directory &rarr;</span></div>
+          <div class="kpi-sub"><span>${escapeHTML(L('Registered District Fleet', 'पंजीकृत जिला फ्लीट'))}</span><span class="kpi-cta-link">${escapeHTML(L('Open Directory', 'सूची खोलें'))} &rarr;</span></div>
         </a>
 
         <a href="#/fleet" class="kpi-card kpi-green" data-dash-kpi="active">
           <div class="kpi-top-row">
-            <span class="kpi-label">Active Vehicles</span>
+            <span class="kpi-label">${escapeHTML(L('Active Vehicles', 'सक्रिय वाहन'))}</span>
             <span class="kpi-icon-box" aria-hidden="true">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg>
             </span>
           </div>
           <div class="kpi-value-row">
             <span class="kpi-value">${kpis.active}</span>
-            <span class="kpi-delta">${activePct}% Operational</span>
+            <span class="kpi-delta">${activePct}% ${escapeHTML(L('Operational', 'चालू स्थिति'))}</span>
           </div>
-          <div class="kpi-sub"><span>Deployed on Duty</span><span class="kpi-cta-link">View Active &rarr;</span></div>
+          <div class="kpi-sub"><span>${escapeHTML(L('Deployed on Duty', 'ड्यूटी पर तैनात'))}</span><span class="kpi-cta-link">${escapeHTML(L('View Active', 'सक्रिय देखें'))} &rarr;</span></div>
         </a>
 
         <a href="#/maintenance" class="kpi-card kpi-amber">
           <div class="kpi-top-row">
-            <span class="kpi-label">Under Maintenance</span>
+            <span class="kpi-label">${escapeHTML(L('Under Maintenance', 'मरम्मत में'))}</span>
             <span class="kpi-icon-box" aria-hidden="true">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
             </span>
           </div>
           <div class="kpi-value-row">
             <span class="kpi-value">${kpis.maintenance}</span>
-            <span class="kpi-delta">+${kpis.reserve} Reserve</span>
+            <span class="kpi-delta">+${kpis.reserve} ${escapeHTML(L('Reserve', 'रिज़र्व'))}</span>
           </div>
-          <div class="kpi-sub"><span>Workshop &amp; Service Bay</span><span class="kpi-cta-link">Open Maintenance &rarr;</span></div>
+          <div class="kpi-sub"><span>${escapeHTML(L('Workshop & Service Bay', 'वर्कशॉप एवं सर्विस बे'))}</span><span class="kpi-cta-link">${escapeHTML(L('Open Maintenance', 'मरम्मत खोलें'))} &rarr;</span></div>
         </a>
 
         <a href="#/alerts" class="kpi-card kpi-red">
           <div class="kpi-top-row">
-            <span class="kpi-label">Expiring Alerts</span>
+            <span class="kpi-label">${escapeHTML(L('Expiring Alerts', 'समाप्ति अलर्ट'))}</span>
             <span class="kpi-icon-box" aria-hidden="true">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
             </span>
           </div>
           <div class="kpi-value-row">
             <span class="kpi-value">${kpis.docAlerts}</span>
-            <span class="kpi-delta">${alerts.length} Doc Alerts • ${kpis.expiredDocs} Exp</span>
+            <span class="kpi-delta">${alerts.length} ${escapeHTML(L('Doc Alerts', 'दस्तावेज़ अलर्ट'))} • ${kpis.expiredDocs} ${escapeHTML(L('Exp', 'समाप्त'))}</span>
           </div>
-          <div class="kpi-sub"><span>Vehicles w/ Expiring Docs</span><span class="kpi-cta-link">View Alerts &rarr;</span></div>
+          <div class="kpi-sub"><span>${escapeHTML(L('Vehicles w/ Expiring Docs', 'दस्तावेज़ समाप्ति वाले वाहन'))}</span><span class="kpi-cta-link">${escapeHTML(L('View Alerts', 'अलर्ट देखें'))} &rarr;</span></div>
         </a>
       </section>
 
@@ -159,8 +175,8 @@
       <div class="dashboard-split-grid">
         <section class="page-card">
           <div class="page-card-head">
-            <h2>Department-Wise Fleet Distribution</h2>
-            <a href="#/fleet" class="btn btn-outline btn-xs">Explore Fleet &rarr;</a>
+            <h2>${escapeHTML(L('Department-Wise Fleet Distribution', 'विभाग-वार वाहन विवरण'))}</h2>
+            <a href="#/fleet" class="btn btn-outline btn-xs">${escapeHTML(L('Explore Fleet', 'वाहन सूची देखें'))} &rarr;</a>
           </div>
           <div class="dept-dist-list">
             ${DEPARTMENTS.map((dept) => {
@@ -169,14 +185,14 @@
               return `
               <div class="dept-dist-item">
                 <div class="dept-dist-top">
-                  <span>${escapeHTML(dept)}</span>
-                  <span><strong>${row.total} Vehicles</strong> <span style="color:#64748b;font-weight:600;">(${pct}%)</span></span>
+                  <span>${escapeHTML(tDept(dept))}</span>
+                  <span><strong>${row.total} ${escapeHTML(L('Vehicles', 'वाहन'))}</strong> <span style="color:#64748b;font-weight:600;">(${pct}%)</span></span>
                 </div>
                 <div class="dept-dist-track">
                   <div class="dept-dist-fill" style="width:${pct}%;background:${deptColors[dept]};"></div>
                 </div>
                 <div class="dept-subclasses-row">
-                  ${VEHICLE_TYPES.map((t) => `<span class="dept-subclass-chip">${escapeHTML(t.replace(' (Motorcycle)', '').replace(' (Small)', ''))}: <strong>${row.types[t] || 0}</strong></span>`).join('')}
+                  ${VEHICLE_TYPES.map((t) => `<span class="dept-subclass-chip">${escapeHTML(tTypeShort(t))}: <strong>${row.types[t] || 0}</strong></span>`).join('')}
                 </div>
               </div>
             `;
@@ -186,17 +202,17 @@
 
         <section class="page-card">
           <div class="page-card-head">
-            <h2>Urgent Alerts &amp; Recent Activity</h2>
-            <a href="#/alerts" class="btn btn-primary btn-xs">View All (${alerts.length}) &rarr;</a>
+            <h2>${escapeHTML(L('Urgent Alerts & Recent Activity', 'तत्काल अलर्ट एवं हालिया गतिविधि'))}</h2>
+            <a href="#/alerts" class="btn btn-primary btn-xs">${escapeHTML(L('View All', 'सभी देखें'))} (${alerts.length}) &rarr;</a>
           </div>
           ${
             topAlerts.length === 0
               ? kpis.total === 0
                 ? `<div style="padding:8px 0;">
-                    <p style="margin:0 0 10px;font-size:0.86rem;color:#475569;font-weight:600;">No alerts right now — add vehicles to start tracking.</p>
-                    ${store.can('addVehicle') ? `<a href="#/fleet/add" class="btn btn-gold btn-xs">+ Add First Vehicle</a>` : ''}
+                    <p style="margin:0 0 10px;font-size:0.86rem;color:#475569;font-weight:600;">${escapeHTML(L('No alerts right now — add vehicles to start tracking.', 'अभी कोई अलर्ट नहीं है — ट्रैकिंग शुरू करने के लिए वाहन जोड़ें।'))}</p>
+                    ${store.can('addVehicle') ? `<a href="#/fleet/add" class="btn btn-gold btn-xs">${escapeHTML(L('+ Add First Vehicle', '+ पहला वाहन जोड़ें'))}</a>` : ''}
                   </div>`
-                : `<p style="font-size:0.86rem;color:#15803d;font-weight:600;">All fleet documents &amp; servicing dates are compliant.</p>`
+                : `<p style="font-size:0.86rem;color:#15803d;font-weight:600;">${escapeHTML(L('All fleet documents & servicing dates are compliant.', 'सभी वाहनों के दस्तावेज़ और सर्विसिंग तिथियां वैध हैं।'))}</p>`
               : `<div class="timeline-list">
                   ${topAlerts
                     .map((it) => {
@@ -204,12 +220,12 @@
                       return `
                       <div class="timeline-item" style="border-left-color:${urgent ? '#dc2626' : '#d97706'};display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
                         <div>
-                          <div><span class="reg-plate" style="font-size:0.74rem;margin-right:6px;">${escapeHTML(it.regNo)}</span><strong>${escapeHTML(it.docLabel)}</strong></div>
+                          <div><span class="reg-plate" style="font-size:0.74rem;margin-right:6px;">${escapeHTML(it.regNo)}</span><strong>${escapeHTML(tDocLabel(it.docLabel))}</strong></div>
                           <div style="font-size:0.74rem;color:#475569;margin-top:2px;">
-                            ${it.daysLeft < 0 ? `<strong style="color:#dc2626;">Expired ${Math.abs(it.daysLeft)}d ago</strong>` : `<strong>${it.daysLeft}d left</strong>`} • ${escapeHTML(it.department)} (${escapeHTML(it.unit)})
+                            ${it.daysLeft < 0 ? `<strong style="color:#dc2626;">${escapeHTML(L(`Expired ${Math.abs(it.daysLeft)}d ago`, `${Math.abs(it.daysLeft)} दिन पहले समाप्त`))}</strong>` : `<strong>${escapeHTML(L(`${it.daysLeft}d left`, `${it.daysLeft} दिन शेष`))}</strong>`} • ${escapeHTML(tDept(it.department))} (${escapeHTML(it.unit)})
                           </div>
                         </div>
-                        <a href="#/fleet/${encodeURIComponent(it.vehicleId)}" class="btn btn-outline btn-xs">Open</a>
+                        <a href="#/fleet/${encodeURIComponent(it.vehicleId)}" class="btn btn-outline btn-xs">${escapeHTML(L('Open', 'खोलें'))}</a>
                       </div>
                     `;
                     })
@@ -234,72 +250,72 @@
 
     return `
       <!-- Clean Search + Filters Bar -->
-      <section class="fleet-filter-bar-clean" aria-label="Fleet Search and Filters">
+      <section class="fleet-filter-bar-clean" aria-label="${escapeHTML(L('Fleet Search and Filters', 'वाहन खोज और फ़िल्टर'))}">
         <div class="fleet-search-cell">
-          <label for="fleet-search-input">Search Fleet</label>
-          <input type="search" id="fleet-search-input" class="mt-select" style="cursor:text;" placeholder="Reg No (UP-42-...), Model, Thana/Chowki, Driver..." value="${escapeHTML(f.search)}" />
+          <label for="fleet-search-input">${escapeHTML(L('Search Fleet', 'वाहन खोजें'))}</label>
+          <input type="search" id="fleet-search-input" class="mt-select" style="cursor:text;" placeholder="${escapeHTML(L('Reg No (UP-42-...), Model, Thana/Chowki, Driver...', 'रजिस्ट्रेशन नंबर (UP-42-...), मॉडल, थाना/चौकी, चालक...'))}" value="${escapeHTML(f.search)}" />
         </div>
         <div>
-          <label for="fleet-dept-select">Department</label>
+          <label for="fleet-dept-select">${escapeHTML(L('Department', 'विभाग'))}</label>
           <select id="fleet-dept-select" class="mt-select">
-            <option value="all" ${f.department === 'all' ? 'selected' : ''}>All Departments</option>
-            ${DEPARTMENTS.map((d) => `<option value="${escapeHTML(d)}" ${f.department === d ? 'selected' : ''}>${escapeHTML(d)}</option>`).join('')}
+            <option value="all" ${f.department === 'all' ? 'selected' : ''}>${escapeHTML(L('All Departments', 'सभी विभाग'))}</option>
+            ${DEPARTMENTS.map((d) => `<option value="${escapeHTML(d)}" ${f.department === d ? 'selected' : ''}>${escapeHTML(tDept(d))}</option>`).join('')}
           </select>
         </div>
         <div>
-          <label for="fleet-type-select">Vehicle Class</label>
+          <label for="fleet-type-select">${escapeHTML(L('Vehicle Class', 'वाहन श्रेणी'))}</label>
           <select id="fleet-type-select" class="mt-select">
-            <option value="all" ${f.vehicleType === 'all' ? 'selected' : ''}>All Vehicle Classes</option>
-            ${VEHICLE_TYPES.map((t) => `<option value="${escapeHTML(t)}" ${f.vehicleType === t ? 'selected' : ''}>${escapeHTML(t)}</option>`).join('')}
+            <option value="all" ${f.vehicleType === 'all' ? 'selected' : ''}>${escapeHTML(L('All Vehicle Classes', 'सभी श्रेणियां'))}</option>
+            ${VEHICLE_TYPES.map((t) => `<option value="${escapeHTML(t)}" ${f.vehicleType === t ? 'selected' : ''}>${escapeHTML(tType(t))}</option>`).join('')}
           </select>
         </div>
         <div>
-          <label for="fleet-status-select">Status</label>
+          <label for="fleet-status-select">${escapeHTML(L('Status', 'स्थिति'))}</label>
           <select id="fleet-status-select" class="mt-select">
-            <option value="all" ${f.status === 'all' ? 'selected' : ''}>All Statuses</option>
-            <option value="Active" ${f.status === 'Active' ? 'selected' : ''}>Active</option>
-            <option value="Under Maintenance" ${f.status === 'Under Maintenance' ? 'selected' : ''}>Under Maintenance</option>
-            <option value="Reserve" ${f.status === 'Reserve' ? 'selected' : ''}>Reserve</option>
+            <option value="all" ${f.status === 'all' ? 'selected' : ''}>${escapeHTML(L('All Statuses', 'सभी स्थितियां'))}</option>
+            <option value="Active" ${f.status === 'Active' ? 'selected' : ''}>${escapeHTML(tStatus('Active'))}</option>
+            <option value="Under Maintenance" ${f.status === 'Under Maintenance' ? 'selected' : ''}>${escapeHTML(tStatus('Under Maintenance'))}</option>
+            <option value="Reserve" ${f.status === 'Reserve' ? 'selected' : ''}>${escapeHTML(tStatus('Reserve'))}</option>
           </select>
         </div>
         <div>
-          <label for="fleet-perf-select">Mileage Health</label>
+          <label for="fleet-perf-select">${escapeHTML(L('Mileage Health', 'माइलेज स्थिति'))}</label>
           <select id="fleet-perf-select" class="mt-select">
-            <option value="all" ${f.fuelPerf === 'all' ? 'selected' : ''}>All Mileage</option>
-            <option value="poor" ${f.fuelPerf === 'poor' ? 'selected' : ''}>Poor Performing</option>
-            <option value="healthy" ${f.fuelPerf === 'healthy' ? 'selected' : ''}>Normal Mileage</option>
+            <option value="all" ${f.fuelPerf === 'all' ? 'selected' : ''}>${escapeHTML(L('All Mileage', 'सभी माइलेज'))}</option>
+            <option value="poor" ${f.fuelPerf === 'poor' ? 'selected' : ''}>${escapeHTML(L('Poor Performing', 'कम माइलेज'))}</option>
+            <option value="healthy" ${f.fuelPerf === 'healthy' ? 'selected' : ''}>${escapeHTML(L('Normal Mileage', 'सामान्य माइलेज'))}</option>
           </select>
         </div>
         <div>
-          <label for="fleet-doc-select">Compliance</label>
+          <label for="fleet-doc-select">${escapeHTML(L('Compliance', 'दस्तावेज़'))}</label>
           <select id="fleet-doc-select" class="mt-select">
-            <option value="all" ${f.docHealth === 'all' ? 'selected' : ''}>All Docs</option>
-            <option value="expired" ${f.docHealth === 'expired' ? 'selected' : ''}>Expired Docs</option>
-            <option value="expiring" ${f.docHealth === 'expiring' ? 'selected' : ''}>Expiring (&le;30d)</option>
-            <option value="7d" ${f.docHealth === '7d' ? 'selected' : ''}>Due &le;7 Days</option>
-            <option value="valid" ${f.docHealth === 'valid' ? 'selected' : ''}>All Valid</option>
+            <option value="all" ${f.docHealth === 'all' ? 'selected' : ''}>${escapeHTML(L('All Docs', 'सभी दस्तावेज़'))}</option>
+            <option value="expired" ${f.docHealth === 'expired' ? 'selected' : ''}>${escapeHTML(L('Expired Docs', 'समाप्त दस्तावेज़'))}</option>
+            <option value="expiring" ${f.docHealth === 'expiring' ? 'selected' : ''}>${escapeHTML(L('Expiring (≤30d)', 'समाप्ति (≤30 दिन)'))}</option>
+            <option value="7d" ${f.docHealth === '7d' ? 'selected' : ''}>${escapeHTML(L('Due ≤7 Days', '≤7 दिन शेष'))}</option>
+            <option value="valid" ${f.docHealth === 'valid' ? 'selected' : ''}>${escapeHTML(L('All Valid', 'सभी वैध'))}</option>
           </select>
         </div>
         <div>
-          <label for="fleet-fuel-select">Fuel</label>
+          <label for="fleet-fuel-select">${escapeHTML(L('Fuel', 'ईंधन'))}</label>
           <select id="fleet-fuel-select" class="mt-select">
-            <option value="all" ${f.fuelType === 'all' ? 'selected' : ''}>All Fuel</option>
-            ${FUEL_TYPES.map((fl) => `<option value="${fl}" ${f.fuelType === fl ? 'selected' : ''}>${fl}</option>`).join('')}
+            <option value="all" ${f.fuelType === 'all' ? 'selected' : ''}>${escapeHTML(L('All Fuel', 'सभी ईंधन'))}</option>
+            ${FUEL_TYPES.map((fl) => `<option value="${fl}" ${f.fuelType === fl ? 'selected' : ''}>${escapeHTML(tFuel(fl))}</option>`).join('')}
           </select>
         </div>
         <div>
-          <label for="fleet-sort-select">Sort By</label>
+          <label for="fleet-sort-select">${escapeHTML(L('Sort By', 'क्रमबद्ध करें'))}</label>
           <select id="fleet-sort-select" class="mt-select">
-            <option value="reg_asc" ${store.state.sortBy === 'reg_asc' ? 'selected' : ''}>Reg. Number (A–Z)</option>
-            <option value="alerts_first" ${store.state.sortBy === 'alerts_first' ? 'selected' : ''}>Urgent Alerts First</option>
-            <option value="maintenance_first" ${store.state.sortBy === 'maintenance_first' ? 'selected' : ''}>In Workshop First</option>
-            <option value="odometer_desc" ${store.state.sortBy === 'odometer_desc' ? 'selected' : ''}>Highest Odometer</option>
-            <option value="year_desc" ${store.state.sortBy === 'year_desc' ? 'selected' : ''}>Newest Mfg. Year</option>
+            <option value="reg_asc" ${store.state.sortBy === 'reg_asc' ? 'selected' : ''}>${escapeHTML(L('Reg. Number (A–Z)', 'रजिस्ट्रेशन नंबर (A–Z)'))}</option>
+            <option value="alerts_first" ${store.state.sortBy === 'alerts_first' ? 'selected' : ''}>${escapeHTML(L('Urgent Alerts First', 'तत्काल अलर्ट पहले'))}</option>
+            <option value="maintenance_first" ${store.state.sortBy === 'maintenance_first' ? 'selected' : ''}>${escapeHTML(L('In Workshop First', 'वर्कशॉप वाले पहले'))}</option>
+            <option value="odometer_desc" ${store.state.sortBy === 'odometer_desc' ? 'selected' : ''}>${escapeHTML(L('Highest Odometer', 'सर्वाधिक ओडोमीटर'))}</option>
+            <option value="year_desc" ${store.state.sortBy === 'year_desc' ? 'selected' : ''}>${escapeHTML(L('Newest Mfg. Year', 'नवीनतम मॉडल वर्ष'))}</option>
           </select>
         </div>
         <div style="display:flex;gap:8px;align-items:center;">
-          <button type="button" id="fleet-reset-btn" class="btn btn-ghost btn-sm">Reset</button>
-          ${store.can('addVehicle') ? `<a href="#/fleet/add" class="btn btn-gold btn-sm">+ Add Vehicle</a>` : ''}
+          <button type="button" id="fleet-reset-btn" class="btn btn-ghost btn-sm">${escapeHTML(L('Reset', 'रीसेट'))}</button>
+          ${store.can('addVehicle') ? `<a href="#/fleet/add" class="btn btn-gold btn-sm">${escapeHTML(L('+ Add Vehicle', '+ नया वाहन'))}</a>` : ''}
         </div>
       </section>
 
@@ -307,44 +323,44 @@
       <div class="results-toolbar">
         <div class="results-summary">
           <span class="results-count-strong">
-            ${totalFiltered === 0 ? 'No vehicles match your filters' : `Showing ${startIdx + 1}–${startIdx + pageItems.length} of ${totalFiltered} vehicles`}
+            ${totalFiltered === 0 ? escapeHTML(L('No vehicles match your filters', 'फ़िल्टर से कोई वाहन मेल नहीं खाता')) : escapeHTML(L(`Showing ${startIdx + 1}–${startIdx + pageItems.length} of ${totalFiltered} vehicles`, `${totalFiltered} में से ${startIdx + 1}–${startIdx + pageItems.length} वाहन दिख रहे हैं`))}
           </span>
         </div>
         <div class="results-controls">
           ${
             totalFiltered > 0 && store.can('exportData')
-              ? `<button type="button" id="fleet-export-csv-btn" class="btn btn-outline btn-xs" title="Export filtered fleet to CSV">CSV (${totalFiltered})</button>
-                 <button type="button" id="fleet-export-pdf-btn" class="btn btn-outline btn-xs" title="Export filtered fleet to PDF">PDF (${totalFiltered})</button>`
+              ? `<button type="button" id="fleet-export-csv-btn" class="btn btn-outline btn-xs" title="${escapeHTML(L('Export filtered fleet to CSV', 'फ़िल्टर किए वाहन CSV में डाउनलोड करें'))}">CSV (${totalFiltered})</button>
+                 <button type="button" id="fleet-export-pdf-btn" class="btn btn-outline btn-xs" title="${escapeHTML(L('Export filtered fleet to PDF', 'फ़िल्टर किए वाहन PDF में डाउनलोड करें'))}">PDF (${totalFiltered})</button>`
               : ''
           }
           <div class="per-page-wrap">
-            <label for="per-page-select">Show:</label>
+            <label for="per-page-select">${escapeHTML(L('Show:', 'दिखाएं:'))}</label>
             <select id="per-page-select" class="mt-select mt-select-sm">
               <option value="12" ${store.state.perPage === 12 ? 'selected' : ''}>12</option>
               <option value="24" ${store.state.perPage === 24 ? 'selected' : ''}>24</option>
               <option value="48" ${store.state.perPage === 48 ? 'selected' : ''}>48</option>
-              <option value="9999" ${store.state.perPage >= 9999 ? 'selected' : ''}>All</option>
+              <option value="9999" ${store.state.perPage >= 9999 ? 'selected' : ''}>${escapeHTML(L('All', 'सभी'))}</option>
             </select>
           </div>
-          <div class="view-toggle-group" role="group" aria-label="View Mode">
-            <button type="button" id="view-grid-btn" class="view-toggle-btn ${store.state.viewMode === 'grid' ? 'active' : ''}" aria-pressed="${store.state.viewMode === 'grid'}">Cards</button>
-            <button type="button" id="view-table-btn" class="view-toggle-btn ${store.state.viewMode === 'table' ? 'active' : ''}" aria-pressed="${store.state.viewMode === 'table'}">Register</button>
+          <div class="view-toggle-group" role="group" aria-label="${escapeHTML(L('View Mode', 'दृश्य मोड'))}">
+            <button type="button" id="view-grid-btn" class="view-toggle-btn ${store.state.viewMode === 'grid' ? 'active' : ''}" aria-pressed="${store.state.viewMode === 'grid'}">${escapeHTML(L('Cards', 'कार्ड'))}</button>
+            <button type="button" id="view-table-btn" class="view-toggle-btn ${store.state.viewMode === 'table' ? 'active' : ''}" aria-pressed="${store.state.viewMode === 'table'}">${escapeHTML(L('Register', 'रजिस्टर'))}</button>
           </div>
         </div>
       </div>
 
       ${
         store.state.syncStatus.syncing && store.state.vehicles.length === 0
-          ? renderSyncSkeletonHTML('Syncing Fleet Directory...', 'Loading registered vehicles and condition photos from Supabase.')
+          ? renderSyncSkeletonHTML(L('Syncing Fleet Directory...', 'वाहन सूची सिंक हो रही है...'), L('Loading registered vehicles and condition photos from database.', 'डेटाबेस से पंजीकृत वाहन और फ़ोटो लोड हो रहे हैं।'))
           : store.state.vehicles.length === 0
           ? `<div class="empty-state-box">
-              <h3>No Vehicles Registered in Fleet</h3>
-              ${store.can('addVehicle') ? `<a href="#/fleet/add" class="btn btn-gold btn-sm">+ Add First Vehicle</a>` : ''}
+              <h3>${escapeHTML(L('No Vehicles Registered in Fleet', 'सूची में कोई वाहन पंजीकृत नहीं है'))}</h3>
+              ${store.can('addVehicle') ? `<a href="#/fleet/add" class="btn btn-gold btn-sm">${escapeHTML(L('+ Add First Vehicle', '+ पहला वाहन जोड़ें'))}</a>` : ''}
             </div>`
           : totalFiltered === 0
           ? `<div class="empty-state-box">
-              <h3>No Matching Vehicles</h3>
-              <button type="button" id="fleet-reset-empty-btn" class="btn btn-primary btn-sm">Show All Vehicles</button>
+              <h3>${escapeHTML(L('No Matching Vehicles', 'कोई वाहन नहीं मिला'))}</h3>
+              <button type="button" id="fleet-reset-empty-btn" class="btn btn-primary btn-sm">${escapeHTML(L('Show All Vehicles', 'सभी वाहन दिखाएं'))}</button>
             </div>`
           : store.state.viewMode === 'table'
           ? ui.renderRegisterTable(pageItems)
@@ -1015,7 +1031,7 @@
   // ==================== PAGE 6: COMPLIANCE & ALERTS (/alerts) ====================
   function renderAlertsPage() {
     if (store.state.syncStatus && store.state.syncStatus.syncing && store.state.vehicles.length === 0) {
-      return renderSyncSkeletonHTML('Loading Compliance & Alerts...', 'Checking 30 / 15 / 7-day servicing, PUC, Fitness, and RC validity.');
+      return renderSyncSkeletonHTML(L('Loading Compliance & Alerts...', 'दस्तावेज़ एवं अलर्ट लोड हो रहे हैं...'), L('Checking 30 / 15 / 7-day servicing, PUC, Fitness, and RC validity.', '30 / 15 / 7-दिन की सर्विसिंग, PUC, फिटनेस और RC वैधता की जांच हो रही है।'));
     }
     const { items, counts } = store.getComplianceReminders();
     const activeTier = store.state.reminderTier;
@@ -1047,26 +1063,26 @@
       <div class="page-card" style="margin-bottom:18px;">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
           <div class="compliance-tier-pills" style="margin-top:0;">
-            <button type="button" class="tier-pill-btn ${activeTier === 'all' ? 'active' : ''}" data-reminder-tier="all">All (${counts.all})</button>
-            <button type="button" class="tier-pill-btn tier-expired ${activeTier === 'expired' ? 'active' : ''}" data-reminder-tier="expired">Expired (${counts.expired})</button>
-            <button type="button" class="tier-pill-btn tier-7d ${activeTier === '7d' ? 'active' : ''}" data-reminder-tier="7d">&le; 7 Days (${counts['7d']})</button>
-            <button type="button" class="tier-pill-btn tier-15d ${activeTier === '15d' ? 'active' : ''}" data-reminder-tier="15d">&le; 15 Days (${counts['15d']})</button>
-            <button type="button" class="tier-pill-btn tier-30d ${activeTier === '30d' ? 'active' : ''}" data-reminder-tier="30d">&le; 30 Days (${counts['30d']})</button>
+            <button type="button" class="tier-pill-btn ${activeTier === 'all' ? 'active' : ''}" data-reminder-tier="all">${escapeHTML(L('All', 'सभी'))} (${counts.all})</button>
+            <button type="button" class="tier-pill-btn tier-expired ${activeTier === 'expired' ? 'active' : ''}" data-reminder-tier="expired">${escapeHTML(L('Expired', 'समाप्त'))} (${counts.expired})</button>
+            <button type="button" class="tier-pill-btn tier-7d ${activeTier === '7d' ? 'active' : ''}" data-reminder-tier="7d">&le; ${escapeHTML(L('7 Days', '7 दिन'))} (${counts['7d']})</button>
+            <button type="button" class="tier-pill-btn tier-15d ${activeTier === '15d' ? 'active' : ''}" data-reminder-tier="15d">&le; ${escapeHTML(L('15 Days', '15 दिन'))} (${counts['15d']})</button>
+            <button type="button" class="tier-pill-btn tier-30d ${activeTier === '30d' ? 'active' : ''}" data-reminder-tier="30d">&le; ${escapeHTML(L('30 Days', '30 दिन'))} (${counts['30d']})</button>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-            <input type="search" id="alerts-search-input" class="mt-select mt-select-sm search-compact-input" placeholder="Search Reg No, Unit..." value="${escapeHTML(pageState.alertsSearch || '')}" />
+            <input type="search" id="alerts-search-input" class="mt-select mt-select-sm search-compact-input" placeholder="${escapeHTML(L('Search Reg No, Unit...', 'रजिस्ट्रेशन नंबर, थाना खोजें...'))}" value="${escapeHTML(pageState.alertsSearch || '')}" />
             <select id="alerts-dept-select" class="mt-select mt-select-sm">
-              <option value="all" ${activeDept === 'all' ? 'selected' : ''}>All Depts</option>
-              ${DEPARTMENTS.map((d) => `<option value="${escapeHTML(d)}" ${activeDept === d ? 'selected' : ''}>${escapeHTML(d)}</option>`).join('')}
+              <option value="all" ${activeDept === 'all' ? 'selected' : ''}>${escapeHTML(L('All Depts', 'सभी विभाग'))}</option>
+              ${DEPARTMENTS.map((d) => `<option value="${escapeHTML(d)}" ${activeDept === d ? 'selected' : ''}>${escapeHTML(tDept(d))}</option>`).join('')}
             </select>
             <select id="reminder-type-select" class="mt-select mt-select-sm">
-              <option value="all" ${activeType === 'all' ? 'selected' : ''}>All Categories (${tierFiltered.length})</option>
-              <option value="serviceExpiry" ${activeType === 'serviceExpiry' ? 'selected' : ''}>Servicing (${catCounts.serviceExpiry})</option>
+              <option value="all" ${activeType === 'all' ? 'selected' : ''}>${escapeHTML(L('All Categories', 'सभी श्रेणियां'))} (${tierFiltered.length})</option>
+              <option value="serviceExpiry" ${activeType === 'serviceExpiry' ? 'selected' : ''}>${escapeHTML(L('Servicing', 'सर्विसिंग'))} (${catCounts.serviceExpiry})</option>
               <option value="pucExpiry" ${activeType === 'pucExpiry' ? 'selected' : ''}>PUC (${catCounts.pucExpiry})</option>
-              <option value="fitnessExpiry" ${activeType === 'fitnessExpiry' ? 'selected' : ''}>Fitness (${catCounts.fitnessExpiry})</option>
+              <option value="fitnessExpiry" ${activeType === 'fitnessExpiry' ? 'selected' : ''}>${escapeHTML(L('Fitness', 'फिटनेस'))} (${catCounts.fitnessExpiry})</option>
               <option value="rcExpiry" ${activeType === 'rcExpiry' ? 'selected' : ''}>RC (${catCounts.rcExpiry})</option>
             </select>
-            ${filtered.length > 0 && store.can('exportData') ? `<button type="button" id="alerts-export-csv-btn" class="btn btn-outline btn-xs">Export CSV (${filtered.length})</button>` : ''}
+            ${filtered.length > 0 && store.can('exportData') ? `<button type="button" id="alerts-export-csv-btn" class="btn btn-outline btn-xs">${escapeHTML(L('Export CSV', 'CSV एक्सपोर्ट'))} (${filtered.length})</button>` : ''}
           </div>
         </div>
       </div>
@@ -1074,22 +1090,22 @@
       <div class="compliance-cards-strip">
         ${
           filtered.length === 0
-            ? `<div class="page-card" style="grid-column:1 / -1;text-align:center;color:${(store.state.vehicles || []).length === 0 ? '#475569' : '#15803d'};font-weight:600;">${(store.state.vehicles || []).length === 0 ? 'No alerts right now — add vehicles to start tracking.' : 'No compliance alerts match the selected filter.'}</div>`
+            ? `<div class="page-card" style="grid-column:1 / -1;text-align:center;color:${(store.state.vehicles || []).length === 0 ? '#475569' : '#15803d'};font-weight:600;">${escapeHTML((store.state.vehicles || []).length === 0 ? L('No alerts right now — add vehicles to start tracking.', 'अभी कोई अलर्ट नहीं है — ट्रैकिंग शुरू करने के लिए वाहन जोड़ें।') : L('No compliance alerts match the selected filter.', 'चयनित फ़िल्टर से कोई दस्तावेज़ अलर्ट मेल नहीं खाता।'))}</div>`
             : filtered
                 .map(
                   (it) => `
           <div class="reminder-item-card tier-${it.tier}">
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <span class="reg-plate" style="font-size:0.76rem;">${escapeHTML(it.regNo)}</span>
-              <span class="tier-badge tier-badge-${it.tier}">${it.daysLeft < 0 ? `EXPIRED ${Math.abs(it.daysLeft)}D AGO` : `${it.daysLeft}D LEFT`}</span>
+              <span class="tier-badge tier-badge-${it.tier}">${escapeHTML(it.daysLeft < 0 ? L(`EXPIRED ${Math.abs(it.daysLeft)}D AGO`, `${Math.abs(it.daysLeft)} दिन पहले समाप्त`) : L(`${it.daysLeft}D LEFT`, `${it.daysLeft} दिन शेष`))}</span>
             </div>
             <div style="font-size:0.82rem;">
-              <strong>${escapeHTML(it.docLabel)}</strong> • Due: <strong>${escapeHTML(it.date)}</strong>
-              <div style="color:#475569;font-size:0.75rem;">${escapeHTML(it.fullName)} • ${escapeHTML(it.department)} (${escapeHTML(it.unit)})</div>
+              <strong>${escapeHTML(tDocLabel(it.docLabel))}</strong> • ${escapeHTML(L('Due:', 'अंतिम तिथि:'))} <strong>${escapeHTML(it.date)}</strong>
+              <div style="color:#475569;font-size:0.75rem;">${escapeHTML(it.fullName)} • ${escapeHTML(tDept(it.department))} (${escapeHTML(it.unit)})</div>
             </div>
             <div style="display:flex;gap:6px;">
-              <a href="#/fleet/${encodeURIComponent(it.vehicleId)}" class="btn btn-outline btn-xs" style="flex:1;">Profile</a>
-              <button type="button" class="btn btn-primary btn-xs" style="flex:1;" data-open-ops="${escapeHTML(it.vehicleId)}">Renew / Update</button>
+              <a href="#/fleet/${encodeURIComponent(it.vehicleId)}" class="btn btn-outline btn-xs" style="flex:1;">${escapeHTML(L('Profile', 'प्रोफ़ाइल'))}</a>
+              <button type="button" class="btn btn-primary btn-xs" style="flex:1;" data-open-ops="${escapeHTML(it.vehicleId)}">${escapeHTML(L('Renew / Update', 'नवीनीकरण / अपडेट'))}</button>
             </div>
           </div>
         `
@@ -1103,7 +1119,7 @@
   // ==================== PAGE 8: REPORTS & EXPORTS (/reports) ====================
   function renderReportsPage() {
     if (store.state.syncStatus && store.state.syncStatus.syncing && store.state.vehicles.length === 0) {
-      return renderSyncSkeletonHTML('Loading Reports & Exports...', 'Preparing fleet roster, PDF dossiers, and RTC/CSV export scopes.');
+      return renderSyncSkeletonHTML(L('Loading Reports & Exports...', 'रिपोर्ट एवं एक्सपोर्ट लोड हो रहा है...'), L('Preparing fleet roster, PDF dossiers, and RTC/CSV export scopes.', 'वाहन रोस्टर, PDF डोजियर और RTC/CSV एक्सपोर्ट विकल्प तैयार हो रहे हैं।'));
     }
     const vehicles = store.state.vehicles;
     const selectedV = (pageState.reportSelectedVehicleId && store.getVehicleById(pageState.reportSelectedVehicleId)) || vehicles[0];
@@ -1114,18 +1130,18 @@
           <div class="page-card-head" style="margin-bottom:16px;">
             <div style="display:flex;align-items:center;gap:10px;">
               <img src="assets/up-police-logo.png" alt="Uttar Pradesh Police Emblem" class="up-police-logo up-police-logo-card" />
-              <h2>Full-Fleet Official Reports (${vehicles.length} Vehicles)</h2>
+              <h2>${escapeHTML(L('Full-Fleet Official Reports', 'संपूर्ण फ्लीट आधिकारिक रिपोर्ट'))} (${vehicles.length} ${escapeHTML(L('Vehicles', 'वाहन'))})</h2>
             </div>
           </div>
           ${
             store.can('exportData')
               ? `<div style="display:grid;gap:10px;">
-                  <button type="button" id="report-fleet-pdf-btn" class="btn btn-gold btn-lg">&#128196; Download Full Fleet Audit Report (PDF)</button>
-                  <button type="button" id="report-fleet-csv-btn" class="btn btn-primary btn-lg">&#128202; Download Structured RTC / Excel (CSV)</button>
-                  <button type="button" id="report-alerts-csv-btn" class="btn btn-outline btn-sm">&#9888; Export Active Compliance Alerts (CSV)</button>
-                  <button type="button" id="report-fuel-csv-btn" class="btn btn-outline btn-sm">&#9981; Export Complete Fuel Ledger (CSV)</button>
+                  <button type="button" id="report-fleet-pdf-btn" class="btn btn-gold btn-lg">&#128196; ${escapeHTML(L('Download Full Fleet Audit Report (PDF)', 'संपूर्ण फ्लीट ऑडिट रिपोर्ट डाउनलोड (PDF)'))}</button>
+                  <button type="button" id="report-fleet-csv-btn" class="btn btn-primary btn-lg">&#128202; ${escapeHTML(L('Download Structured RTC / Excel (CSV)', 'RTC / Excel रजिस्टर डाउनलोड (CSV)'))}</button>
+                  <button type="button" id="report-alerts-csv-btn" class="btn btn-outline btn-sm">&#9888; ${escapeHTML(L('Export Active Compliance Alerts (CSV)', 'सक्रिय दस्तावेज़ अलर्ट एक्सपोर्ट (CSV)'))}</button>
+                  <button type="button" id="report-fuel-csv-btn" class="btn btn-outline btn-sm">&#9981; ${escapeHTML(L('Export Complete Fuel Ledger (CSV)', 'संपूर्ण ईंधन खाता एक्सपोर्ट (CSV)'))}</button>
                 </div>`
-              : `<div style="padding:14px;color:#64748b;">Fleet exports are restricted for your role.</div>`
+              : `<div style="padding:14px;color:#64748b;">${escapeHTML(L('Fleet exports are restricted for your role.', 'आपकी भूमिका के लिए फ्लीट एक्सपोर्ट प्रतिबंधित है।'))}</div>`
           }
         </section>
 
@@ -1133,26 +1149,26 @@
           <div class="page-card-head" style="margin-bottom:16px;">
             <div style="display:flex;align-items:center;gap:10px;">
               <img src="assets/up-police-logo.png" alt="Uttar Pradesh Police Emblem" class="up-police-logo up-police-logo-card" />
-              <h2>Single-Vehicle History &amp; Maintenance Report</h2>
+              <h2>${escapeHTML(L('Single-Vehicle History & Maintenance Report', 'एकल वाहन इतिहास एवं मरम्मत रिपोर्ट'))}</h2>
             </div>
           </div>
           <div class="form-group">
-            <label for="report-vehicle-select">Select Vehicle</label>
+            <label for="report-vehicle-select">${escapeHTML(L('Select Vehicle', 'वाहन चुनें'))}</label>
             <select id="report-vehicle-select" class="mt-select" ${vehicles.length === 0 ? 'disabled' : ''}>
               ${
                 vehicles.length === 0
-                  ? `<option value="">No vehicles registered</option>`
-                  : vehicles.map((v) => `<option value="${escapeHTML(v.id)}" ${selectedV && v.id === selectedV.id ? 'selected' : ''}>${escapeHTML(v.regNo)} — ${escapeHTML(v.fullName)} (${escapeHTML(v.department)})</option>`).join('')
+                  ? `<option value="">${escapeHTML(L('No vehicles registered', 'कोई वाहन पंजीकृत नहीं'))}</option>`
+                  : vehicles.map((v) => `<option value="${escapeHTML(v.id)}" ${selectedV && v.id === selectedV.id ? 'selected' : ''}>${escapeHTML(v.regNo)} — ${escapeHTML(v.fullName)} (${escapeHTML(tDept(v.department))})</option>`).join('')
               }
             </select>
           </div>
           ${
             selectedV
               ? `<div style="display:grid;gap:10px;">
-                  ${store.can('exportData') ? `<button type="button" class="btn btn-gold btn-lg" data-export-vehicle-pdf="${escapeHTML(selectedV.id)}">&#128196; Download ${escapeHTML(selectedV.regNo)} PDF Report</button><button type="button" class="btn btn-outline btn-lg" data-export-vehicle-csv="${escapeHTML(selectedV.id)}">&#128202; Download ${escapeHTML(selectedV.regNo)} RTC / Excel (CSV)</button>` : ''}
-                  <button type="button" class="btn btn-outline btn-sm" data-print-duty="${escapeHTML(selectedV.id)}">&#128424; Print MT Duty Slip / Gate Pass</button>
+                  ${store.can('exportData') ? `<button type="button" class="btn btn-gold btn-lg" data-export-vehicle-pdf="${escapeHTML(selectedV.id)}">&#128196; ${escapeHTML(L(`Download ${selectedV.regNo} PDF Report`, `${selectedV.regNo} PDF रिपोर्ट डाउनलोड`))}</button><button type="button" class="btn btn-outline btn-lg" data-export-vehicle-csv="${escapeHTML(selectedV.id)}">&#128202; ${escapeHTML(L(`Download ${selectedV.regNo} RTC / Excel (CSV)`, `${selectedV.regNo} RTC / Excel (CSV) डाउनलोड`))}</button>` : ''}
+                  <button type="button" class="btn btn-outline btn-sm" data-print-duty="${escapeHTML(selectedV.id)}">&#128424; ${escapeHTML(L('Print MT Duty Slip / Gate Pass', 'MT ड्यूटी स्लिप / गेट पास प्रिंट करें'))}</button>
                 </div>`
-              : `<div style="padding:12px;color:#64748b;text-align:center;">Select or register a vehicle to generate reports.</div>`
+              : `<div style="padding:12px;color:#64748b;text-align:center;">${escapeHTML(L('Select or register a vehicle to generate reports.', 'रिपोर्ट तैयार करने के लिए वाहन चुनें या जोड़ें।'))}</div>`
           }
         </section>
       </div>
@@ -1162,8 +1178,8 @@
           <div style="display:flex;align-items:center;gap:10px;">
             <img src="assets/up-police-logo.png" alt="Uttar Pradesh Police Emblem" class="up-police-logo up-police-logo-card" />
             <div>
-              <h2 style="margin:0;">Department-Wise Quick Export</h2>
-              <p style="margin:2px 0 0;font-size:0.78rem;color:#475569;">Download dedicated PDF Audit Dossiers or RTC / Excel CSV registers per Police Wing.</p>
+              <h2 style="margin:0;">${escapeHTML(L('Department-Wise Quick Export', 'विभाग-वार त्वरित एक्सपोर्ट'))}</h2>
+              <p style="margin:2px 0 0;font-size:0.78rem;color:#475569;">${escapeHTML(L('Download dedicated PDF Audit Dossiers or RTC / Excel CSV registers per Police Wing.', 'प्रत्येक पुलिस शाखा के लिए अलग PDF ऑडिट रिपोर्ट या RTC / Excel CSV रजिस्टर डाउनलोड करें।'))}</p>
             </div>
           </div>
         </div>
@@ -1175,8 +1191,8 @@
                   return `
                   <div class="dept-export-card">
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-                      <span class="dept-pill ${deptClass(dept)}">${escapeHTML(dept)}</span>
-                      <strong style="font-size:0.86rem;color:#0b1f3a;">${deptCount} Vehicles</strong>
+                      <span class="dept-pill ${deptClass(dept)}">${escapeHTML(tDept(dept))}</span>
+                      <strong style="font-size:0.86rem;color:#0b1f3a;">${deptCount} ${escapeHTML(L('Vehicles', 'वाहन'))}</strong>
                     </div>
                     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px;">
                       <button type="button" class="btn btn-gold btn-sm" data-dept-export-pdf="${escapeHTML(dept)}" ${deptCount === 0 ? 'disabled' : ''}>&#128196; PDF</button>
@@ -1186,7 +1202,7 @@
                 `;
                 }).join('')}
               </div>`
-            : `<div style="padding:14px;color:#64748b;">Department exports are restricted for your role.</div>`
+            : `<div style="padding:14px;color:#64748b;">${escapeHTML(L('Department exports are restricted for your role.', 'आपकी भूमिका के लिए विभाग-वार एक्सपोर्ट प्रतिबंधित है।'))}</div>`
         }
       </section>
     `;
@@ -1198,7 +1214,7 @@
       ? logs.filter((l) => `${l.action} ${l.details} ${l.actor}`.toLowerCase().includes(aq))
       : logs;
     if (filteredLogs.length === 0) {
-      return `<div class="timeline-item" style="color:#64748b;">No matching audit entries.</div>`;
+      return `<div class="timeline-item" style="color:#64748b;">${escapeHTML(L('No matching audit entries.', 'कोई मेल खाती ऑडिट एंट्री नहीं मिली।'))}</div>`;
     }
     return filteredLogs
       .map(
@@ -1209,7 +1225,7 @@
           <span style="font-family:var(--font-mono);font-size:0.74rem;color:#64748b;">${escapeHTML(l.timestamp)}</span>
         </div>
         <div style="margin-top:3px;">${escapeHTML(l.details)}</div>
-        <div style="font-size:0.74rem;color:#475569;margin-top:2px;">Actor: <strong>${escapeHTML(l.actor)}</strong></div>
+        <div style="font-size:0.74rem;color:#475569;margin-top:2px;">${escapeHTML(L('Actor:', 'कर्ता:'))} <strong>${escapeHTML(l.actor)}</strong></div>
       </div>
     `
       )
@@ -1221,16 +1237,16 @@
     if (!store.can('manageUsers')) {
       return `
         <div class="page-card" style="text-align:center;padding:42px;">
-          <h2>Restricted: Super Admin Only</h2>
-          <p style="color:#64748b;">User &amp; Audit Management is accessible only to Super Admin accounts.</p>
-          <a href="#/dashboard" class="btn btn-primary btn-sm">Return to Dashboard</a>
+          <h2>${escapeHTML(L('Restricted: Super Admin Only', 'प्रतिबंधित: केवल सुपर एडमिन'))}</h2>
+          <p style="color:#64748b;">${escapeHTML(L('User & Audit Management is accessible only to Super Admin accounts.', 'यूज़र एवं ऑडिट प्रबंधन केवल सुपर एडमिन खातों के लिए उपलब्ध है।'))}</p>
+          <a href="#/dashboard" class="btn btn-primary btn-sm">${escapeHTML(L('Return to Dashboard', 'डैशबोर्ड पर लौटें'))}</a>
         </div>
       `;
     }
 
     const syncStatus = store.state.syncStatus || {};
     if (syncStatus.syncing && store.state.vehicles.length === 0) {
-      return renderSyncSkeletonHTML('Loading Admin & Audit Console...', 'Syncing authorized officers and audit trail logs.');
+      return renderSyncSkeletonHTML(L('Loading Admin & Audit Console...', 'एडमिन एवं ऑडिट कंसोल लोड हो रहा है...'), L('Syncing authorized officers and audit trail logs.', 'अधिकृत अधिकारी और ऑडिट लॉग सिंक हो रहे हैं।'));
     }
     const logs = store.state.auditLogs;
     const userRoles = store.state.userRoles || [];
@@ -1239,24 +1255,24 @@
       <div class="dashboard-split-grid" style="margin-top:0;">
         <section class="page-card">
           <div class="page-card-head">
-            <h2>Account &amp; Fleet Controls</h2>
+            <h2>${escapeHTML(L('Account & Fleet Controls', 'खाता एवं फ्लीट नियंत्रण'))}</h2>
             <span style="font-size:0.74rem;color:${syncStatus.lastError ? '#b91c1c' : '#475569'};font-weight:600;">
-              ${syncStatus.lastError ? `Sync Warning: ${escapeHTML(syncStatus.lastError)}` : syncStatus.lastSyncedAt ? `Synced: ${escapeHTML(syncStatus.lastSyncedAt)} IST` : 'Not synced yet'}
+              ${syncStatus.lastError ? `${escapeHTML(L('Sync Warning:', 'सिंक चेतावनी:'))} ${escapeHTML(syncStatus.lastError)}` : syncStatus.lastSyncedAt ? `${escapeHTML(L('Synced:', 'सिंक समय:'))} ${escapeHTML(syncStatus.lastSyncedAt)} IST` : escapeHTML(L('Not synced yet', 'अभी सिंक नहीं हुआ'))}
             </span>
           </div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px;">
-            <button type="button" id="admin-add-officer-btn" class="btn btn-gold btn-sm">+ Add New Admin</button>
+            <button type="button" id="admin-add-officer-btn" class="btn btn-gold btn-sm">${escapeHTML(L('+ Add New Admin', '+ नया एडमिन जोड़ें'))}</button>
             <button type="button" id="admin-sync-sb-btn" class="btn btn-primary btn-sm" ${syncStatus.syncing ? 'disabled' : ''}>
-              ${syncStatus.syncing ? 'Refreshing...' : 'Refresh Fleet Records'}
+              ${escapeHTML(syncStatus.syncing ? L('Refreshing...', 'रीफ़्रेश हो रहा है...') : L('Refresh Fleet Records', 'वाहन रिकॉर्ड रीफ़्रेश करें'))}
             </button>
-            <button type="button" id="admin-change-pwd-btn" class="btn btn-outline btn-sm">Change My Password</button>
-            <button type="button" id="admin-clear-demo-btn" class="btn btn-danger-outline btn-sm" ${demoCount === 0 ? 'disabled title="No seeded demo vehicles remain"' : ''}>
-              Clear Demo/Sample Fleet Data (${demoCount})
+            <button type="button" id="admin-change-pwd-btn" class="btn btn-outline btn-sm">${escapeHTML(L('Change My Password', 'मेरा पासवर्ड बदलें'))}</button>
+            <button type="button" id="admin-clear-demo-btn" class="btn btn-danger-outline btn-sm" ${demoCount === 0 ? `disabled title="${escapeHTML(L('No seeded demo vehicles remain', 'कोई डेमो वाहन शेष नहीं है'))}"` : ''}>
+              ${escapeHTML(L('Clear Demo/Sample Fleet Data', 'डेमो/सैंपल फ्लीट डेटा हटाएं'))} (${demoCount})
             </button>
           </div>
           ${
             userRoles.length > 0
-              ? `<h3 class="section-subhead">Authorized Officers (${userRoles.length})</h3>
+              ? `<h3 class="section-subhead">${escapeHTML(L('Authorized Officers', 'अधिकृत अधिकारी'))} (${userRoles.length})</h3>
                  <div class="timeline-list">
                    ${userRoles
                      .map((u) => {
@@ -1269,35 +1285,35 @@
                      <div class="timeline-item">
                        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
                          <strong>${escapeHTML(u.officer_name || u.email)}</strong>
-                         <span class="dept-pill ${u.role === 'super_admin' ? 'dept-up112' : 'dept-civil'}">${escapeHTML(u.role_title || u.role)}</span>
+                         <span class="dept-pill ${u.role === 'super_admin' ? 'dept-up112' : 'dept-civil'}">${escapeHTML(tRoleShort(u.role === 'super_admin' ? 'super_admin' : 'admin'))}</span>
                        </div>
-                       <div style="font-size:0.75rem;color:#475569;margin-top:2px;overflow-wrap:anywhere;">ID: <code>${escapeHTML(u.badge_id || u.username)}</code> • ${escapeHTML(u.email)}</div>
+                       <div style="font-size:0.75rem;color:#475569;margin-top:2px;overflow-wrap:anywhere;">${escapeHTML(L('ID:', 'आईडी:'))} <code>${escapeHTML(u.badge_id || u.username)}</code> • ${escapeHTML(u.email)}</div>
                        <div style="margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                          <select class="mt-select mt-select-sm" id="role-select-${escapeHTML(u.id)}" aria-label="Role for ${escapeHTML(u.officer_name || u.email)}" ${isSelf ? 'disabled' : ''}>
-                           <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin</option>
-                           <option value="super_admin" ${u.role === 'super_admin' ? 'selected' : ''}>Super Admin</option>
+                           <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>${escapeHTML(tRoleShort('admin'))}</option>
+                           <option value="super_admin" ${u.role === 'super_admin' ? 'selected' : ''}>${escapeHTML(tRoleShort('super_admin'))}</option>
                          </select>
-                         <button type="button" class="btn btn-outline btn-xs" data-save-role="${escapeHTML(u.id)}" ${isSelf ? 'disabled title="Active account"' : ''}>
-                           ${isSelf ? 'Current Session' : 'Save Role'}
+                         <button type="button" class="btn btn-outline btn-xs" data-save-role="${escapeHTML(u.id)}" ${isSelf ? `disabled title="${escapeHTML(L('Active account', 'सक्रिय खाता'))}"` : ''}>
+                           ${escapeHTML(isSelf ? L('Current Session', 'वर्तमान सत्र') : L('Save Role', 'भूमिका सहेजें'))}
                          </button>
-                         <button type="button" class="btn btn-outline btn-xs" data-edit-officer="${escapeHTML(u.id)}">Edit Profile</button>
-                         ${u.email ? `<button type="button" class="btn btn-ghost btn-xs" data-send-reset-officer="${escapeHTML(u.email)}">Send Reset Email</button>` : ''}
+                         <button type="button" class="btn btn-outline btn-xs" data-edit-officer="${escapeHTML(u.id)}">${escapeHTML(L('Edit Profile', 'प्रोफ़ाइल संपादित करें'))}</button>
+                         ${u.email ? `<button type="button" class="btn btn-ghost btn-xs" data-send-reset-officer="${escapeHTML(u.email)}">${escapeHTML(L('Send Reset Email', 'रीसेट ईमेल भेजें'))}</button>` : ''}
                        </div>
                      </div>
                    `;
                      })
                      .join('')}
                  </div>`
-              : `<h3 class="section-subhead">Authorized Officers</h3><div style="font-size:0.82rem;color:#64748b;">No officer role records loaded. Click Refresh Fleet Records above to sync directory.</div>`
+              : `<h3 class="section-subhead">${escapeHTML(L('Authorized Officers', 'अधिकृत अधिकारी'))}</h3><div style="font-size:0.82rem;color:#64748b;">${escapeHTML(L('No officer role records loaded. Click Refresh Fleet Records above to sync directory.', 'कोई अधिकारी रिकॉर्ड लोड नहीं हुआ। सिंक करने के लिए ऊपर वाहन रिकॉर्ड रीफ़्रेश करें पर क्लिक करें।'))}</div>`
           }
         </section>
 
         <section class="page-card">
           <div class="page-card-head">
-            <h2>System Audit Log (${logs.length})</h2>
+            <h2>${escapeHTML(L('System Audit Log', 'सिस्टम ऑडिट लॉग'))} (${logs.length})</h2>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-              <input type="search" id="admin-audit-search" class="mt-select mt-select-sm search-compact-input" placeholder="Filter actor or action..." value="${escapeHTML(pageState.auditSearch || '')}" />
-              <button type="button" id="admin-audit-export-btn" class="btn btn-outline btn-xs">Export CSV</button>
+              <input type="search" id="admin-audit-search" class="mt-select mt-select-sm search-compact-input" placeholder="${escapeHTML(L('Filter actor or action...', 'कर्ता या कार्य खोजें...'))}" value="${escapeHTML(pageState.auditSearch || '')}" />
+              <button type="button" id="admin-audit-export-btn" class="btn btn-outline btn-xs">${escapeHTML(L('Export CSV', 'CSV एक्सपोर्ट'))}</button>
             </div>
           </div>
           <div id="admin-audit-timeline" class="timeline-list" style="max-height:520px;overflow-y:auto;">

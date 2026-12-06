@@ -7,6 +7,7 @@
   'use strict';
 
   const AUTH_STORAGE_KEY = 'ayodhya_mt_sb_session_v1';
+  const L = (en, hi) => (global.MTI18n ? global.MTI18n.L(en, hi) : en);
 
   function getConfig() {
     const env = global.__ENV__ || {};
@@ -105,7 +106,7 @@
 
   async function requestJSON(path, options = {}) {
     const { url } = getConfig();
-    if (!url) throw new Error('Supabase URL not configured.');
+    if (!url) throw new Error(L('Supabase URL not configured.', 'Supabase URL कॉन्फ़िगर नहीं है।'));
 
     const isAuthEndpoint = path.startsWith('/auth/v1/token') || path.startsWith('/auth/v1/recover') || path.startsWith('/auth/v1/logout');
     if (!isAuthEndpoint && !options._retried) {
@@ -136,7 +137,10 @@
     }
 
     if (!res.ok) {
-      const msg = (data && (data.msg || data.message || data.error_description || data.error)) || `HTTP ${res.status}`;
+      let msg = (data && (data.msg || data.message || data.error_description || data.error)) || `HTTP ${res.status}`;
+      if (String(msg).toLowerCase().includes('invalid login credentials')) {
+        msg = L('Invalid Officer ID / Email or Password.', 'अमान्य लॉगिन आईडी / ईमेल या पासवर्ड।');
+      }
       const err = new Error(msg);
       err.status = res.status;
       err.payload = data;
@@ -159,7 +163,7 @@
       }
     } catch (err) {
       if (err && err.status !== 404 && !String(err.message || '').includes('does not exist')) {
-        throw new Error('Unable to reach authentication directory. Check internet connection and try again.');
+        throw new Error(L('Unable to reach authentication directory. Check internet connection and try again.', 'प्रमाणीकरण सेवा से संपर्क नहीं हो सका। इंटरनेट कनेक्शन जांचें और पुनः प्रयास करें।'));
       }
     }
     return `${clean.toLowerCase()}@ayodhyapolice.in`;
@@ -198,7 +202,7 @@
 
   async function updateUserPassword(newPassword, overrideAccessToken = null) {
     const token = overrideAccessToken || (authSession && authSession.access_token);
-    if (!token) throw new Error('Active session or recovery token required to update password.');
+    if (!token) throw new Error(L('Active session or recovery token required to update password.', 'पासवर्ड अपडेट करने के लिए सक्रिय सत्र या रिकवरी टोकन आवश्यक है।'));
     const data = await requestJSON('/auth/v1/user', {
       method: 'PUT',
       headers: {
@@ -268,7 +272,7 @@
       body: JSON.stringify(patch)
     });
     if (!Array.isArray(rows) || rows.length === 0) {
-      throw new Error('Officer record not found or update denied.');
+      throw new Error(L('Officer record not found or update denied.', 'अधिकारी रिकॉर्ड नहीं मिला या अपडेट की अनुमति नहीं है।'));
     }
     return rows[0];
   }
@@ -663,7 +667,7 @@
       }
     }
     if (!Array.isArray(rows) || rows.length === 0) {
-      throw new Error('Vehicle record not found or update denied by permissions.');
+      throw new Error(L('Vehicle record not found or update denied by permissions.', 'वाहन रिकॉर्ड नहीं मिला या अपडेट की अनुमति नहीं है।'));
     }
     return rows[0];
   }
@@ -674,7 +678,7 @@
       headers: { Prefer: 'return=representation' }
     });
     if (Array.isArray(rows) && rows.length === 0) {
-      throw new Error('Vehicle record not found or delete denied by permissions.');
+      throw new Error(L('Vehicle record not found or delete denied by permissions.', 'वाहन रिकॉर्ड नहीं मिला या हटाने की अनुमति नहीं है।'));
     }
   }
 
@@ -706,7 +710,7 @@
       body: JSON.stringify({ state })
     });
     if (!Array.isArray(rows) || rows.length === 0) {
-      throw new Error('Maintenance job card not found or update denied.');
+      throw new Error(L('Maintenance job card not found or update denied.', 'मरम्मत जॉब कार्ड नहीं मिला या अपडेट की अनुमति नहीं है।'));
     }
   }
 
@@ -756,7 +760,7 @@
       })
     });
     if (!Array.isArray(rows) || rows.length === 0) {
-      throw new Error('Fuel log entry not found or update denied.');
+      throw new Error(L('Fuel log entry not found or update denied.', 'ईंधन लॉग एंट्री नहीं मिली या अपडेट की अनुमति नहीं है।'));
     }
   }
 
@@ -766,7 +770,7 @@
       headers: { Prefer: 'return=representation' }
     });
     if (Array.isArray(rows) && rows.length === 0) {
-      throw new Error('Fuel log entry not found or delete denied.');
+      throw new Error(L('Fuel log entry not found or delete denied.', 'ईंधन लॉग एंट्री नहीं मिली या हटाने की अनुमति नहीं है।'));
     }
   }
 
@@ -795,7 +799,7 @@
     try {
       bin = atob(parts[1] || '');
     } catch (_e) {
-      throw new Error('Invalid or corrupted uploaded file encoding.');
+      throw new Error(L('Invalid or corrupted uploaded file encoding.', 'अपलोड की गई फ़ाइल का प्रारूप अमान्य या खराब है।'));
     }
     const arr = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);

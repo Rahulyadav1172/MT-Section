@@ -10,6 +10,8 @@
 
   const { DEPARTMENTS, VEHICLE_TYPES, ROLES, normalizeRoleId, evaluateVehicleDocs, evaluateMileage, evaluateFuelEntry, getISTDateISO, formatISTDateTime } = global.MTData;
   const sb = global.MTSupabase;
+  const L = (en, hi) => (global.MTI18n ? global.MTI18n.L(en, hi) : en);
+  const tDept = (d) => (global.MTI18n ? global.MTI18n.tDept(d) : d);
 
   const state = {
     currentUser: null, // authenticated role object
@@ -120,7 +122,7 @@
   async function syncFromSupabase(filters = {}) {
     if (!sb || !sb.getSession()) {
       if (state.currentUser) logout();
-      return { ok: false, error: 'Authentication required.' };
+      return { ok: false, error: L('Authentication required.', 'प्रमाणीकरण आवश्यक है।') };
     }
     const isUnfiltered = !filters || ((!filters.department || filters.department === 'all') && (!filters.vehicleType || filters.vehicleType === 'all') && (!filters.status || filters.status === 'all'));
     state.syncStatus = { ...state.syncStatus, syncing: true, lastError: null };
@@ -129,14 +131,14 @@
       const session = sb.getSession();
       if (!session || !session.user || !session.user.id) {
         logout();
-        return { ok: false, error: 'Invalid session identity. Please sign in again.' };
+        return { ok: false, error: L('Invalid session identity. Please sign in again.', 'सत्र पहचान अमान्य है। कृपया पुनः साइन इन करें।') };
       }
       if (sb.fetchMyUserRole) {
         const liveRoleRow = await sb.fetchMyUserRole(session.user.id);
         const liveRoleId = normalizeRoleId(liveRoleRow && liveRoleRow.role);
         if (!liveRoleRow || !liveRoleId || !ROLES[liveRoleId]) {
           logout();
-          return { ok: false, error: 'Your officer role record is no longer active. Please contact Super Admin.' };
+          return { ok: false, error: L('Your officer role record is no longer active. Please contact Super Admin.', 'आपकी अधिकारी भूमिका सक्रिय नहीं है। कृपया सुपर एडमिन से संपर्क करें।') };
         }
         const refreshedUser = {
           ...ROLES[liveRoleId],
@@ -176,11 +178,11 @@
       notify();
       return { ok: true, count: state.vehicles.length };
     } catch (err) {
-      const msg = err.message || 'Unable to refresh fleet records.';
+      const msg = err.message || L('Unable to refresh fleet records.', 'वाहन रिकॉर्ड रीफ़्रेश करने में असमर्थ।');
       state.syncStatus = { ...state.syncStatus, syncing: false, lastError: msg };
       if (err.status === 401) {
         logout();
-        return { ok: false, error: 'Session expired. Please sign in again.' };
+        return { ok: false, error: L('Session expired. Please sign in again.', 'सत्र समाप्त हो गया है। कृपया पुनः साइन इन करें।') };
       }
       notify();
       return { ok: false, error: msg };
@@ -188,7 +190,7 @@
   }
 
   async function loginWithSupabase(ident, password) {
-    if (!sb) return { ok: false, error: 'Authentication service unavailable. Please refresh the page.' };
+    if (!sb) return { ok: false, error: L('Authentication service unavailable. Please refresh the page.', 'प्रमाणीकरण सेवा उपलब्ध नहीं है। कृपया पेज रीफ़्रेश करें।') };
     try {
       const authData = await sb.signInWithPassword(ident, password);
       const userId = authData.user && authData.user.id;
@@ -199,7 +201,7 @@
         } catch (roleErr) {
           console.warn('Role lookup failed:', roleErr);
           if (String(roleErr.message || '').toLowerCase().includes('permission denied')) {
-            throw new Error('Unable to verify officer profile permissions. Please contact your system administrator.');
+            throw new Error(L('Unable to verify officer profile permissions. Please contact your system administrator.', 'अधिकारी प्रोफ़ाइल अनुमतियां सत्यापित नहीं हो सकीं। कृपया सिस्टम एडमिन से संपर्क करें।'));
           }
           throw roleErr;
         }
@@ -207,7 +209,7 @@
       const detectedRoleId = normalizeRoleId(roleRow && roleRow.role);
       if (!roleRow || !detectedRoleId || !ROLES[detectedRoleId]) {
         await sb.signOut();
-        return { ok: false, error: 'Officer role not mapped in directory. Contact Super Admin (SSP Ayodhya) to activate your account.' };
+        return { ok: false, error: L('Officer role not mapped in directory. Contact Super Admin (SSP Ayodhya) to activate your account.', 'डायरेक्टरी में अधिकारी भूमिका मैप नहीं है। खाता सक्रिय करने हेतु सुपर एडमिन (SSP अयोध्या) से संपर्क करें।') };
       }
       const baseRole = ROLES[detectedRoleId];
       const userEmail = (authData.user && authData.user.email) || roleRow.email || ident;
@@ -238,7 +240,7 @@
       notify();
       return { ok: true, user: userObj, syncError: syncRes.ok ? null : syncRes.error };
     } catch (err) {
-      return { ok: false, error: err.message || 'Authentication failed. Check Officer ID / Email & Password.' };
+      return { ok: false, error: err.message || L('Authentication failed. Check Officer ID / Email & Password.', 'प्रमाणीकरण विफल। कृपया लॉगिन आईडी / ईमेल और पासवर्ड जांचें।') };
     }
   }
 
@@ -296,7 +298,7 @@
   function handleMutationError(err, fallbackMsg) {
     if (err && err.status === 401) {
       logout();
-      return 'Session expired. Please sign in again.';
+      return L('Session expired. Please sign in again.', 'सत्र समाप्त हो गया है। कृपया पुनः साइन इन करें।');
     }
     return (err && err.message) || fallbackMsg;
   }
@@ -308,7 +310,7 @@
 
   function handleSyncError(label, err) {
     console.warn(`${label} error:`, err);
-    const message = `${label}: ${(err && err.message) || 'Could not save changes.'}`;
+    const message = `${label}: ${(err && err.message) || L('Could not save changes.', 'बदलाव सहेजे नहीं जा सके।')}`;
     state.syncStatus = {
       ...state.syncStatus,
       syncing: false,
@@ -574,20 +576,20 @@
 
   async function addVehicle(payload) {
     if (!can('addVehicle')) {
-      return { ok: false, error: 'Permission denied: Your role cannot register new fleet vehicles.' };
+      return { ok: false, error: L('Permission denied: Your role cannot register new fleet vehicles.', 'अनुमति अस्वीकृत: आपकी भूमिका नया वाहन पंजीकृत नहीं कर सकती।') };
     }
     const cleanReg = String(payload.regNo || '').trim().toUpperCase();
     const cleanCall = String(payload.callSign || '').trim().toUpperCase();
     const cleanChassis = String(payload.chassisNo || '').trim().toUpperCase();
 
     if (state.vehicles.some((v) => v.regNo.toLowerCase() === cleanReg.toLowerCase())) {
-      return { ok: false, error: `Registration number ${cleanReg} already exists in the fleet.` };
+      return { ok: false, error: L(`Registration number ${cleanReg} already exists in the fleet.`, `रजिस्ट्रेशन नंबर ${cleanReg} पहले से ही वाहन सूची में मौजूद है।`) };
     }
     if (cleanCall && state.vehicles.some((v) => String(v.callSign || '').toLowerCase() === cleanCall.toLowerCase())) {
-      return { ok: false, error: `Call sign ${cleanCall} is already assigned to another vehicle.` };
+      return { ok: false, error: L(`Call sign ${cleanCall} is already assigned to another vehicle.`, `कॉल साइन ${cleanCall} पहले से किसी अन्य वाहन को आवंटित है।`) };
     }
     if (cleanChassis && state.vehicles.some((v) => String(v.chassisNo || '').toLowerCase() === cleanChassis.toLowerCase())) {
-      return { ok: false, error: `Chassis number ${cleanChassis} already exists in the fleet.` };
+      return { ok: false, error: L(`Chassis number ${cleanChassis} already exists in the fleet.`, `चेसिस नंबर ${cleanChassis} पहले से ही वाहन सूची में मौजूद है।`) };
     }
 
     const uidSuffix = `${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 899)}`;
@@ -644,7 +646,7 @@
         newVehicle.photos = uploadedPhotos;
         await sb.insertVehicle(newVehicle);
       } catch (err) {
-        return { ok: false, error: handleMutationError(err, 'Failed to save vehicle to database.') };
+        return { ok: false, error: handleMutationError(err, L('Failed to save vehicle to database.', 'वाहन को डेटाबेस में सहेजने में विफल।')) };
       }
     }
 
@@ -657,10 +659,10 @@
 
   async function updateVehicle(id, updates) {
     const v = getVehicleById(id);
-    if (!v) return { ok: false, error: 'Vehicle not found.' };
+    if (!v) return { ok: false, error: L('Vehicle not found.', 'वाहन नहीं मिला।') };
 
     if (!can('editVehicle')) {
-      return { ok: false, error: 'Permission denied: Your role cannot edit master vehicle assignments.' };
+      return { ok: false, error: L('Permission denied: Your role cannot edit master vehicle assignments.', 'अनुमति अस्वीकृत: आपकी भूमिका मुख्य वाहन विवरण संपादित नहीं कर सकती।') };
     }
 
     const nextReg = String(updates.regNo !== undefined ? updates.regNo : v.regNo).trim().toUpperCase();
@@ -668,13 +670,13 @@
     const nextChassis = String(updates.chassisNo !== undefined ? updates.chassisNo : v.chassisNo).trim().toUpperCase();
 
     if (state.vehicles.some((o) => o.id !== id && o.regNo.toLowerCase() === nextReg.toLowerCase())) {
-      return { ok: false, error: `Registration number ${nextReg} already belongs to another vehicle.` };
+      return { ok: false, error: L(`Registration number ${nextReg} already belongs to another vehicle.`, `रजिस्ट्रेशन नंबर ${nextReg} पहले से किसी अन्य वाहन का है।`) };
     }
     if (nextCall && state.vehicles.some((o) => o.id !== id && String(o.callSign || '').toLowerCase() === nextCall.toLowerCase())) {
-      return { ok: false, error: `Call sign ${nextCall} already belongs to another vehicle.` };
+      return { ok: false, error: L(`Call sign ${nextCall} already belongs to another vehicle.`, `कॉल साइन ${nextCall} पहले से किसी अन्य वाहन का है।`) };
     }
     if (nextChassis && state.vehicles.some((o) => o.id !== id && String(o.chassisNo || '').toLowerCase() === nextChassis.toLowerCase())) {
-      return { ok: false, error: `Chassis number ${nextChassis} already belongs to another vehicle.` };
+      return { ok: false, error: L(`Chassis number ${nextChassis} already belongs to another vehicle.`, `चेसिस नंबर ${nextChassis} पहले से किसी अन्य वाहन का है।`) };
     }
 
     const updatedDocs = {
@@ -757,7 +759,7 @@
           await Promise.all(replacedUrls.map((oldUrl) => sb.deleteStorageObject(oldUrl)));
         }
       } catch (err) {
-        return { ok: false, error: handleMutationError(err, 'Failed to update vehicle in database.') };
+        return { ok: false, error: handleMutationError(err, L('Failed to update vehicle in database.', 'डेटाबेस में वाहन अपडेट करने में विफल।')) };
       }
     }
 
@@ -770,10 +772,10 @@
 
   async function updateVehiclePhotos(id, photos) {
     if (!can('logMaintenance') && !can('editVehicle')) {
-      return { ok: false, error: 'Permission denied: Your role cannot update inspection photos.' };
+      return { ok: false, error: L('Permission denied: Your role cannot update inspection photos.', 'अनुमति अस्वीकृत: आपकी भूमिका निरीक्षण फ़ोटो अपडेट नहीं कर सकती।') };
     }
     const v = getVehicleById(id);
-    if (!v) return { ok: false, error: 'Vehicle not found.' };
+    if (!v) return { ok: false, error: L('Vehicle not found.', 'वाहन नहीं मिला।') };
 
     const nextPhotos = Object.assign({ engine: null, interior: null, exterior: null }, v.photos || {}, photos);
     const replacedUrls = [];
@@ -796,7 +798,7 @@
           await Promise.all(replacedUrls.map((oldUrl) => sb.deleteStorageObject(oldUrl)));
         }
       } catch (err) {
-        return { ok: false, error: handleMutationError(err, 'Failed to save condition photos.') };
+        return { ok: false, error: handleMutationError(err, L('Failed to save condition photos.', 'वाहन फ़ोटो सहेजने में विफल।')) };
       }
     }
 
@@ -811,23 +813,23 @@
 
   async function updateOperationalDetails(id, { status, odometer, documents }) {
     if (!can('changeStatus') && !can('updateDocs') && !can('editVehicle')) {
-      return { ok: false, error: 'Permission denied: Your role cannot update status or compliance dates.' };
+      return { ok: false, error: L('Permission denied: Your role cannot update status or compliance dates.', 'अनुमति अस्वीकृत: आपकी भूमिका स्थिति या दस्तावेज़ तिथियां अपडेट नहीं कर सकती।') };
     }
     const v = getVehicleById(id);
-    if (!v) return { ok: false, error: 'Vehicle not found.' };
+    if (!v) return { ok: false, error: L('Vehicle not found.', 'वाहन नहीं मिला।') };
 
     const nextStatus = status && can('changeStatus') ? status : v.status;
     const hasOdo = odometer !== undefined && odometer !== '' && Number.isFinite(Number(odometer));
     const nextOdo = hasOdo ? Math.max(0, Number(odometer)) : v.odometer;
     if (hasOdo && nextOdo < v.odometer && !can('deleteVehicle')) {
-      return { ok: false, error: `Odometer cannot be reduced below ${v.odometer.toLocaleString('en-IN')} km (requires Super Admin).` };
+      return { ok: false, error: L(`Odometer cannot be reduced below ${v.odometer.toLocaleString('en-IN')} km (requires Super Admin).`, `ओडोमीटर को ${v.odometer.toLocaleString('en-IN')} किमी से कम नहीं किया जा सकता (सुपर एडमिन आवश्यक)।`) };
     }
 
     const nextDocs = documents && can('updateDocs') ? Object.assign({}, v.documents, documents) : v.documents;
     const dateKeys = ['serviceExpiry', 'rcExpiry', 'fitnessExpiry', 'pucExpiry'];
     for (const dk of dateKeys) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(String(nextDocs[dk] || ''))) {
-        return { ok: false, error: `Please enter a valid ${dk.replace('Expiry', '')} date.` };
+        return { ok: false, error: L(`Please enter a valid ${dk.replace('Expiry', '')} date.`, `कृपया ${dk.replace('Expiry', '')} के लिए मान्य तिथि दर्ज करें।`) };
       }
     }
 
@@ -842,7 +844,7 @@
           puc_expiry: nextDocs.pucExpiry
         });
       } catch (err) {
-        return { ok: false, error: handleMutationError(err, 'Failed to update status and compliance dates.') };
+        return { ok: false, error: handleMutationError(err, L('Failed to update status and compliance dates.', 'स्थिति और दस्तावेज़ तिथियां अपडेट करने में विफल।')) };
       }
     }
 
@@ -858,10 +860,10 @@
 
   async function updateMileageAnalysis(id, { originalMileage, currentMileage, mileageThresholdPct }) {
     if (!can('logMaintenance') && !can('editVehicle')) {
-      return { ok: false, error: 'Permission denied: Your role cannot update mileage analytics.' };
+      return { ok: false, error: L('Permission denied: Your role cannot update mileage analytics.', 'अनुमति अस्वीकृत: आपकी भूमिका माइलेज विश्लेषण अपडेट नहीं कर सकती।') };
     }
     const v = getVehicleById(id);
-    if (!v) return { ok: false, error: 'Vehicle not found.' };
+    if (!v) return { ok: false, error: L('Vehicle not found.', 'वाहन नहीं मिला।') };
 
     const nextOrig = Math.max(0.5, Number(originalMileage) || v.originalMileage);
     const parsedCurr = Number(currentMileage);
@@ -878,7 +880,7 @@
           mileage_threshold_pct: nextThresh
         });
       } catch (err) {
-        return { ok: false, error: handleMutationError(err, 'Failed to update mileage settings.') };
+        return { ok: false, error: handleMutationError(err, L('Failed to update mileage settings.', 'माइलेज सेटिंग्स अपडेट करने में विफल।')) };
       }
     }
 
@@ -915,18 +917,18 @@
 
   async function logFuelEntry(id, { date, liters, odometer, slipNo, notes }) {
     if (!can('logMaintenance') && !can('editVehicle')) {
-      return { ok: false, error: 'Permission denied: Your role cannot enter fuel logbook records.' };
+      return { ok: false, error: L('Permission denied: Your role cannot enter fuel logbook records.', 'अनुमति अस्वीकृत: आपकी भूमिका ईंधन लॉगबुक एंट्री नहीं जोड़ सकती।') };
     }
     const v = getVehicleById(id);
-    if (!v) return { ok: false, error: 'Vehicle not found.' };
+    if (!v) return { ok: false, error: L('Vehicle not found.', 'वाहन नहीं मिला।') };
 
     const fuel = Number(liters);
     const newOdo = Number(odometer);
     if (!Number.isFinite(fuel) || fuel <= 0) {
-      return { ok: false, error: 'Fuel issued (liters) must be greater than 0.' };
+      return { ok: false, error: L('Fuel issued (liters) must be greater than 0.', 'जारी ईंधन (लीटर) 0 से अधिक होना चाहिए।') };
     }
     if (!Number.isFinite(newOdo) || newOdo < 0) {
-      return { ok: false, error: 'Please enter a valid odometer reading.' };
+      return { ok: false, error: L('Please enter a valid odometer reading.', 'कृपया मान्य ओडोमीटर रीडिंग दर्ज करें।') };
     }
 
     const cleanSlip = String(slipNo || '').trim();
@@ -935,7 +937,7 @@
       Array.isArray(v.fuelLogs) &&
       v.fuelLogs.some((f) => String(f.slipNo || '').trim().toLowerCase() === cleanSlip.toLowerCase())
     ) {
-      return { ok: false, error: `Fuel slip number "${cleanSlip}" is already logged for ${v.regNo}.` };
+      return { ok: false, error: L(`Fuel slip number "${cleanSlip}" is already logged for ${v.regNo}.`, `ईंधन पर्ची संख्या "${cleanSlip}" पहले से ${v.regNo} के लिए दर्ज है।`) };
     }
 
     const prevOdo =
@@ -946,7 +948,10 @@
     if (newOdo <= prevOdo) {
       return {
         ok: false,
-        error: `New odometer (${newOdo.toLocaleString('en-IN')} km) must be greater than previous odometer (${prevOdo.toLocaleString('en-IN')} km).`
+        error: L(
+          `New odometer (${newOdo.toLocaleString('en-IN')} km) must be greater than previous odometer (${prevOdo.toLocaleString('en-IN')} km).`,
+          `नया ओडोमीटर (${newOdo.toLocaleString('en-IN')} किमी) पिछले ओडोमीटर (${prevOdo.toLocaleString('en-IN')} किमी) से अधिक होना चाहिए।`
+        )
       };
     }
 
@@ -987,7 +992,7 @@
           current_mileage: nextCurrentMileage
         });
       } catch (err) {
-        return { ok: false, error: handleMutationError(err, 'Failed to save fuel log entry.') };
+        return { ok: false, error: handleMutationError(err, L('Failed to save fuel log entry.', 'ईंधन लॉग एंट्री सहेजने में विफल।')) };
       }
     }
 
@@ -1011,26 +1016,26 @@
 
   async function updateFuelEntry(vehicleId, logId, { date, liters, prevOdometer, odometer, slipNo, notes }) {
     if (!can('deleteVehicle')) {
-      return { ok: false, error: 'Restricted: Only Super Admin can correct saved fuel logbook entries.' };
+      return { ok: false, error: L('Restricted: Only Super Admin can correct saved fuel logbook entries.', 'प्रतिबंधित: केवल सुपर एडमिन ही सहेजी गई ईंधन एंट्री में सुधार कर सकते हैं।') };
     }
     const v = getVehicleById(vehicleId);
-    if (!v) return { ok: false, error: 'Vehicle not found.' };
+    if (!v) return { ok: false, error: L('Vehicle not found.', 'वाहन नहीं मिला।') };
     const idx = (v.fuelLogs || []).findIndex((f) => f.id === logId);
-    if (idx === -1) return { ok: false, error: 'Fuel log entry not found.' };
+    if (idx === -1) return { ok: false, error: L('Fuel log entry not found.', 'ईंधन लॉग एंट्री नहीं मिली।') };
 
     const fuel = Number(liters);
     const prevOdo = Number(prevOdometer);
     const newOdo = Number(odometer);
     const cleanSlip = String(slipNo || '').trim() || v.fuelLogs[idx].slipNo;
-    if (!Number.isFinite(fuel) || fuel <= 0) return { ok: false, error: 'Fuel liters must be greater than 0.' };
+    if (!Number.isFinite(fuel) || fuel <= 0) return { ok: false, error: L('Fuel liters must be greater than 0.', 'ईंधन की मात्रा (लीटर) 0 से अधिक होनी चाहिए।') };
     if (!Number.isFinite(prevOdo) || prevOdo < 0 || !Number.isFinite(newOdo) || newOdo <= prevOdo) {
-      return { ok: false, error: 'New odometer must be greater than previous odometer.' };
+      return { ok: false, error: L('New odometer must be greater than previous odometer.', 'नया ओडोमीटर पिछले ओडोमीटर से अधिक होना चाहिए।') };
     }
     if (
       cleanSlip &&
       v.fuelLogs.some((f) => f.id !== logId && String(f.slipNo || '').trim().toLowerCase() === cleanSlip.toLowerCase())
     ) {
-      return { ok: false, error: `Fuel slip number "${cleanSlip}" already exists for ${v.regNo}.` };
+      return { ok: false, error: L(`Fuel slip number "${cleanSlip}" already exists for ${v.regNo}.`, `ईंधन पर्ची संख्या "${cleanSlip}" पहले से ${v.regNo} के लिए मौजूद है।`) };
     }
 
     const expectedKmpl = Number(v.currentMileage) || Number(v.originalMileage) || 12;
@@ -1065,7 +1070,7 @@
         await sb.updateFuelLog(logId, updated);
         await sb.updateVehicle(v.id, { odometer: nextOdo, current_mileage: nextCurrMil });
       } catch (err) {
-        return { ok: false, error: handleMutationError(err, 'Failed to update fuel log entry.') };
+        return { ok: false, error: handleMutationError(err, L('Failed to update fuel log entry.', 'ईंधन लॉग एंट्री अपडेट करने में विफल।')) };
       }
     }
 
@@ -1081,12 +1086,12 @@
 
   async function deleteFuelEntry(vehicleId, logId) {
     if (!can('deleteVehicle')) {
-      return { ok: false, error: 'Restricted: Only Super Admin can delete fuel logbook entries.' };
+      return { ok: false, error: L('Restricted: Only Super Admin can delete fuel logbook entries.', 'प्रतिबंधित: केवल सुपर एडमिन ही ईंधन लॉगबुक एंट्री हटा सकते हैं।') };
     }
     const v = getVehicleById(vehicleId);
-    if (!v) return { ok: false, error: 'Vehicle not found.' };
+    if (!v) return { ok: false, error: L('Vehicle not found.', 'वाहन नहीं मिला।') };
     const target = (v.fuelLogs || []).find((f) => f.id === logId);
-    if (!target) return { ok: false, error: 'Fuel log entry not found.' };
+    if (!target) return { ok: false, error: L('Fuel log entry not found.', 'ईंधन लॉग एंट्री नहीं मिली।') };
 
     const remaining = v.fuelLogs.filter((f) => f.id !== logId);
     const maxRemainingOdo = remaining.length ? Math.max(...remaining.map((f) => Number(f.odometer) || 0)) : target.prevOdometer;
@@ -1101,7 +1106,7 @@
         await sb.deleteFuelLog(logId);
         await sb.updateVehicle(v.id, { odometer: nextOdo, current_mileage: nextCurrMil });
       } catch (err) {
-        return { ok: false, error: handleMutationError(err, 'Failed to delete fuel log entry.') };
+        return { ok: false, error: handleMutationError(err, L('Failed to delete fuel log entry.', 'ईंधन लॉग एंट्री हटाने में विफल।')) };
       }
     }
 
@@ -1149,10 +1154,10 @@
 
   async function logMaintenanceJob(id, { date, workshop, work, cost, markUnderMaintenance, jobCardFile, billFile }) {
     if (!can('logMaintenance')) {
-      return { ok: false, error: 'Permission denied.' };
+      return { ok: false, error: L('Permission denied.', 'अनुमति अस्वीकृत।') };
     }
     const v = getVehicleById(id);
-    if (!v) return { ok: false, error: 'Vehicle not found.' };
+    if (!v) return { ok: false, error: L('Vehicle not found.', 'वाहन नहीं मिला।') };
 
     const todayISO = getISTDateISO(new Date());
     const entryDate = (date || todayISO).slice(0, 10);
@@ -1188,7 +1193,7 @@
           await sb.updateVehicle(v.id, { status: nextStatus });
         }
       } catch (err) {
-        return { ok: false, error: handleMutationError(err, 'Failed to save maintenance job card.') };
+        return { ok: false, error: handleMutationError(err, L('Failed to save maintenance job card.', 'मरम्मत जॉब कार्ड सहेजने में विफल।')) };
       }
     }
 
@@ -1205,12 +1210,12 @@
 
   async function completeMaintenanceJob(id, jobId) {
     if (!can('logMaintenance')) {
-      return { ok: false, error: 'Permission denied.' };
+      return { ok: false, error: L('Permission denied.', 'अनुमति अस्वीकृत।') };
     }
     const v = getVehicleById(id);
-    if (!v) return { ok: false, error: 'Vehicle not found.' };
+    if (!v) return { ok: false, error: L('Vehicle not found.', 'वाहन नहीं मिला।') };
     const job = (v.maintenanceHistory || []).find((j) => j.id === jobId);
-    if (!job) return { ok: false, error: 'Job card not found.' };
+    if (!job) return { ok: false, error: L('Job card not found.', 'जॉब कार्ड नहीं मिला।') };
 
     const remainingOpen = (v.maintenanceHistory || []).some((j) => j.id !== jobId && j.state === 'In Progress');
     const nextStatus = v.status === 'Under Maintenance' && !remainingOpen ? 'Active' : v.status;
@@ -1222,7 +1227,7 @@
           await sb.updateVehicle(v.id, { status: nextStatus });
         }
       } catch (err) {
-        return { ok: false, error: handleMutationError(err, 'Failed to update job card status.') };
+        return { ok: false, error: handleMutationError(err, L('Failed to update job card status.', 'जॉब कार्ड स्थिति अपडेट करने में विफल।')) };
       }
     }
 
@@ -1237,10 +1242,10 @@
 
   async function deleteVehicle(id) {
     if (!can('deleteVehicle')) {
-      return { ok: false, error: 'Restricted: Only Super Admin / SSP can condemn or remove a vehicle from master fleet.' };
+      return { ok: false, error: L('Restricted: Only Super Admin / SSP can condemn or remove a vehicle from master fleet.', 'प्रतिबंधित: केवल सुपर एडमिन / SSP ही मुख्य सूची से वाहन हटा या कंडम कर सकते हैं।') };
     }
     const idx = state.vehicles.findIndex((v) => v.id === id);
-    if (idx === -1) return { ok: false, error: 'Vehicle not found.' };
+    if (idx === -1) return { ok: false, error: L('Vehicle not found.', 'वाहन नहीं मिला।') };
     const target = state.vehicles[idx];
     if (sb) {
       try {
@@ -1262,7 +1267,7 @@
           await Promise.all(urlsToDelete.map((u) => sb.deleteStorageObject(u)));
         }
       } catch (err) {
-        return { ok: false, error: handleMutationError(err, 'Failed to delete vehicle from database.') };
+        return { ok: false, error: handleMutationError(err, L('Failed to delete vehicle from database.', 'डेटाबेस से वाहन हटाने में विफल।')) };
       }
     }
     const [removed] = state.vehicles.splice(idx, 1);
@@ -1274,13 +1279,13 @@
 
   async function updateOfficerRole(rowId, newRole, extra = {}) {
     if (!can('manageUsers')) {
-      return { ok: false, error: 'Restricted: Only Super Admin can update officer roles.' };
+      return { ok: false, error: L('Restricted: Only Super Admin can update officer roles.', 'प्रतिबंधित: केवल सुपर एडमिन ही अधिकारी की भूमिका अपडेट कर सकते हैं।') };
     }
     const row = state.userRoles.find((u) => u.id === rowId);
-    if (!row) return { ok: false, error: 'Officer record not found.' };
+    if (!row) return { ok: false, error: L('Officer record not found.', 'अधिकारी रिकॉर्ड नहीं मिला।') };
     const isSelf = state.currentUser && row.email && state.currentUser.email && row.email.toLowerCase() === state.currentUser.email.toLowerCase();
     if (isSelf && newRole && newRole !== row.role) {
-      return { ok: false, error: 'Cannot change your own active Super Admin role.' };
+      return { ok: false, error: L('Cannot change your own active Super Admin role.', 'आप अपनी स्वयं की सक्रिय सुपर एडमिन भूमिका नहीं बदल सकते।') };
     }
     const targetRole = newRole || row.role;
     const cleanName = extra.officerName !== undefined ? String(extra.officerName).trim() : row.officer_name;
@@ -1316,21 +1321,21 @@
       notify();
       return { ok: true, officer: row };
     } catch (err) {
-      return { ok: false, error: handleMutationError(err, 'Failed to update officer profile.') };
+      return { ok: false, error: handleMutationError(err, L('Failed to update officer profile.', 'अधिकारी प्रोफ़ाइल अपडेट करने में विफल।')) };
     }
   }
 
   async function createAdminOfficer({ officerName, email, password, badgeId, username }) {
     if (!can('manageUsers')) {
-      return { ok: false, error: 'Restricted: Only Super Admin can create Admin accounts.' };
+      return { ok: false, error: L('Restricted: Only Super Admin can create Admin accounts.', 'प्रतिबंधित: केवल सुपर एडमिन ही एडमिन खाते बना सकते हैं।') };
     }
     const cleanName = String(officerName || '').trim();
     const cleanEmail = String(email || '').trim().toLowerCase();
     const cleanBadge = String(badgeId || '').trim();
     const cleanUsername = String(username || '').trim();
-    if (!cleanName) return { ok: false, error: 'Officer full name is required.' };
-    if (!cleanEmail || !cleanEmail.includes('@')) return { ok: false, error: 'Valid officer email address is required.' };
-    if (!password || String(password).length < 8) return { ok: false, error: 'Password must be at least 8 characters.' };
+    if (!cleanName) return { ok: false, error: L('Officer full name is required.', 'अधिकारी का पूरा नाम आवश्यक है।') };
+    if (!cleanEmail || !cleanEmail.includes('@')) return { ok: false, error: L('Valid officer email address is required.', 'मान्य अधिकारी ईमेल पता आवश्यक है।') };
+    if (!password || String(password).length < 8) return { ok: false, error: L('Password must be at least 8 characters.', 'पासवर्ड कम से कम 8 अक्षरों का होना चाहिए।') };
 
     try {
       let created = await sb.createAdminOfficer({
@@ -1354,13 +1359,13 @@
       notify();
       return { ok: true, officer: created || { officer_name: cleanName, email: cleanEmail, role_title: 'Admin' } };
     } catch (err) {
-      return { ok: false, error: handleMutationError(err, 'Failed to create Admin account.') };
+      return { ok: false, error: handleMutationError(err, L('Failed to create Admin account.', 'एडमिन खाता बनाने में विफल।')) };
     }
   }
 
   async function clearDemoFleetData() {
     if (!can('manageUsers')) {
-      return { ok: false, error: 'Restricted: Only Super Admin can clear demo fleet data.' };
+      return { ok: false, error: L('Restricted: Only Super Admin can clear demo fleet data.', 'प्रतिबंधित: केवल सुपर एडमिन ही डेमो डेटा हटा सकते हैं।') };
     }
     const demoVehicles = state.vehicles.filter((v) => /^VEH-\d{3}$/.test(String(v.id || '')));
     const urlsToDelete = [];
@@ -1390,23 +1395,23 @@
       notify();
       return { ok: true, count: deletedCount };
     } catch (err) {
-      return { ok: false, error: handleMutationError(err, 'Failed to clear demo fleet records.') };
+      return { ok: false, error: handleMutationError(err, L('Failed to clear demo fleet records.', 'डेमो वाहन रिकॉर्ड हटाने में विफल।')) };
     }
   }
 
   function exportDepartmentCSV(department) {
-    if (!can('exportData')) return { ok: false, error: 'Permission denied.' };
+    if (!can('exportData')) return { ok: false, error: L('Permission denied.', 'अनुमति अस्वीकृत।') };
     const rows = state.vehicles.filter((v) => v.department === department);
-    if (!rows.length) return { ok: false, error: `No vehicles registered under ${department}.` };
+    if (!rows.length) return { ok: false, error: L(`No vehicles registered under ${department}.`, `${tDept(department)} में कोई वाहन पंजीकृत नहीं है।`) };
     global.MTReports.downloadFleetRtcCsv(rows);
     addAudit('Department RTC/CSV Export', `Exported ${rows.length} ${department} vehicles to RTC/CSV.`);
     return { ok: true, count: rows.length, department };
   }
 
   async function exportDepartmentPDF(department) {
-    if (!can('exportData')) return { ok: false, error: 'Permission denied.' };
+    if (!can('exportData')) return { ok: false, error: L('Permission denied.', 'अनुमति अस्वीकृत।') };
     const rows = state.vehicles.filter((v) => v.department === department);
-    if (!rows.length) return { ok: false, error: `No vehicles registered under ${department}.` };
+    if (!rows.length) return { ok: false, error: L(`No vehicles registered under ${department}.`, `${tDept(department)} में कोई वाहन पंजीकृत नहीं है।`) };
     const scopedKpis = getKPIs();
     const scopedMatrix = {};
     DEPARTMENTS.forEach((d) => {
@@ -1427,17 +1432,17 @@
       addAudit('Department PDF Export', `Generated official PDF Fleet Report for ${department} (${rows.length} vehicles).`);
       return { ok: true, count: rows.length, department };
     } catch (err) {
-      return { ok: false, error: (err && err.message) || `Failed to generate ${department} PDF.` };
+      return { ok: false, error: (err && err.message) || L(`Failed to generate ${department} PDF.`, `${tDept(department)} PDF तैयार करने में विफल।`) };
     }
   }
 
   function exportFilteredCSV(scope = 'filtered') {
     if (!can('exportData')) {
-      return { ok: false, error: 'Permission denied.' };
+      return { ok: false, error: L('Permission denied.', 'अनुमति अस्वीकृत।') };
     }
     const rows = scope === 'all' ? state.vehicles.slice() : getFilteredVehicles();
     if (!rows.length) {
-      return { ok: false, error: 'No vehicles available to export.' };
+      return { ok: false, error: L('No vehicles available to export.', 'एक्सपोर्ट के लिए कोई वाहन उपलब्ध नहीं है।') };
     }
     global.MTReports.downloadFleetRtcCsv(rows);
     addAudit('RTC/CSV Export', `Exported ${rows.length} fleet records to structured RTC/Excel CSV register.`);
@@ -1446,65 +1451,65 @@
 
   async function exportFleetPDF(scope = 'filtered') {
     if (!can('exportData')) {
-      return { ok: false, error: 'Permission denied.' };
+      return { ok: false, error: L('Permission denied.', 'अनुमति अस्वीकृत।') };
     }
     const rows = scope === 'all' ? state.vehicles.slice() : getFilteredVehicles();
     if (!rows.length) {
-      return { ok: false, error: 'No vehicles available to export.' };
+      return { ok: false, error: L('No vehicles available to export.', 'एक्सपोर्ट के लिए कोई वाहन उपलब्ध नहीं है।') };
     }
     try {
       await global.MTReports.downloadFleetPdfReport(rows, getKPIs(), getDeptMatrix());
       addAudit('Fleet PDF Export', `Generated official PDF Fleet Audit Report covering ${rows.length} vehicles.`);
       return { ok: true, count: rows.length };
     } catch (err) {
-      return { ok: false, error: (err && err.message) || 'Failed to generate Fleet PDF.' };
+      return { ok: false, error: (err && err.message) || L('Failed to generate Fleet PDF.', 'फ्लीट PDF तैयार करने में विफल।') };
     }
   }
 
   async function exportVehiclePDF(id) {
-    if (!can('exportData')) return { ok: false, error: 'Permission denied.' };
+    if (!can('exportData')) return { ok: false, error: L('Permission denied.', 'अनुमति अस्वीकृत।') };
     const v = getVehicleById(id);
-    if (!v) return { ok: false, error: 'Vehicle not found.' };
+    if (!v) return { ok: false, error: L('Vehicle not found.', 'वाहन नहीं मिला।') };
     try {
       await global.MTReports.downloadVehiclePdfReport(v);
       addAudit('Vehicle PDF Report', `Downloaded official Vehicle History & Maintenance PDF Report for ${v.regNo}.`);
       return { ok: true, vehicle: v };
     } catch (err) {
-      return { ok: false, error: (err && err.message) || 'Failed to generate Vehicle PDF.' };
+      return { ok: false, error: (err && err.message) || L('Failed to generate Vehicle PDF.', 'वाहन PDF तैयार करने में विफल।') };
     }
   }
 
   function exportVehicleCSV(id) {
-    if (!can('exportData')) return { ok: false, error: 'Permission denied.' };
+    if (!can('exportData')) return { ok: false, error: L('Permission denied.', 'अनुमति अस्वीकृत।') };
     const v = getVehicleById(id);
-    if (!v) return { ok: false, error: 'Vehicle not found.' };
+    if (!v) return { ok: false, error: L('Vehicle not found.', 'वाहन नहीं मिला।') };
     global.MTReports.downloadVehicleRtcCsv(v);
     addAudit('Vehicle RTC/CSV Export', `Downloaded structured RTC/Excel CSV record for ${v.regNo}.`);
     return { ok: true, vehicle: v };
   }
 
   function exportComplianceCSV(items) {
-    if (!can('exportData')) return { ok: false, error: 'Permission denied.' };
+    if (!can('exportData')) return { ok: false, error: L('Permission denied.', 'अनुमति अस्वीकृत।') };
     const list = Array.isArray(items) ? items : getComplianceReminders().items;
-    if (!list.length) return { ok: false, error: 'No compliance alerts to export.' };
+    if (!list.length) return { ok: false, error: L('No compliance alerts to export.', 'एक्सपोर्ट के लिए कोई दस्तावेज़ अलर्ट नहीं है।') };
     global.MTReports.downloadComplianceAlertsCsv(list);
     addAudit('Compliance CSV Export', `Exported ${list.length} compliance alerts to CSV.`);
     return { ok: true, count: list.length };
   }
 
   function exportFuelCSV(items) {
-    if (!can('exportData')) return { ok: false, error: 'Permission denied.' };
+    if (!can('exportData')) return { ok: false, error: L('Permission denied.', 'अनुमति अस्वीकृत।') };
     const list = Array.isArray(items) ? items : [];
-    if (!list.length) return { ok: false, error: 'No fuel log entries to export.' };
+    if (!list.length) return { ok: false, error: L('No fuel log entries to export.', 'एक्सपोर्ट के लिए कोई ईंधन लॉग एंट्री नहीं है।') };
     global.MTReports.downloadFuelLedgerCsv(list);
     addAudit('Fuel Ledger CSV Export', `Exported ${list.length} fuel logbook entries to CSV.`);
     return { ok: true, count: list.length };
   }
 
   function exportAuditCSV(items) {
-    if (!can('viewAudit')) return { ok: false, error: 'Permission denied.' };
+    if (!can('viewAudit')) return { ok: false, error: L('Permission denied.', 'अनुमति अस्वीकृत।') };
     const list = Array.isArray(items) ? items : state.auditLogs;
-    if (!list.length) return { ok: false, error: 'No audit log entries to export.' };
+    if (!list.length) return { ok: false, error: L('No audit log entries to export.', 'एक्सपोर्ट के लिए कोई ऑडिट लॉग एंट्री नहीं है।') };
     global.MTReports.downloadAuditLogCsv(list);
     return { ok: true, count: list.length };
   }

@@ -3,14 +3,23 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://ywtugcrijhxmoiegvzrw.supabase.co; connect-src 'self' data: blob: https://ywtugcrijhxmoiegvzrw.supabase.co wss://ywtugcrijhxmoiegvzrw.supabase.co; frame-src 'self' data: blob: https://ywtugcrijhxmoiegvzrw.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://ywtugcrijhxmoiegvzrw.supabase.co; connect-src 'self' data: blob: https://ywtugcrijhxmoiegvzrw.supabase.co wss://ywtugcrijhxmoiegvzrw.supabase.co; frame-src 'self' data: blob: https://ywtugcrijhxmoiegvzrw.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self';" />
   <title>Ayodhya Police MT Branch — Digital Fleet Management System (mt.ayodhyapolice.in)</title>
   <link rel="icon" type="image/png" href="assets/up-police-logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;500;600;700;800&display=swap" />
   <link rel="stylesheet" href="styles/theme.css" />
 </head>
 <body>
   <!-- ==================== MINIMAL CENTERED LOGIN VIEW ==================== -->
   <div id="login-view" class="login-shell">
+    <div class="login-lang-bar">
+      <div id="login-lang-toggle" class="lang-toggle-pill" role="group" aria-label="Language Switcher">
+        <button type="button" class="lang-pill-opt" data-set-lang="hi" aria-pressed="false">&#2361;&#2367;&#2306;&#2342;&#2368;</button>
+        <button type="button" class="lang-pill-opt active" data-set-lang="en" aria-pressed="true">EN</button>
+      </div>
+    </div>
     <main class="login-main-centered">
       <div class="login-card-minimal">
         <div class="login-card-emblem">
@@ -164,6 +173,10 @@
         </div>
 
         <div class="topbar-right">
+          <div id="topbar-lang-toggle" class="lang-toggle-pill" role="group" aria-label="Language Switcher">
+            <button type="button" class="lang-pill-opt" data-set-lang="hi" aria-pressed="false">&#2361;&#2367;&#2306;&#2342;&#2368;</button>
+            <button type="button" class="lang-pill-opt active" data-set-lang="en" aria-pressed="true">EN</button>
+          </div>
           <button type="button" id="topbar-user-chip" class="topbar-user-chip" title="Account & Change Password">
             <span id="user-avatar-initials" class="user-avatar-sm">SA</span>
             <div class="topbar-user-text">
@@ -212,6 +225,7 @@
 
   <!-- Ordered Classic Scripts (Compatible with both file:// and http(s)://) -->
   <script defer src="js/env.js"></script>
+  <script defer src="js/i18n.js"></script>
   <script defer src="js/supabase-client.js"></script>
   <script defer src="js/data.js"></script>
   <script defer src="js/reports.js"></script>
