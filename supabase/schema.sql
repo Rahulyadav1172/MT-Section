@@ -297,7 +297,7 @@ DECLARE
   v_uid UUID := gen_random_uuid();
   v_row public.user_roles;
 BEGIN
-  IF auth.uid() IS NULL OR public.get_my_role() <> 'super_admin' THEN
+  IF auth.uid() IS NULL OR public.get_my_role() IS DISTINCT FROM 'super_admin' THEN
     RAISE EXCEPTION 'Permission denied: Only Super Admin can create officer accounts.';
   END IF;
   IF v_name = '' THEN
@@ -398,7 +398,7 @@ AS $$
 DECLARE
   v_deleted INTEGER := 0;
 BEGIN
-  IF auth.uid() IS NULL OR public.get_my_role() <> 'super_admin' THEN
+  IF auth.uid() IS NULL OR public.get_my_role() IS DISTINCT FROM 'super_admin' THEN
     RAISE EXCEPTION 'Permission denied: Only Super Admin can clear demo fleet data.';
   END IF;
 
@@ -573,10 +573,14 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 BEGIN
-  IF auth.uid() IS NOT NULL AND public.get_my_role() <> 'super_admin' THEN
+  IF auth.uid() IS NOT NULL AND public.get_my_role() IS DISTINCT FROM 'super_admin' THEN
+    NEW.id := OLD.id;
     NEW.created_by := OLD.created_by;
-    IF jsonb_array_length(COALESCE(OLD.transfer_history, '[]'::jsonb)) > 0
-       AND jsonb_array_length(COALESCE(NEW.transfer_history, '[]'::jsonb)) = 0 THEN
+    NEW.created_at := OLD.created_at;
+    IF NEW.transfer_history IS NULL
+       OR jsonb_typeof(NEW.transfer_history) <> 'array'
+       OR (jsonb_array_length(COALESCE(OLD.transfer_history, '[]'::jsonb)) > 0
+           AND jsonb_array_length(NEW.transfer_history) < LEAST(25, jsonb_array_length(OLD.transfer_history))) THEN
       NEW.transfer_history := OLD.transfer_history;
     END IF;
   END IF;
@@ -596,7 +600,8 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 BEGIN
-  IF auth.uid() IS NOT NULL AND public.get_my_role() <> 'super_admin' THEN
+  IF auth.uid() IS NOT NULL AND public.get_my_role() IS DISTINCT FROM 'super_admin' THEN
+    NEW.id := OLD.id;
     NEW.vehicle_id := OLD.vehicle_id;
     NEW.service_date := OLD.service_date;
     NEW.workshop := OLD.workshop;
@@ -607,6 +612,7 @@ BEGIN
     NEW.bill_url := OLD.bill_url;
     NEW.bill_name := OLD.bill_name;
     NEW.logged_by := OLD.logged_by;
+    NEW.created_at := OLD.created_at;
   END IF;
   RETURN NEW;
 END;
@@ -747,8 +753,8 @@ DROP POLICY IF EXISTS "Authenticated MT update vehicle-photos and repair-bills" 
 CREATE POLICY "Authenticated MT update vehicle-photos and repair-bills" ON storage.objects
   FOR UPDATE TO authenticated
   USING (
-    bucket_id IN ('vehicle-photos', 'repair-bills')
-    AND public.get_my_role() IN ('super_admin', 'admin')
+    (bucket_id = 'vehicle-photos' AND public.get_my_role() IN ('super_admin', 'admin'))
+    OR (bucket_id = 'repair-bills' AND public.get_my_role() = 'super_admin')
   );
 
 DROP POLICY IF EXISTS "Super Admin and Admin delete storage objects" ON storage.objects;

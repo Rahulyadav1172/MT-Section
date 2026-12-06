@@ -64,97 +64,6 @@
     return null;
   }
 
-  // Exact allocation matrix totaling 222 vehicles:
-  // Civil Police: 16 + 38 + 14 + 42 = 110
-  // Traffic Police: 4 + 10 + 6 + 16 = 36
-  // UP 112 (PRV): 2 + 44 + 4 + 26 = 76
-  // Total = 222
-  const FLEET_BLUEPRINT = [
-    { dept: 'Civil Police', type: 'Heavy', count: 16 },
-    { dept: 'Civil Police', type: 'Medium', count: 38 },
-    { dept: 'Civil Police', type: 'Light (Small)', count: 14 },
-    { dept: 'Civil Police', type: 'Two-Wheeler (Motorcycle)', count: 42 },
-
-    { dept: 'Traffic Police', type: 'Heavy', count: 4 },
-    { dept: 'Traffic Police', type: 'Medium', count: 10 },
-    { dept: 'Traffic Police', type: 'Light (Small)', count: 6 },
-    { dept: 'Traffic Police', type: 'Two-Wheeler (Motorcycle)', count: 16 },
-
-    { dept: 'UP 112 (PRV)', type: 'Heavy', count: 2 },
-    { dept: 'UP 112 (PRV)', type: 'Medium', count: 44 },
-    { dept: 'UP 112 (PRV)', type: 'Light (Small)', count: 4 },
-    { dept: 'UP 112 (PRV)', type: 'Two-Wheeler (Motorcycle)', count: 26 }
-  ];
-
-  const MODEL_CATALOG = {
-    'Civil Police': {
-      'Heavy': [
-        { make: 'Tata', model: 'LPO 1613 Troop Carrier Bus', fuel: 'Diesel', seats: '42', cc: '5675 cc' },
-        { make: 'Ashok Leyland', model: 'Viking Prisoner Van', fuel: 'Diesel', seats: '32', cc: '5759 cc' },
-        { make: 'Force', model: 'Vajra Riot Control Vehicle', fuel: 'Diesel', seats: '14', cc: '2596 cc' },
-        { make: 'Tata', model: 'SFC 709E Logistics Truck', fuel: 'Diesel', seats: '3+18', cc: '3783 cc' }
-      ],
-      'Medium': [
-        { make: 'Mahindra', model: 'Bolero B6 Thana Mobile', fuel: 'Diesel', seats: '7', cc: '1493 cc' },
-        { make: 'Mahindra', model: 'Scorpio-N Z4 Escort SUV', fuel: 'Diesel', seats: '7', cc: '2184 cc' },
-        { make: 'Tata', model: 'Safari Storme CO Patrol', fuel: 'Diesel', seats: '7', cc: '2179 cc' },
-        { make: 'Mahindra', model: 'TUV300 Plus QRT', fuel: 'Diesel', seats: '9', cc: '2179 cc' }
-      ],
-      'Light (Small)': [
-        { make: 'Maruti Suzuki', model: 'Ciaz Staff Sedan', fuel: 'Petrol', seats: '5', cc: '1462 cc' },
-        { make: 'Maruti Suzuki', model: 'Swift Dzire Gazetted Car', fuel: 'Petrol', seats: '5', cc: '1197 cc' },
-        { make: 'Maruti Suzuki', model: 'Eeco Utility Van', fuel: 'Petrol', seats: '7', cc: '1197 cc' },
-        { make: 'Maruti Suzuki', model: 'Gypsy King Field 4x4', fuel: 'Petrol', seats: '8', cc: '1298 cc' }
-      ],
-      'Two-Wheeler (Motorcycle)': [
-        { make: 'TVS', model: 'Apache RTR 160 Chetak', fuel: 'Petrol', seats: '2', cc: '159.7 cc' },
-        { make: 'Bajaj', model: 'Pulsar 150 Beat Patrol', fuel: 'Petrol', seats: '2', cc: '149.5 cc' },
-        { make: 'Hero', model: 'Splendor+ Thana Dak Bike', fuel: 'Petrol', seats: '2', cc: '97.2 cc' },
-        { make: 'Royal Enfield', model: 'Classic 350 Escort', fuel: 'Petrol', seats: '2', cc: '349 cc' }
-      ]
-    },
-    'Traffic Police': {
-      'Heavy': [
-        { make: 'Tata', model: 'LPT 1618 Hydraulic Recovery Crane', fuel: 'Diesel', seats: '3', cc: '5883 cc' },
-        { make: 'Ashok Leyland', model: 'Ecomet Heavy Towing Truck', fuel: 'Diesel', seats: '3', cc: '3839 cc' }
-      ],
-      'Medium': [
-        { make: 'Toyota', model: 'Innova Crysta Traffic Interceptor', fuel: 'Diesel', seats: '7', cc: '2393 cc' },
-        { make: 'Mahindra', model: 'Scorpio Traffic Radar Van', fuel: 'Diesel', seats: '7', cc: '2184 cc' },
-        { make: 'Maruti Suzuki', model: 'Ertiga Highway Patrol', fuel: 'Petrol', seats: '7', cc: '1462 cc' }
-      ],
-      'Light (Small)': [
-        { make: 'Maruti Suzuki', model: 'Baleno Traffic Enforcement', fuel: 'Petrol', seats: '5', cc: '1197 cc' },
-        { make: 'Tata', model: 'Tigor Sedan City Traffic', fuel: 'Petrol', seats: '5', cc: '1199 cc' },
-        { make: 'Maruti Suzuki', model: 'WagonR Booth Patrol', fuel: 'Petrol', seats: '5', cc: '998 cc' }
-      ],
-      'Two-Wheeler (Motorcycle)': [
-        { make: 'Royal Enfield', model: 'Bullet 350 Traffic Pilot', fuel: 'Petrol', seats: '2', cc: '349 cc' },
-        { make: 'TVS', model: 'Apache RTR 180 Traffic Hawk', fuel: 'Petrol', seats: '2', cc: '177.4 cc' },
-        { make: 'Bajaj', model: 'Avenger 220 Cruise Escort', fuel: 'Petrol', seats: '2', cc: '220 cc' }
-      ]
-    },
-    'UP 112 (PRV)': {
-      'Heavy': [
-        { make: 'Force', model: 'Traveller Mobile Command Center', fuel: 'Diesel', seats: '12', cc: '2596 cc' },
-        { make: 'Tata', model: 'Winger Emergency Response Unit', fuel: 'Diesel', seats: '10', cc: '2179 cc' }
-      ],
-      'Medium': [
-        { make: 'Mahindra', model: 'Scorpio Classic UP-112 PRV', fuel: 'Diesel', seats: '7', cc: '2184 cc' },
-        { make: 'Toyota', model: 'Innova UP-112 PRV', fuel: 'Diesel', seats: '7', cc: '2393 cc' },
-        { make: 'Mahindra', model: 'Bolero Neo UP-112 PRV', fuel: 'Diesel', seats: '7', cc: '1493 cc' }
-      ],
-      'Light (Small)': [
-        { make: 'Maruti Suzuki', model: 'Celerio Urban PRV Lite', fuel: 'Petrol', seats: '5', cc: '998 cc' },
-        { make: 'Tata', model: 'Tiago Narrow-Lane PRV', fuel: 'Petrol', seats: '5', cc: '1199 cc' }
-      ],
-      'Two-Wheeler (Motorcycle)': [
-        { make: 'TVS', model: 'Apache RTR 160 PRV-2W', fuel: 'Petrol', seats: '2', cc: '159.7 cc' },
-        { make: 'Bajaj', model: 'Pulsar NS160 PRV-2W', fuel: 'Petrol', seats: '2', cc: '160.3 cc' }
-      ]
-    }
-  };
-
   const UNITS = {
     'Civil Police': [
       'PS Kotwali Nagar',
@@ -442,7 +351,6 @@
     ROLES,
     normalizeRoleId,
     UNITS,
-    MODEL_CATALOG,
     evaluateVehicleDocs,
     evaluateMileage,
     evaluateFuelEntry,

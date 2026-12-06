@@ -231,7 +231,13 @@
       // Deterministic spiral spread around unit anchor to avoid marker overlaps
       const angle = ((idx * 137.5) % 360) * (Math.PI / 180);
       const radius = v.status === 'Active' ? 0.005 + ((idx % 9) * 0.0028) : 0.004 + ((idx % 7) * 0.0018);
-      const hasDbCoords = v.gps && Number.isFinite(v.gps.lat) && Number.isFinite(v.gps.lng);
+      const isDefaultDbCoord =
+        v.gps &&
+        Math.abs(Number(v.gps.lat) - 26.7745) < 0.00001 &&
+        Math.abs(Number(v.gps.lng) - 82.1422) < 0.00001 &&
+        Number(v.gps.speedKmh) === 0 &&
+        String(v.gps.gpsStatus || 'Stopped') === 'Stopped';
+      const hasDbCoords = Boolean(v.gps && Number.isFinite(v.gps.lat) && Number.isFinite(v.gps.lng) && !isDefaultDbCoord);
       const pos = hasDbCoords
         ? clampLatLng(v.gps.lat, v.gps.lng)
         : clampLatLng(base.lat + Math.sin(angle) * radius, base.lng + Math.cos(angle) * radius * 1.15);

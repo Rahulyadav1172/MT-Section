@@ -7,7 +7,6 @@
   'use strict';
 
   const { DEPARTMENTS, VEHICLE_TYPES, FUEL_TYPES, UNITS, ROLES, evaluateVehicleDocs, evaluateMileage, getISTDateISO, addDaysISO } = global.MTData;
-  const { renderVehicleSVG } = global.MTIllustrations;
   const store = global.MTStore;
   const ui = global.MTUI;
   const { escapeHTML, formatNumber, deptClass, statusClass } = ui;
@@ -616,6 +615,9 @@
 
   function renderVehicleFormPage(vehicleId = null) {
     const isEdit = Boolean(vehicleId);
+    if (isEdit && store.state.syncStatus && store.state.syncStatus.syncing && store.state.vehicles.length === 0) {
+      return renderSyncSkeletonHTML('Loading Vehicle Details...', 'Syncing vehicle record before opening editor.');
+    }
     if (isEdit && !store.getVehicleById(vehicleId)) {
       return `
         <div class="page-card" style="text-align:center;padding:42px;">

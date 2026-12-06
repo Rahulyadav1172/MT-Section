@@ -3379,6 +3379,14 @@ button, input, select, textarea {
   .topbar-user-text {
     display: none;
   }
+  .gps-popup-card {
+    left: 50% !important;
+    top: auto !important;
+    bottom: 10px !important;
+    transform: translateX(-50%) !important;
+    width: calc(100% - 20px);
+    max-width: 340px;
+  }
 }
 
 /* ==================== PRINTABLE DUTY SLIP, JOB CARD & DOSSIER ==================== */

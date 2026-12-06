@@ -6,7 +6,6 @@
   'use strict';
 
   const { evaluateVehicleDocs, evaluateMileage, formatDaysLeftBadge, getISTDateISO, addDaysISO } = global.MTData;
-  const { renderVehicleSVG } = global.MTIllustrations;
   const store = global.MTStore;
 
   const PHOTO_CATEGORIES = [
@@ -737,12 +736,21 @@
     });
   }
 
-  function openAttachmentViewer(vehicleId, jobId, kind) {
+  async function openAttachmentViewer(vehicleId, jobId, kind) {
     const v = store.getVehicleById(vehicleId);
     if (!v) return;
     const job = (v.maintenanceHistory || []).find((j) => j.id === jobId);
     if (!job || !job[kind]) return;
     const file = job[kind];
+    if (
+      file.dataUrl &&
+      !String(file.dataUrl).startsWith('data:') &&
+      !String(file.dataUrl).startsWith('blob:') &&
+      global.MTSupabase &&
+      global.MTSupabase.refreshSignedUrl
+    ) {
+      file.dataUrl = await global.MTSupabase.refreshSignedUrl(file.dataUrl);
+    }
     const isPDF = (file.type || '').includes('pdf') || (file.name || '').toLowerCase().endsWith('.pdf');
     const safeUrl = isSafeMediaUrl(file.dataUrl, isPDF) ? file.dataUrl : '';
     openModal({

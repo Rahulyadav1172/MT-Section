@@ -127,7 +127,11 @@
     notify();
     try {
       const session = sb.getSession();
-      if (session && session.user && session.user.id && sb.fetchMyUserRole) {
+      if (!session || !session.user || !session.user.id) {
+        logout();
+        return { ok: false, error: 'Invalid session identity. Please sign in again.' };
+      }
+      if (sb.fetchMyUserRole) {
         const liveRoleRow = await sb.fetchMyUserRole(session.user.id);
         const liveRoleId = normalizeRoleId(liveRoleRow && liveRoleRow.role);
         if (!liveRoleRow || !liveRoleId || !ROLES[liveRoleId]) {
@@ -541,7 +545,11 @@
         return a.regNo.localeCompare(b.regNo);
       }
       if (state.sortBy === 'alerts_first') {
-        return evaluateVehicleDocs(a).minDays - evaluateVehicleDocs(b).minDays;
+        const ma = evaluateVehicleDocs(a).minDays;
+        const mb = evaluateVehicleDocs(b).minDays;
+        const safeA = Number.isFinite(ma) ? ma : 99999;
+        const safeB = Number.isFinite(mb) ? mb : 99999;
+        return safeA - safeB;
       }
       if (state.sortBy === 'maintenance_first') {
         const rank = (s) => (s === 'Under Maintenance' ? 0 : s === 'Reserve' ? 1 : 2);
@@ -557,38 +565,6 @@
     });
 
     return sorted;
-  }
-
-  function getFacetCounts() {
-    const counts = {
-      departments: { all: state.vehicles.length },
-      vehicleTypes: { all: state.vehicles.length },
-      statuses: { all: state.vehicles.length, Active: 0, 'Under Maintenance': 0, Reserve: 0 },
-      docHealth: { all: state.vehicles.length, alert: 0, expired: 0, expiring: 0, valid: 0 },
-      fuelPerf: { all: state.vehicles.length, poor: 0, healthy: 0 },
-      fuels: {}
-    };
-
-    DEPARTMENTS.forEach((d) => (counts.departments[d] = 0));
-    VEHICLE_TYPES.forEach((t) => (counts.vehicleTypes[t] = 0));
-
-    state.vehicles.forEach((v) => {
-      if (counts.departments[v.department] !== undefined) counts.departments[v.department] += 1;
-      if (counts.vehicleTypes[v.vehicleType] !== undefined) counts.vehicleTypes[v.vehicleType] += 1;
-      if (counts.statuses[v.status] !== undefined) counts.statuses[v.status] += 1;
-
-      const evalDocs = evaluateVehicleDocs(v);
-      if (evalDocs.hasAlert) counts.docHealth.alert += 1;
-      counts.docHealth[evalDocs.overallHealth] += 1;
-
-      const mil = evaluateMileage(v);
-      if (mil.isPoorPerforming) counts.fuelPerf.poor += 1;
-      else counts.fuelPerf.healthy += 1;
-
-      counts.fuels[v.fuelType] = (counts.fuels[v.fuelType] || 0) + 1;
-    });
-
-    return counts;
   }
 
   // ==================== MUTATIONS (RBAC GUARDED) ====================
@@ -1431,8 +1407,23 @@
     if (!can('exportData')) return { ok: false, error: 'Permission denied.' };
     const rows = state.vehicles.filter((v) => v.department === department);
     if (!rows.length) return { ok: false, error: `No vehicles registered under ${department}.` };
+    const scopedKpis = getKPIs();
+    const scopedMatrix = {};
+    DEPARTMENTS.forEach((d) => {
+      scopedMatrix[d] = { total: 0, active: 0, maintenance: 0, types: {} };
+      VEHICLE_TYPES.forEach((t) => (scopedMatrix[d].types[t] = 0));
+    });
+    rows.forEach((v) => {
+      if (!scopedMatrix[v.department]) return;
+      scopedMatrix[v.department].total += 1;
+      if (v.status === 'Active') scopedMatrix[v.department].active += 1;
+      if (v.status === 'Under Maintenance') scopedMatrix[v.department].maintenance += 1;
+      if (scopedMatrix[v.department].types[v.vehicleType] !== undefined) {
+        scopedMatrix[v.department].types[v.vehicleType] += 1;
+      }
+    });
     try {
-      await global.MTReports.downloadFleetPdfReport(rows, getKPIs(), getDeptMatrix());
+      await global.MTReports.downloadFleetPdfReport(rows, scopedKpis, scopedMatrix);
       addAudit('Department PDF Export', `Generated official PDF Fleet Report for ${department} (${rows.length} vehicles).`);
       return { ok: true, count: rows.length, department };
     } catch (err) {
@@ -1543,7 +1534,6 @@
     getKPIs,
     getDeptMatrix,
     getFilteredVehicles,
-    getFacetCounts,
     getVehicleById,
     addVehicle,
     updateVehicle,

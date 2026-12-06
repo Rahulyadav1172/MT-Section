@@ -179,7 +179,7 @@
     if (!item) return '';
     const { vehicle: v, gps: g } = item;
     const pos = (posMap && posMap.get(v.id)) || latLngToXY(g.lat, g.lng);
-    const leftPct = Math.min(88, Math.max(12, (pos.x / MAP_WIDTH) * 100));
+    const leftPct = Math.min(82, Math.max(18, (pos.x / MAP_WIDTH) * 100));
     const topPct = Math.min(92, Math.max(8, (pos.y / MAP_HEIGHT) * 100));
     const flipBelow = topPct < 36;
     const invScale = Number((1 / Math.max(0.5, gpsUIState.zoom || 1)).toFixed(3));
@@ -278,6 +278,19 @@
     if (!container) return;
 
     const vehicles = store.state.vehicles;
+    if (store.state.syncStatus && store.state.syncStatus.syncing && vehicles.length === 0 && !document.getElementById('gps-markers-layer')) {
+      container.innerHTML = `
+        <div class="page-card" style="padding:28px 24px;" aria-busy="true">
+          <div style="font-size:1rem;font-weight:800;color:#0b1f3a;margin-bottom:4px;">Loading Live GPS Tracking...</div>
+          <p style="margin:0 0 18px;font-size:0.84rem;color:#475569;">Syncing district fleet coordinates and GPS unit list.</p>
+          <div class="skeleton-grid">
+            <div class="skeleton-card"><div class="skeleton-line w-40"></div><div class="skeleton-line w-80"></div></div>
+            <div class="skeleton-card"><div class="skeleton-line w-40"></div><div class="skeleton-line w-80"></div></div>
+          </div>
+        </div>
+      `;
+      return;
+    }
     gpsService.initTelemetry(vehicles);
     const stats = gpsService.getGpsStats(vehicles);
     const liveList = gpsService.getLiveVehicles(vehicles, {
