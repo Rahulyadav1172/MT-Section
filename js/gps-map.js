@@ -190,7 +190,10 @@
     const panY = gpsUIState.panY || 0;
     const vpLeftPct = Number((50 + (pxPct - 50) * zoom).toFixed(3));
     const vpTopPct = Number((50 + (pyPct - 50) * zoom).toFixed(3));
-    const flipBelow = vpTopPct < 38;
+    const vpEl = document.getElementById('gps-map-viewport');
+    const vpHeight = (vpEl && vpEl.clientHeight) || 420;
+    const effTopPct = vpTopPct + (panY / Math.max(200, vpHeight)) * 100;
+    const flipBelow = effTopPct < 38;
     const tx = flipBelow ? 'translate(-50%, 14px)' : 'translate(-50%, -108%)';
 
     return `
@@ -209,9 +212,9 @@
           </div>
           <div class="gps-popup-grid">
             <div><span>${escapeHTML(L('Department', 'विभाग'))}</span><strong>${escapeHTML(tDept(v.department))}</strong></div>
-            <div><span>${escapeHTML(L('Current Speed', 'वर्तमान गति'))}</span><strong>${g.speedKmh} km/h</strong></div>
+            <div><span>${escapeHTML(L('Current Speed', 'वर्तमान गति'))}</span><strong>${g.speedKmh} ${escapeHTML(L('km/h', 'किमी/घं.'))}</strong></div>
             <div><span>${escapeHTML(L('Driver Name', 'चालक नाम'))}</span><strong>${escapeHTML(v.driverName)}</strong></div>
-            <div><span>${escapeHTML(L('Driver Mobile', 'चालक मोबाइल'))}</span><strong>${escapeHTML(v.driverMobile || 'N/A')}</strong></div>
+            <div><span>${escapeHTML(L('Driver Mobile', 'चालक मोबाइल'))}</span><strong>${escapeHTML(v.driverMobile || L('N/A', 'उपलब्ध नहीं'))}</strong></div>
             <div style="grid-column:span 2;"><span>${escapeHTML(L('Live Location Coordinates', 'लाइव लोकेशन निर्देशांक'))}</span><strong style="font-family:var(--font-mono);font-size:0.77rem;">${g.lat.toFixed(5)}° N, ${g.lng.toFixed(5)}° E</strong></div>
             <div style="grid-column:span 2;"><span>${escapeHTML(L('Unit / Nearest Sector', 'तैनाती / निकटतम क्षेत्र'))}</span><strong>${escapeHTML(v.unit)} (${escapeHTML(g.landmark)})</strong></div>
           </div>
@@ -234,7 +237,7 @@
           <button type="button" class="gps-unit-row ${isSel ? 'active' : ''}" data-gps-select="${escapeHTML(v.id)}">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
               <strong style="font-family:var(--font-mono);font-size:0.8rem;">${escapeHTML(v.regNo)}</strong>
-              <span class="gps-status-pill ${statusBadgeClass(g.gpsStatus)}">${escapeHTML(tGpsStatus(g.gpsStatus))} • ${g.speedKmh} km/h</span>
+              <span class="gps-status-pill ${statusBadgeClass(g.gpsStatus)}">${escapeHTML(tGpsStatus(g.gpsStatus))} • ${g.speedKmh} ${escapeHTML(L('km/h', 'किमी/घं.'))}</span>
             </div>
             <div style="font-size:0.74rem;color:#334155;margin-top:2px;">${escapeHTML(tDept(v.department))} • ${escapeHTML(v.driverName)}</div>
             <div style="font-size:0.71rem;color:#64748b;">${escapeHTML(v.unit)} • ${g.lat.toFixed(4)}, ${g.lng.toFixed(4)}</div>
@@ -257,7 +260,7 @@
             class="gps-marker ${deptColorClass(v.department)} ${g.gpsStatus === 'Moving' ? 'is-moving' : g.gpsStatus === 'Idle' ? 'is-idle' : 'is-stopped'} ${isSel ? 'selected' : ''}"
             style="left:${leftPct}%;top:${topPct}%;"
             data-gps-select="${escapeHTML(v.id)}"
-            title="${escapeHTML(v.regNo)} (${escapeHTML(tDept(v.department))}) — ${g.speedKmh} km/h (${escapeHTML(tGpsStatus(g.gpsStatus))})"
+            title="${escapeHTML(v.regNo)} (${escapeHTML(tDept(v.department))}) — ${g.speedKmh} ${escapeHTML(L('km/h', 'किमी/घं.'))} (${escapeHTML(tGpsStatus(g.gpsStatus))})"
             aria-label="${escapeHTML(v.regNo)} ${escapeHTML(tDept(v.department))}"
           >
             <span class="marker-core"></span>
@@ -361,6 +364,7 @@
       const focusedInUnitList = focusedSelectId && activeEl.closest('#gps-unit-list');
       const focusedInMarkers = focusedSelectId && activeEl.closest('#gps-markers-layer');
       const focusedPopupClose = activeEl && activeEl.id === 'gps-popup-close';
+      const focusedPopupLink = activeEl && activeEl.tagName === 'A' && activeEl.closest && activeEl.closest('#gps-popup-slot');
 
       const prevScrollTop = existingListEl.scrollTop;
       existingListEl.innerHTML = renderUnitListHTML(liveList);
@@ -373,6 +377,9 @@
       if (focusedPopupClose) {
         const closeBtn = document.getElementById('gps-popup-close');
         if (closeBtn) closeBtn.focus();
+      } else if (focusedPopupLink) {
+        const profileLink = existingPopupSlot.querySelector('a[href]');
+        if (profileLink) profileLink.focus();
       } else if (focusedSelectId && (focusedInUnitList || focusedInMarkers)) {
         const scopeEl = focusedInUnitList ? existingListEl : existingMarkersLayer;
         const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(focusedSelectId) : focusedSelectId.replace(/"/g, '\\"');

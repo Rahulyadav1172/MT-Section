@@ -157,10 +157,24 @@
     return d.toISOString().slice(0, 10);
   }
 
+  function parseStrictISODateUTC(str) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(str || '').trim());
+    if (!m) return null;
+    const y = Number(m[1]);
+    const mon = Number(m[2]);
+    const day = Number(m[3]);
+    const d = new Date(Date.UTC(y, mon - 1, day));
+    if (d.getUTCFullYear() !== y || d.getUTCMonth() !== mon - 1 || d.getUTCDate() !== day) {
+      return null;
+    }
+    return d;
+  }
+
   function daysBetweenISO(targetISO, refDate) {
     if (!targetISO) return NaN;
-    const t = new Date(String(targetISO).slice(0, 10) + 'T00:00:00Z');
-    const r = new Date(getISTDateISO(refDate) + 'T00:00:00Z');
+    const t = parseStrictISODateUTC(targetISO);
+    const r = parseStrictISODateUTC(getISTDateISO(refDate));
+    if (!t || !r) return NaN;
     return Math.round((t - r) / (1000 * 60 * 60 * 24));
   }
 
@@ -276,38 +290,27 @@
         varianceLiters: Number(fuel.toFixed(1)),
         variancePct: 100,
         reconciliationStatus: 'Discrepancy',
-        reason: L(
-          'Odometer did not advance beyond previous reading (check logbook/meter).',
-          'ओडोमीटर पिछली रीडिंग से आगे नहीं बढ़ा (लॉगबुक/मीटर जांचें)।'
-        )
+        reason: 'Odometer did not advance beyond previous reading (check logbook/meter).'
       };
     }
 
     const efficiency = Number((distance / fuel).toFixed(2));
-    const expectedLiters = Number((distance / baseline).toFixed(1));
-    const varianceLiters = Number((fuel - expectedLiters).toFixed(1));
-    const variancePct = Number((((fuel - expectedLiters) / Math.max(0.1, expectedLiters)) * 100).toFixed(1));
+    const exactExpected = distance / baseline;
+    const expectedLiters = Number(exactExpected.toFixed(1));
+    const varianceLiters = Number((fuel - exactExpected).toFixed(1));
+    const variancePct = Number((((fuel - exactExpected) / Math.max(0.01, exactExpected)) * 100).toFixed(1));
 
     let reconciliationStatus = 'Verified';
-    let reason = L('Fuel issued aligns with distance traveled.', 'जारी ईंधन तय दूरी के अनुरूप है।');
+    let reason = 'Fuel issued aligns with distance traveled.';
     if (variancePct >= 28 || efficiency < baseline * 0.72) {
       reconciliationStatus = 'Discrepancy';
-      reason = L(
-        `Excess fuel issued (+${varianceLiters} L / ${variancePct}% above expected) — suspected misuse or leakage.`,
-        `अधिक ईंधन जारी (+${varianceLiters} L / अनुमान से ${variancePct}% अधिक) — दुरुपयोग या रिसाव की जांच करें।`
-      );
+      reason = `Excess fuel issued (+${varianceLiters} L / ${variancePct}% above expected) — suspected misuse or leakage.`;
     } else if (variancePct >= 15) {
       reconciliationStatus = 'Minor Variance';
-      reason = L(
-        `Fuel usage ${variancePct}% above baseline; monitor next trip.`,
-        `ईंधन खपत सामान्य स्तर से ${variancePct}% अधिक; अगली ड्यूटी पर निगरानी रखें।`
-      );
+      reason = `Fuel usage ${variancePct}% above baseline; monitor next trip.`;
     } else if (variancePct <= -40) {
       reconciliationStatus = 'Minor Variance';
-      reason = L(
-        `Fuel logged (${variancePct}% vs expected) is unusually low for distance traveled — verify top-up or odometer.`,
-        `दूरी की तुलना में दर्ज ईंधन (${variancePct}%) काफी कम है — टैंक टॉप-अप या ओडोमीटर जांचें।`
-      );
+      reason = `Fuel logged (${variancePct}% vs expected) is unusually low for distance traveled — verify top-up or odometer.`;
     }
 
     return {
@@ -319,6 +322,32 @@
       reconciliationStatus,
       reason
     };
+  }
+
+  function formatFuelReason(log) {
+    if (!log) return '';
+    const raw = String(log.reason || '');
+    const isHi = global.MTI18n && global.MTI18n.getLang && global.MTI18n.getLang() === 'hi';
+    if (!isHi) return raw;
+    if (raw.startsWith('Fuel issued aligns with distance traveled')) {
+      return 'जारी ईंधन तय दूरी के अनुरूप है।';
+    }
+    if (raw.startsWith('Odometer did not advance beyond previous reading')) {
+      return 'ओडोमीटर पिछली रीडिंग से आगे नहीं बढ़ा (लॉगबुक/मीटर जांचें)।';
+    }
+    const excessMatch = /^Excess fuel issued \(\+([0-9.-]+) L \/ ([0-9.-]+)% above expected\)/.exec(raw);
+    if (excessMatch) {
+      return `अधिक ईंधन जारी (+${excessMatch[1]} ली. / अनुमान से ${excessMatch[2]}% अधिक) — दुरुपयोग या रिसाव की जांच करें।`;
+    }
+    const aboveMatch = /^Fuel usage ([0-9.-]+)% above baseline/.exec(raw);
+    if (aboveMatch) {
+      return `ईंधन खपत सामान्य स्तर से ${aboveMatch[1]}% अधिक; अगली ड्यूटी पर निगरानी रखें।`;
+    }
+    const lowMatch = /^Fuel logged \(([0-9.-]+)% vs expected\)/.exec(raw);
+    if (lowMatch) {
+      return `दूरी की तुलना में दर्ज ईंधन (${lowMatch[1]}%) काफी कम है — टैंक टॉप-अप या ओडोमीटर जांचें।`;
+    }
+    return raw;
   }
 
   function evaluateMileage(vehicle) {
@@ -334,8 +363,14 @@
     const rawDropPct = original > 0 ? ((original - current) / original) * 100 : 0;
     const dropPct = Number(rawDropPct.toFixed(1));
     const minAcceptable = Number((original * (1 - thresholdPct / 100)).toFixed(1));
-    const isPoorPerforming = original > 0 && dropPct >= thresholdPct;
-    const unitLabel = 'km/L';
+    const isPoorPerforming = original > 0 && rawDropPct >= thresholdPct;
+    const unitLabel = L('km/L', 'किमी/ली.');
+    const varianceLabelEn =
+      dropPct > 0
+        ? `-${dropPct}% drop`
+        : dropPct < 0
+        ? `+${Math.abs(dropPct)}% better`
+        : '0% variance';
     const varianceLabel =
       dropPct > 0
         ? L(`-${dropPct}% drop`, `-${dropPct}% कम`)
@@ -351,7 +386,8 @@
       minAcceptable,
       isPoorPerforming,
       unitLabel,
-      varianceLabel
+      varianceLabel,
+      varianceLabelEn
     };
   }
 
@@ -375,6 +411,7 @@
     evaluateVehicleDocs,
     evaluateMileage,
     evaluateFuelEntry,
+    formatFuelReason,
     formatDaysLeftBadge,
     daysBetweenISO,
     getISTDateISO,

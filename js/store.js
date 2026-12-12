@@ -119,74 +119,102 @@
     }
   }
 
+  let syncSeq = 0;
+  let syncInFlight = null;
+  const photoUploadLocks = new Map();
+
   async function syncFromSupabase(filters = {}) {
     if (!sb || !sb.getSession()) {
       if (state.currentUser) logout();
       return { ok: false, error: L('Authentication required.', 'प्रमाणीकरण आवश्यक है।') };
     }
     const isUnfiltered = !filters || ((!filters.department || filters.department === 'all') && (!filters.vehicleType || filters.vehicleType === 'all') && (!filters.status || filters.status === 'all'));
+    if (isUnfiltered && syncInFlight) {
+      return syncInFlight;
+    }
+
+    const mySeq = ++syncSeq;
     state.syncStatus = { ...state.syncStatus, syncing: true, lastError: null };
     notify();
-    try {
-      const session = sb.getSession();
-      if (!session || !session.user || !session.user.id) {
-        logout();
-        return { ok: false, error: L('Invalid session identity. Please sign in again.', 'सत्र पहचान अमान्य है। कृपया पुनः साइन इन करें।') };
-      }
-      if (sb.fetchMyUserRole) {
-        const liveRoleRow = await sb.fetchMyUserRole(session.user.id);
-        const liveRoleId = normalizeRoleId(liveRoleRow && liveRoleRow.role);
-        if (!liveRoleRow || !liveRoleId || !ROLES[liveRoleId]) {
-          logout();
-          return { ok: false, error: L('Your officer role record is no longer active. Please contact Super Admin.', 'आपकी अधिकारी भूमिका सक्रिय नहीं है। कृपया सुपर एडमिन से संपर्क करें।') };
-        }
-        const refreshedUser = {
-          ...ROLES[liveRoleId],
-          officerName: liveRoleRow.officer_name || (state.currentUser && state.currentUser.officerName) || liveRoleRow.email,
-          badgeId: liveRoleRow.badge_id || (state.currentUser && state.currentUser.badgeId) || 'UPP-AUTH',
-          email: liveRoleRow.email || (state.currentUser && state.currentUser.email) || ''
-        };
-        state.currentUser = refreshedUser;
-        try {
-          localStorage.setItem(
-            SESSION_KEY,
-            JSON.stringify({
-              roleId: refreshedUser.id,
-              customOfficer: { officerName: refreshedUser.officerName, badgeId: refreshedUser.badgeId, email: refreshedUser.email }
-            })
-          );
-        } catch (_e) {}
-      }
 
-      const bundle = await sb.fetchFleetBundle({ ...(isUnfiltered ? filters : {}), includeAudit: can('viewAudit') });
-      if (Array.isArray(bundle.vehicles)) {
-        state.vehicles = bundle.vehicles;
-        state.auditLogs = can('viewAudit') && Array.isArray(bundle.auditLogs) ? bundle.auditLogs : [];
+    const runSync = (async () => {
+      try {
+        const session = sb.getSession();
+        if (!session || !session.user || !session.user.id) {
+          logout();
+          return { ok: false, error: L('Invalid session identity. Please sign in again.', 'सत्र पहचान अमान्य है। कृपया पुनः साइन इन करें।') };
+        }
+        if (sb.fetchMyUserRole) {
+          const liveRoleRow = await sb.fetchMyUserRole(session.user.id);
+          if (mySeq !== syncSeq) return { ok: true, count: state.vehicles.length, superseded: true };
+          const liveRoleId = normalizeRoleId(liveRoleRow && liveRoleRow.role);
+          if (!liveRoleRow || !liveRoleId || !ROLES[liveRoleId]) {
+            logout();
+            return { ok: false, error: L('Your officer role record is no longer active. Please contact Super Admin.', 'आपकी अधिकारी भूमिका सक्रिय नहीं है। कृपया सुपर एडमिन से संपर्क करें।') };
+          }
+          const refreshedUser = {
+            ...ROLES[liveRoleId],
+            officerName: liveRoleRow.officer_name || (state.currentUser && state.currentUser.officerName) || liveRoleRow.email,
+            badgeId: liveRoleRow.badge_id || (state.currentUser && state.currentUser.badgeId) || 'UPP-AUTH',
+            email: liveRoleRow.email || (state.currentUser && state.currentUser.email) || ''
+          };
+          state.currentUser = refreshedUser;
+          try {
+            localStorage.setItem(
+              SESSION_KEY,
+              JSON.stringify({
+                roleId: refreshedUser.id,
+                customOfficer: { officerName: refreshedUser.officerName, badgeId: refreshedUser.badgeId, email: refreshedUser.email }
+              })
+            );
+          } catch (_e) {}
+        }
+
+        const bundle = await sb.fetchFleetBundle({ ...(isUnfiltered ? {} : filters), includeAudit: can('viewAudit') });
+        if (mySeq !== syncSeq) {
+          return { ok: true, count: state.vehicles.length, superseded: true };
+        }
+        if (Array.isArray(bundle.vehicles)) {
+          state.vehicles = bundle.vehicles;
+          state.auditLogs = can('viewAudit') && Array.isArray(bundle.auditLogs) ? bundle.auditLogs : [];
+        }
+        if (can('manageUsers') && sb.fetchAllUserRoles) {
+          try {
+            const fetchedRoles = await sb.fetchAllUserRoles();
+            if (mySeq === syncSeq) state.userRoles = fetchedRoles;
+          } catch (_e) {}
+        }
+        if (mySeq !== syncSeq) {
+          return { ok: true, count: state.vehicles.length, superseded: true };
+        }
+        state.supabaseHealth = { reachable: true, schemaReady: true, checked: true };
+        state.syncStatus = {
+          syncing: false,
+          lastSyncedAt: formatISTDateTime(new Date()),
+          lastError: null
+        };
+        persistData();
+        notify();
+        return { ok: true, count: state.vehicles.length };
+      } catch (err) {
+        if (mySeq !== syncSeq) {
+          return { ok: false, error: err.message || '', superseded: true };
+        }
+        const msg = err.message || L('Unable to refresh fleet records.', 'वाहन रिकॉर्ड रीफ़्रेश करने में असमर्थ।');
+        state.syncStatus = { ...state.syncStatus, syncing: false, lastError: msg };
+        if (err.status === 401) {
+          logout();
+          return { ok: false, error: L('Session expired. Please sign in again.', 'सत्र समाप्त हो गया है। कृपया पुनः साइन इन करें।') };
+        }
+        notify();
+        return { ok: false, error: msg };
+      } finally {
+        if (isUnfiltered) syncInFlight = null;
       }
-      if (can('manageUsers') && sb.fetchAllUserRoles) {
-        try {
-          state.userRoles = await sb.fetchAllUserRoles();
-        } catch (_e) {}
-      }
-      state.supabaseHealth = { reachable: true, schemaReady: true, checked: true };
-      state.syncStatus = {
-        syncing: false,
-        lastSyncedAt: formatISTDateTime(new Date()),
-        lastError: null
-      };
-      persistData();
-      notify();
-      return { ok: true, count: state.vehicles.length };
-    } catch (err) {
-      const msg = err.message || L('Unable to refresh fleet records.', 'वाहन रिकॉर्ड रीफ़्रेश करने में असमर्थ।');
-      state.syncStatus = { ...state.syncStatus, syncing: false, lastError: msg };
-      if (err.status === 401) {
-        logout();
-        return { ok: false, error: L('Session expired. Please sign in again.', 'सत्र समाप्त हो गया है। कृपया पुनः साइन इन करें।') };
-      }
-      notify();
-      return { ok: false, error: msg };
-    }
+    })();
+
+    if (isUnfiltered) syncInFlight = runSync;
+    return runSync;
   }
 
   async function loginWithSupabase(ident, password) {
@@ -279,10 +307,19 @@
   }
 
   function logout() {
+    syncSeq += 1;
+    syncInFlight = null;
     state.currentUser = null;
     state.vehicles = [];
     state.auditLogs = [];
     state.userRoles = [];
+    state.filters = { department: 'all', vehicleType: 'all', status: 'all', poorOnly: false, search: '' };
+    state.reminderTier = 'all';
+    state.reminderType = 'all';
+    state.sortBy = 'status';
+    state.viewMode = 'grid';
+    state.perPage = 12;
+    state.page = 1;
     state.syncStatus = { syncing: false, lastSyncedAt: null, lastError: null };
     if (sb) sb.signOut();
     if (global.MTGpsService && global.MTGpsService.resetTelemetry) {
@@ -608,6 +645,7 @@
       Number.isFinite(Number(payload.currentMileage));
     const resolvedCurrMil = hasCurrMil ? Math.max(0, Number(payload.currentMileage)) : resolvedOrigMil;
 
+    const istYear = Number(todayISO.slice(0, 4)) || new Date().getFullYear();
     const newVehicle = {
       id: `VEH-${uidSuffix}`,
       regNo: cleanReg,
@@ -617,7 +655,7 @@
       make: cleanMake,
       model: cleanModel,
       fullName: `${cleanMake} ${cleanModel}`.trim() || cleanReg,
-      year: Number(payload.year) || new Date().getFullYear(),
+      year: Number(payload.year) || istYear,
       fuelType: payload.fuelType === 'Diesel' ? 'Diesel' : 'Petrol',
       engineCC: payload.engineCC || '1999 cc',
       seating: payload.seating || '5',
@@ -630,7 +668,7 @@
       originalMileage: resolvedOrigMil,
       currentMileage: resolvedCurrMil,
       mileageThresholdPct: Math.max(1, Math.min(80, Number(payload.mileageThresholdPct) || 20)),
-      chassisNo: cleanChassis || `MA1AYD${new Date().getFullYear()}${uidSuffix.slice(-6)}`,
+      chassisNo: cleanChassis || `MA1AYD${istYear}${uidSuffix.slice(-6)}`,
       photos: payload.photos || { engine: null, interior: null, exterior: null },
       transferHistory: [],
       documents: {
@@ -645,22 +683,31 @@
     };
 
     if (sb) {
+      const uploadedUrls = [];
       try {
         const uploadedPhotos = { ...newVehicle.photos };
         await Promise.all(
           ['engine', 'interior', 'exterior'].map(async (cat) => {
             if (uploadedPhotos[cat]) {
-              uploadedPhotos[cat] = await sb.uploadVehiclePhoto(newVehicle.id, cat, uploadedPhotos[cat]);
+              const saved = await sb.uploadVehiclePhoto(newVehicle.id, cat, uploadedPhotos[cat]);
+              uploadedPhotos[cat] = saved;
+              if (saved && saved.dataUrl && !String(saved.dataUrl).startsWith('data:')) {
+                uploadedUrls.push(saved.dataUrl);
+              }
             }
           })
         );
         newVehicle.photos = uploadedPhotos;
         await sb.insertVehicle(newVehicle);
       } catch (err) {
+        if (uploadedUrls.length) {
+          await Promise.allSettled(uploadedUrls.map((u) => sb.deleteStorageObject(u)));
+        }
         return { ok: false, error: handleMutationError(err, L('Failed to save vehicle to database.', 'वाहन को डेटाबेस में सहेजने में विफल।')) };
       }
     }
 
+    syncSeq += 1;
     state.vehicles.unshift(newVehicle);
     addAudit('Added Vehicle', `Registered ${newVehicle.regNo} (${newVehicle.fullName}) under ${newVehicle.department} / ${newVehicle.vehicleType}.`);
     persistData();
@@ -753,6 +800,7 @@
     }
 
     const replacedUrls = [];
+    const newlyUploadedUrls = [];
     if (sb) {
       try {
         await Promise.all(
@@ -761,19 +809,29 @@
               if (v.photos && v.photos[cat] && v.photos[cat].dataUrl && !String(v.photos[cat].dataUrl).startsWith('data:')) {
                 replacedUrls.push(v.photos[cat].dataUrl);
               }
-              candidate.photos[cat] = await sb.uploadVehiclePhoto(candidate.id, cat, candidate.photos[cat]);
+              const saved = await sb.uploadVehiclePhoto(candidate.id, cat, candidate.photos[cat]);
+              candidate.photos[cat] = saved;
+              if (saved && saved.dataUrl && !String(saved.dataUrl).startsWith('data:')) {
+                newlyUploadedUrls.push(saved.dataUrl);
+              }
+            } else if ((!candidate.photos || !candidate.photos[cat]) && v.photos && v.photos[cat] && v.photos[cat].dataUrl && !String(v.photos[cat].dataUrl).startsWith('data:')) {
+              replacedUrls.push(v.photos[cat].dataUrl);
             }
           })
         );
         await sb.updateVehicle(candidate.id, sb.vehicleToDbPayload(candidate));
         if (replacedUrls.length) {
-          await Promise.all(replacedUrls.map((oldUrl) => sb.deleteStorageObject(oldUrl)));
+          await Promise.allSettled(replacedUrls.map((oldUrl) => sb.deleteStorageObject(oldUrl)));
         }
       } catch (err) {
+        if (newlyUploadedUrls.length) {
+          await Promise.allSettled(newlyUploadedUrls.map((u) => sb.deleteStorageObject(u)));
+        }
         return { ok: false, error: handleMutationError(err, L('Failed to update vehicle in database.', 'डेटाबेस में वाहन अपडेट करने में विफल।')) };
       }
     }
 
+    syncSeq += 1;
     Object.assign(v, candidate);
     addAudit('Updated Vehicle', `Updated digital profile for ${v.regNo} (${v.department} • ${v.unit}).`);
     persistData();
@@ -785,41 +843,62 @@
     if (!can('logMaintenance') && !can('editVehicle')) {
       return { ok: false, error: L('Permission denied: Your role cannot update inspection photos.', 'अनुमति अस्वीकृत: आपकी भूमिका निरीक्षण फ़ोटो अपडेट नहीं कर सकती।') };
     }
-    const v = getVehicleById(id);
-    if (!v) return { ok: false, error: L('Vehicle not found.', 'वाहन नहीं मिला।') };
+    const prevLock = photoUploadLocks.get(id) || Promise.resolve();
+    const run = prevLock.then(async () => {
+      const v = getVehicleById(id);
+      if (!v) return { ok: false, error: L('Vehicle not found.', 'वाहन नहीं मिला।') };
 
-    const nextPhotos = Object.assign({ engine: null, interior: null, exterior: null }, v.photos || {}, photos);
-    const replacedUrls = [];
-    if (sb) {
-      try {
-        await Promise.all(
-          ['engine', 'interior', 'exterior'].map(async (cat) => {
-            if (nextPhotos[cat] && String(nextPhotos[cat].dataUrl || '').startsWith('data:')) {
-              if (v.photos && v.photos[cat] && v.photos[cat].dataUrl && !String(v.photos[cat].dataUrl).startsWith('data:')) {
+      const nextPhotos = Object.assign({ engine: null, interior: null, exterior: null }, v.photos || {}, photos);
+      const replacedUrls = [];
+      const newlyUploadedUrls = [];
+      if (sb) {
+        try {
+          await Promise.all(
+            ['engine', 'interior', 'exterior'].map(async (cat) => {
+              if (nextPhotos[cat] && String(nextPhotos[cat].dataUrl || '').startsWith('data:')) {
+                if (v.photos && v.photos[cat] && v.photos[cat].dataUrl && !String(v.photos[cat].dataUrl).startsWith('data:')) {
+                  replacedUrls.push(v.photos[cat].dataUrl);
+                }
+                const saved = await sb.uploadVehiclePhoto(v.id, cat, nextPhotos[cat]);
+                nextPhotos[cat] = saved;
+                if (saved && saved.dataUrl && !String(saved.dataUrl).startsWith('data:')) {
+                  newlyUploadedUrls.push(saved.dataUrl);
+                }
+              } else if (!nextPhotos[cat] && v.photos && v.photos[cat] && v.photos[cat].dataUrl && !String(v.photos[cat].dataUrl).startsWith('data:')) {
                 replacedUrls.push(v.photos[cat].dataUrl);
               }
-              nextPhotos[cat] = await sb.uploadVehiclePhoto(v.id, cat, nextPhotos[cat]);
-            } else if (!nextPhotos[cat] && v.photos && v.photos[cat] && v.photos[cat].dataUrl && !String(v.photos[cat].dataUrl).startsWith('data:')) {
-              replacedUrls.push(v.photos[cat].dataUrl);
-            }
-          })
-        );
-        await sb.updateVehicle(v.id, { photos: nextPhotos });
-        if (replacedUrls.length) {
-          await Promise.all(replacedUrls.map((oldUrl) => sb.deleteStorageObject(oldUrl)));
+            })
+          );
+          await sb.updateVehicle(v.id, { photos: nextPhotos });
+          if (replacedUrls.length) {
+            await Promise.allSettled(replacedUrls.map((oldUrl) => sb.deleteStorageObject(oldUrl)));
+          }
+        } catch (err) {
+          if (newlyUploadedUrls.length) {
+            await Promise.allSettled(newlyUploadedUrls.map((u) => sb.deleteStorageObject(u)));
+          }
+          return { ok: false, error: handleMutationError(err, L('Failed to save condition photos.', 'वाहन फ़ोटो सहेजने में विफल।')) };
         }
-      } catch (err) {
-        return { ok: false, error: handleMutationError(err, L('Failed to save condition photos.', 'वाहन फ़ोटो सहेजने में विफल।')) };
+      }
+
+      syncSeq += 1;
+      v.photos = nextPhotos;
+      v.lastUpdated = getISTDateISO(new Date());
+      const count = ['engine', 'interior', 'exterior'].filter((k) => Boolean(v.photos[k])).length;
+      addAudit('Updated Condition Photos', `Updated Engine/Interior/Exterior inspection photos for ${v.regNo} (${count}/3 uploaded).`);
+      persistData();
+      notify();
+      return { ok: true, vehicle: v };
+    });
+    const tracked = run.catch(() => ({ ok: false, error: L('Failed to save condition photos.', 'वाहन फ़ोटो सहेजने में विफल।') }));
+    photoUploadLocks.set(id, tracked.then(() => undefined));
+    try {
+      return await tracked;
+    } finally {
+      if (photoUploadLocks.get(id) === tracked) {
+        photoUploadLocks.delete(id);
       }
     }
-
-    v.photos = nextPhotos;
-    v.lastUpdated = getISTDateISO(new Date());
-    const count = ['engine', 'interior', 'exterior'].filter((k) => Boolean(v.photos[k])).length;
-    addAudit('Updated Condition Photos', `Updated Engine/Interior/Exterior inspection photos for ${v.regNo} (${count}/3 uploaded).`);
-    persistData();
-    notify();
-    return { ok: true, vehicle: v };
   }
 
   async function updateOperationalDetails(id, { status, odometer, documents }) {
@@ -997,17 +1076,25 @@
       : v.currentMileage;
 
     if (sb) {
+      let fuelInserted = false;
       try {
         await sb.insertFuelLog(v.id, entry);
+        fuelInserted = true;
         await sb.updateVehicle(v.id, {
           odometer: Math.max(v.odometer, newOdo),
           current_mileage: nextCurrentMileage
         });
       } catch (err) {
+        if (fuelInserted) {
+          try {
+            await sb.deleteFuelLog(entry.id);
+          } catch (_rollbackErr) {}
+        }
         return { ok: false, error: handleMutationError(err, L('Failed to save fuel log entry.', 'ईंधन लॉग एंट्री सहेजने में विफल।')) };
       }
     }
 
+    syncSeq += 1;
     if (!Array.isArray(v.fuelLogs)) v.fuelLogs = [];
     v.fuelLogs.unshift(entry);
     sortAndSyncVehicleFromFuelLogs(v);
@@ -1024,6 +1111,14 @@
     persistData();
     notify();
     return { ok: true, entry, vehicle: v };
+  }
+
+  function sortLogsChronoAsc(logs) {
+    return logs.slice().sort((a, b) => {
+      const dc = String(a.date || '').localeCompare(String(b.date || ''));
+      if (dc !== 0) return dc;
+      return (Number(a.odometer) || 0) - (Number(b.odometer) || 0);
+    });
   }
 
   async function updateFuelEntry(vehicleId, logId, { date, liters, prevOdometer, odometer, slipNo, notes }) {
@@ -1050,6 +1145,7 @@
       return { ok: false, error: L(`Fuel slip number "${cleanSlip}" already exists for ${v.regNo}.`, `ईंधन पर्ची संख्या "${cleanSlip}" पहले से ${v.regNo} के लिए मौजूद है।`) };
     }
 
+    const oldEntrySnapshot = { ...v.fuelLogs[idx] };
     const roundedFuel = Number(fuel.toFixed(1));
     const expectedKmpl = Number(v.currentMileage) || Number(v.originalMileage) || 12;
     const analysis = evaluateFuelEntry({
@@ -1071,22 +1167,56 @@
       notes: notes !== undefined ? String(notes).trim() : v.fuelLogs[idx].notes
     };
 
-    const nextLogs = v.fuelLogs.map((f, i) => (i === idx ? updated : f));
-    nextLogs.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || (Number(b.odometer) || 0) - (Number(a.odometer) || 0));
+    const chrono = sortLogsChronoAsc(v.fuelLogs.map((f, i) => (i === idx ? updated : { ...f })));
+    const editedChronoIdx = chrono.findIndex((f) => f.id === logId);
+    const chainRollbacks = [];
+    const chainUpdated = [];
+    if (editedChronoIdx !== -1 && editedChronoIdx + 1 < chrono.length) {
+      const nextLog = chrono[editedChronoIdx + 1];
+      const targetPrev = Number(chrono[editedChronoIdx].odometer) || 0;
+      if (Number(nextLog.prevOdometer) !== targetPrev) {
+        chainRollbacks.push({ ...nextLog });
+        const reEval = evaluateFuelEntry({
+          prevOdometer: targetPrev,
+          newOdometer: Number(nextLog.odometer) || 0,
+          liters: Number(nextLog.liters) || 0.1,
+          expectedKmpl
+        });
+        const rebuilt = { ...nextLog, prevOdometer: targetPrev, ...reEval };
+        chrono[editedChronoIdx + 1] = rebuilt;
+        chainUpdated.push(rebuilt);
+      }
+    }
+
+    const nextLogs = chrono.slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || (Number(b.odometer) || 0) - (Number(a.odometer) || 0));
     const maxLogOdo = nextLogs.length ? Math.max(...nextLogs.map((f) => Number(f.odometer) || 0)) : v.odometer;
     const nextOdo = v.odometer > oldTargetOdo ? Math.max(v.odometer, maxLogOdo) : Math.max(0, maxLogOdo);
     const recentEffs = nextLogs.filter((f) => Number(f.efficiency) > 0 && Number(f.distance) > 0).slice(0, 3).map((f) => Number(f.efficiency));
     const nextCurrMil = recentEffs.length ? Number((recentEffs.reduce((s, x) => s + x, 0) / recentEffs.length).toFixed(1)) : v.currentMileage;
 
     if (sb) {
+      let targetUpdatedInDb = false;
       try {
         await sb.updateFuelLog(logId, updated);
+        targetUpdatedInDb = true;
+        if (chainUpdated.length) {
+          await Promise.all(chainUpdated.map((f) => sb.updateFuelLog(f.id, f)));
+        }
         await sb.updateVehicle(v.id, { odometer: nextOdo, current_mileage: nextCurrMil });
       } catch (err) {
+        if (targetUpdatedInDb) {
+          try {
+            await sb.updateFuelLog(logId, oldEntrySnapshot);
+            if (chainRollbacks.length) {
+              await Promise.allSettled(chainRollbacks.map((f) => sb.updateFuelLog(f.id, f)));
+            }
+          } catch (_rbErr) {}
+        }
         return { ok: false, error: handleMutationError(err, L('Failed to update fuel log entry.', 'ईंधन लॉग एंट्री अपडेट करने में विफल।')) };
       }
     }
 
+    syncSeq += 1;
     v.fuelLogs = nextLogs;
     v.odometer = nextOdo;
     v.currentMileage = nextCurrMil;
@@ -1103,10 +1233,32 @@
     }
     const v = getVehicleById(vehicleId);
     if (!v) return { ok: false, error: L('Vehicle not found.', 'वाहन नहीं मिला।') };
-    const target = (v.fuelLogs || []).find((f) => f.id === logId);
-    if (!target) return { ok: false, error: L('Fuel log entry not found.', 'ईंधन लॉग एंट्री नहीं मिली।') };
+    const chronoBefore = sortLogsChronoAsc(v.fuelLogs || []);
+    const delChronoIdx = chronoBefore.findIndex((f) => f.id === logId);
+    if (delChronoIdx === -1) return { ok: false, error: L('Fuel log entry not found.', 'ईंधन लॉग एंट्री नहीं मिली।') };
+    const target = chronoBefore[delChronoIdx];
 
-    const remaining = v.fuelLogs.filter((f) => f.id !== logId);
+    const chronoAfter = chronoBefore.filter((f) => f.id !== logId).map((f) => ({ ...f }));
+    let nextChainRollback = null;
+    let nextChainUpdated = null;
+    if (delChronoIdx < chronoAfter.length) {
+      const follower = chronoAfter[delChronoIdx];
+      const newPrev = Number(target.prevOdometer) || 0;
+      if (Number(follower.prevOdometer) !== newPrev) {
+        nextChainRollback = { ...follower };
+        const expectedKmpl = Number(v.currentMileage) || Number(v.originalMileage) || 12;
+        const reEval = evaluateFuelEntry({
+          prevOdometer: newPrev,
+          newOdometer: Number(follower.odometer) || 0,
+          liters: Number(follower.liters) || 0.1,
+          expectedKmpl
+        });
+        nextChainUpdated = { ...follower, prevOdometer: newPrev, ...reEval };
+        chronoAfter[delChronoIdx] = nextChainUpdated;
+      }
+    }
+
+    const remaining = chronoAfter.slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || (Number(b.odometer) || 0) - (Number(a.odometer) || 0));
     const maxRemainingOdo = remaining.length ? Math.max(...remaining.map((f) => Number(f.odometer) || 0)) : target.prevOdometer;
     const nextOdo = v.odometer > (Number(target.odometer) || 0) ? v.odometer : Math.max(0, maxRemainingOdo);
     const recentEffs = remaining.filter((f) => Number(f.efficiency) > 0 && Number(f.distance) > 0).slice(0, 3).map((f) => Number(f.efficiency));
@@ -1115,14 +1267,26 @@
       : v.originalMileage;
 
     if (sb) {
+      let deletedInDb = false;
       try {
         await sb.deleteFuelLog(logId);
+        deletedInDb = true;
+        if (nextChainUpdated) {
+          await sb.updateFuelLog(nextChainUpdated.id, nextChainUpdated);
+        }
         await sb.updateVehicle(v.id, { odometer: nextOdo, current_mileage: nextCurrMil });
       } catch (err) {
+        if (deletedInDb) {
+          try {
+            await sb.insertFuelLog(v.id, target);
+            if (nextChainRollback) await sb.updateFuelLog(nextChainRollback.id, nextChainRollback);
+          } catch (_rbErr) {}
+        }
         return { ok: false, error: handleMutationError(err, L('Failed to delete fuel log entry.', 'ईंधन लॉग एंट्री हटाने में विफल।')) };
       }
     }
 
+    syncSeq += 1;
     v.fuelLogs = remaining;
     v.odometer = nextOdo;
     v.currentMileage = nextCurrMil;
@@ -1192,30 +1356,46 @@
     const nextStatus = markUnderMaintenance ? 'Under Maintenance' : v.status;
 
     if (sb) {
+      const uploadedBillUrls = [];
+      let jobInserted = false;
       try {
         await Promise.all([
           job.jobCardFile
             ? sb.uploadRepairBill(v.id, job.id, 'jobcard', job.jobCardFile).then((f) => {
                 job.jobCardFile = f;
+                if (f && f.dataUrl && !String(f.dataUrl).startsWith('data:')) uploadedBillUrls.push(f.dataUrl);
               })
             : Promise.resolve(),
           job.billFile
             ? sb.uploadRepairBill(v.id, job.id, 'bill', job.billFile).then((f) => {
                 job.billFile = f;
+                if (f && f.dataUrl && !String(f.dataUrl).startsWith('data:')) uploadedBillUrls.push(f.dataUrl);
               })
             : Promise.resolve()
         ]);
         await sb.insertMaintenanceLog(v.id, job);
+        jobInserted = true;
         if (nextStatus !== v.status) {
           await sb.updateVehicle(v.id, { status: nextStatus });
         }
       } catch (err) {
-        return { ok: false, error: handleMutationError(err, L('Failed to save maintenance job card.', 'मरम्मत जॉब कार्ड सहेजने में विफल।')) };
+        if (!jobInserted && uploadedBillUrls.length) {
+          await Promise.allSettled(uploadedBillUrls.map((u) => sb.deleteStorageObject(u)));
+          return { ok: false, error: handleMutationError(err, L('Failed to save maintenance job card.', 'मरम्मत जॉब कार्ड सहेजने में विफल।')) };
+        }
+        syncSeq += 1;
+        v.maintenanceHistory.unshift(job);
+        v.maintenanceHistory.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+        v.lastUpdated = todayISO;
+        persistData();
+        notify();
+        return { ok: false, error: handleMutationError(err, L('Job card saved, but updating vehicle status failed.', 'जॉब कार्ड सेव हो गया, लेकिन वाहन की स्थिति अपडेट नहीं हो सकी।')) };
       }
     }
 
+    syncSeq += 1;
     v.maintenanceHistory.unshift(job);
-    v.maintenanceHistory.sort((a, b) => b.date.localeCompare(a.date));
+    v.maintenanceHistory.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
     v.status = nextStatus;
     v.lastUpdated = todayISO;
 
@@ -1238,16 +1418,25 @@
     const nextStatus = v.status === 'Under Maintenance' && !remainingOpen ? 'Active' : v.status;
 
     if (sb) {
+      let stateUpdated = false;
       try {
         await sb.updateMaintenanceLogState(job.id, 'Completed');
+        stateUpdated = true;
         if (nextStatus !== v.status) {
           await sb.updateVehicle(v.id, { status: nextStatus });
         }
       } catch (err) {
+        if (stateUpdated) {
+          syncSeq += 1;
+          job.state = 'Completed';
+          persistData();
+          notify();
+        }
         return { ok: false, error: handleMutationError(err, L('Failed to update job card status.', 'जॉब कार्ड स्थिति अपडेट करने में विफल।')) };
       }
     }
 
+    syncSeq += 1;
     job.state = 'Completed';
     v.status = nextStatus;
     v.lastUpdated = getISTDateISO(new Date());

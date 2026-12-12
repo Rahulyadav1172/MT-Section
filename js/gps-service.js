@@ -80,8 +80,8 @@
         const speedNum = Number(raw.speed ?? raw.speedKmh ?? 0);
         return {
           provider: 'AIS-140',
-          deviceImei: String(raw.imei || raw.deviceImei || ''),
-          regNo: String(raw.veh_reg || raw.regNo || '').toUpperCase(),
+          deviceImei: String(raw.imei || raw.deviceImei || '').trim(),
+          regNo: String(raw.veh_reg || raw.regNo || '').trim().toUpperCase(),
           lat: raw.lat ?? raw.latitude,
           lng: raw.lng ?? raw.lon ?? raw.longitude,
           speedKmh: Number.isFinite(speedNum) ? speedNum : 0,
@@ -107,8 +107,8 @@
         }
         return {
           provider: 'Teltonika',
-          deviceImei: String(raw.imei || ''),
-          regNo: String(raw.regNo || raw.vehicle_id || '').toUpperCase(),
+          deviceImei: String(raw.imei || '').trim(),
+          regNo: String(raw.regNo || raw.vehicle_id || '').trim().toUpperCase(),
           lat: raw.latlng ? raw.latlng.lat : raw.lat,
           lng: raw.latlng ? raw.latlng.lng : raw.lng,
           speedKmh: Number(raw.sp ?? raw.speedKmh ?? 0),
@@ -132,8 +132,8 @@
             : Number(pos.speed ?? 0) * 1.852;
         return {
           provider: 'Traccar',
-          deviceImei: String(dev.uniqueId || raw.deviceImei || ''),
-          regNo: String(dev.name || raw.regNo || '').toUpperCase(),
+          deviceImei: String(dev.uniqueId || raw.deviceImei || '').trim(),
+          regNo: String(dev.name || raw.regNo || '').trim().toUpperCase(),
           lat: pos.latitude ?? pos.lat,
           lng: pos.longitude ?? pos.lng,
           speedKmh: Number.isFinite(speedKmh) ? Math.round(speedKmh) : 0,
@@ -150,8 +150,8 @@
       normalize(raw) {
         return {
           provider: 'Fleetx',
-          deviceImei: String(raw.gpsDeviceId || raw.deviceImei || ''),
-          regNo: String(raw.vehicleNumber || raw.regNo || '').toUpperCase(),
+          deviceImei: String(raw.gpsDeviceId || raw.deviceImei || '').trim(),
+          regNo: String(raw.vehicleNumber || raw.regNo || '').trim().toUpperCase(),
           lat: raw.location ? raw.location.lat : raw.lat,
           lng: raw.location ? raw.location.lng : raw.lng,
           speedKmh: Number(raw.currentSpeed ?? raw.speedKmh ?? 0),
@@ -238,9 +238,13 @@
         existing.landmark = base.area;
         if (hasDbCoords && existing.telemetrySource !== 'webhook') {
           const dbPos = clampLatLng(v.gps.lat, v.gps.lng);
-          existing.lat = dbPos.lat;
-          existing.lng = dbPos.lng;
-          existing.telemetrySource = 'db';
+          if (existing.dbLat !== dbPos.lat || existing.dbLng !== dbPos.lng) {
+            existing.lat = dbPos.lat;
+            existing.lng = dbPos.lng;
+            existing.dbLat = dbPos.lat;
+            existing.dbLng = dbPos.lng;
+            existing.telemetrySource = 'db';
+          }
         } else if (existing.unit !== v.unit && existing.telemetrySource === 'simulated') {
           const anchorPos = clampLatLng(base.lat + Math.sin(angle) * radius, base.lng + Math.cos(angle) * radius * 1.15);
           existing.lat = anchorPos.lat;
@@ -370,7 +374,7 @@
     const nowIso = new Date().toISOString();
     vehicles.forEach((v, idx) => {
       const g = telemetryMap.get(v.id);
-      if (!g) return;
+      if (!g || g.telemetrySource === 'webhook') return;
       if (g.gpsStatus === 'Moving') {
         const rad = g.headingDeg * (Math.PI / 180);
         const step = 0.00055 + ((idx % 4) * 0.00018);

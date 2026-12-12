@@ -20,8 +20,68 @@
 
   let currentRoute = '/dashboard';
   let lastFormRouteKey = null;
+  let lastRenderedRoute = null;
+  let isCommittingInlineForm = false;
   let gpsStreamTimer = null;
   let recoveryAccessToken = null;
+
+  function safeDecodeRouteSegment(seg) {
+    try {
+      return decodeURIComponent(seg);
+    } catch (_e) {
+      return seg;
+    }
+  }
+
+  function snapshotDirtyInlineForms(container, route) {
+    if (!container || isCommittingInlineForm || lastRenderedRoute !== route) return null;
+    const formIds = ['analytics-job-form', 'fuel-log-form', 'fleet-fuel-form', 'mileage-analysis-form'];
+    const snap = {};
+    let hasAny = false;
+    formIds.forEach((fid) => {
+      const form = document.getElementById(fid);
+      if (!form || !container.contains(form)) return;
+      const fields = {};
+      form.querySelectorAll('input:not([type="file"]):not([type="hidden"]), select, textarea').forEach((el) => {
+        if (!el.id) return;
+        if (el.type === 'checkbox' || el.type === 'radio') {
+          if (el.checked !== el.defaultChecked) {
+            fields[el.id] = { isCheck: true, checked: el.checked };
+            hasAny = true;
+          }
+        } else if (el.tagName === 'SELECT') {
+          const defOpt = Array.from(el.options).find((o) => o.defaultSelected);
+          const defVal = defOpt ? defOpt.value : el.options[0] ? el.options[0].value : '';
+          if (el.value !== defVal) {
+            fields[el.id] = { isCheck: false, value: el.value };
+            hasAny = true;
+          }
+        } else if (el.value !== el.defaultValue) {
+          fields[el.id] = { isCheck: false, value: el.value };
+          hasAny = true;
+        }
+      });
+      if (Object.keys(fields).length > 0) {
+        snap[fid] = { vehicleId: form.dataset.vehicleId || '', fields };
+      }
+    });
+    return hasAny ? snap : null;
+  }
+
+  function restoreDirtyInlineForms(container, snap) {
+    if (!container || !snap) return;
+    Object.keys(snap).forEach((fid) => {
+      const form = document.getElementById(fid);
+      if (!form || !container.contains(form)) return;
+      if ((form.dataset.vehicleId || '') !== snap[fid].vehicleId) return;
+      Object.entries(snap[fid].fields).forEach(([elId, entry]) => {
+        const el = document.getElementById(elId);
+        if (!el) return;
+        if (entry.isCheck) el.checked = entry.checked;
+        else el.value = entry.value;
+      });
+    });
+  }
 
   function parseRoute() {
     const raw = (window.location.hash || '#/dashboard').replace(/^#/, '');
@@ -115,6 +175,7 @@
         if (gpsMap && typeof gpsMap.resetUIState === 'function') gpsMap.resetUIState();
       }
       lastFormRouteKey = null;
+      lastRenderedRoute = null;
       return;
     }
 
@@ -123,6 +184,7 @@
 
     // Preserve active input focus inside #page-content during live re-renders
     const container = document.getElementById('page-content');
+    const inlineFormSnapshot = snapshotDirtyInlineForms(container, route);
     const activeEl = document.activeElement;
     const activeId = activeEl && activeEl.id && container && container.contains(activeEl) ? activeEl.id : null;
     const selStart = activeEl && typeof activeEl.selectionStart === 'number' ? activeEl.selectionStart : null;
@@ -151,7 +213,7 @@
         }
         html = pages.renderVehicleFormPage(null);
       } else if (route.startsWith('/fleet/edit/')) {
-        const editId = decodeURIComponent(route.replace('/fleet/edit/', ''));
+        const editId = safeDecodeRouteSegment(route.replace('/fleet/edit/', ''));
         title = L('Edit Vehicle Profile', 'वाहन विवरण संपादित करें');
         const targetVehicle = store.getVehicleById(editId);
         if (lastFormRouteKey !== route || (targetVehicle && pages.pageState.formDraft.id !== targetVehicle.id)) {
@@ -160,7 +222,7 @@
         }
         html = pages.renderVehicleFormPage(editId);
       } else if (route.startsWith('/fleet/')) {
-        const vid = decodeURIComponent(route.replace('/fleet/', ''));
+        const vid = safeDecodeRouteSegment(route.replace('/fleet/', ''));
         const v = store.getVehicleById(vid);
         title = v ? `${L('Vehicle Profile', 'वाहन प्रोफ़ाइल')} — ${v.regNo}` : L('Vehicle Profile', 'वाहन प्रोफ़ाइल');
         html = pages.renderVehicleProfilePage(vid);
@@ -206,6 +268,8 @@
 
     ui.renderShellChrome(route, title);
     container.innerHTML = html;
+    lastRenderedRoute = route;
+    restoreDirtyInlineForms(container, inlineFormSnapshot);
 
     if (activeId) {
       const restored = document.getElementById(activeId);
@@ -558,7 +622,8 @@
 
   function setupPageContentHandlers() {
     const pageContent = document.getElementById('page-content');
-    let searchTimer = null;
+    let fleetSearchTimer = null;
+    let alertsSearchTimer = null;
 
     pageContent.addEventListener('click', async (e) => {
       // Dashboard KPI shortcut
@@ -574,7 +639,7 @@
 
       // Fleet Directory actions
       if (e.target.id === 'fleet-reset-btn' || e.target.id === 'fleet-reset-empty-btn') {
-        clearTimeout(searchTimer);
+        clearTimeout(fleetSearchTimer);
         store.resetFilters();
         return;
       }
@@ -630,12 +695,18 @@
         syncDraftFromInputs();
         const targetStep = Number(stepBtn.dataset.wizardStep);
         if (targetStep > pages.pageState.formStep) {
-          const invalid = validateWizardChecks(pages.pageState.formDraft, pages.pageState.formStep);
-          if (invalid) {
-            const field = document.getElementById(invalid.id);
-            if (field) field.focus();
-            ui.showToast(L(`Please enter ${invalid.label} (Step ${invalid.step}).`, `कृपया ${invalid.label} दर्ज करें (चरण ${invalid.step})।`), 'error');
-            return;
+          for (let s = 1; s < targetStep; s += 1) {
+            const invalid = validateWizardChecks(pages.pageState.formDraft, s);
+            if (invalid) {
+              if (s !== pages.pageState.formStep) {
+                pages.pageState.formStep = s;
+                renderCurrentRoute();
+              }
+              const field = document.getElementById(invalid.id);
+              if (field) field.focus();
+              ui.showToast(L(`Please enter ${invalid.label} (Step ${invalid.step}).`, `कृपया ${invalid.label} दर्ज करें (चरण ${invalid.step})।`), 'error');
+              return;
+            }
           }
         }
         pages.pageState.formStep = targetStep;
@@ -1173,7 +1244,7 @@
       }
       if (e.target.id === 'vf-fuel') {
         document.querySelectorAll('[data-mil-unit]').forEach((el) => {
-          el.textContent = 'km/L';
+          el.textContent = L('km/L', 'किमी/ली.');
         });
         updateWizardMileageLive();
         return;
@@ -1258,14 +1329,17 @@
               else ui.showToast(L(`Updated ${category} photo for ${res.vehicle.regNo}.`, `${res.vehicle.regNo} की ${catLabel} फ़ोटो अपडेट की गई।`), 'success');
             }
           })
-          .catch((err) => ui.showToast(err.message || L('Unable to process image.', 'इमेज प्रोसेस करने में असमर्थ।'), 'error'));
+          .catch((err) => ui.showToast(err.message || L('Unable to process image.', 'इमेज प्रोसेस करने में असमर्थ।'), 'error'))
+          .finally(() => {
+            fileInput.value = '';
+          });
       }
     });
 
     pageContent.addEventListener('input', (e) => {
       if (e.target.id === 'fleet-search-input') {
-        clearTimeout(searchTimer);
-        searchTimer = setTimeout(() => {
+        clearTimeout(fleetSearchTimer);
+        fleetSearchTimer = setTimeout(() => {
           store.setFilter({ search: e.target.value });
         }, 120);
         return;
@@ -1281,8 +1355,8 @@
         return;
       }
       if (e.target.id === 'alerts-search-input') {
-        clearTimeout(searchTimer);
-        searchTimer = setTimeout(() => {
+        clearTimeout(alertsSearchTimer);
+        alertsSearchTimer = setTimeout(() => {
           pages.pageState.alertsSearch = e.target.value;
           renderCurrentRoute();
         }, 120);
@@ -1414,6 +1488,7 @@
         const btn = e.target.querySelector('button[type="submit"]');
         if (btn) btn.disabled = true;
         try {
+          isCommittingInlineForm = true;
           const res = await store.updateMileageAnalysis(vid, {
             originalMileage: Number(document.getElementById('mil-orig').value),
             currentMileage: Number(document.getElementById('mil-curr').value),
@@ -1429,6 +1504,7 @@
             ui.showToast(L(`Updated mileage comparison for ${res.vehicle.regNo}.`, `${res.vehicle.regNo} का माइलेज तुलना विवरण अपडेट हुआ।`), 'success');
           }
         } finally {
+          isCommittingInlineForm = false;
           if (btn) btn.disabled = false;
         }
         return;
@@ -1452,6 +1528,7 @@
         if (btn) btn.disabled = true;
 
         try {
+          isCommittingInlineForm = true;
           const [jobCardObj, billObj] = await Promise.all([readAttachmentFile(jcFile), readAttachmentFile(billFile)]);
           const res = await store.logMaintenanceJob(vid, {
             date: document.getElementById('ana-job-date').value,
@@ -1470,6 +1547,7 @@
         } catch (err) {
           ui.showToast(err.message || L('Unable to attach file.', 'फ़ाइल संलग्न करने में असमर्थ।'), 'error');
         } finally {
+          isCommittingInlineForm = false;
           if (btn) btn.disabled = false;
         }
         return;
@@ -1481,6 +1559,7 @@
         const btn = e.target.querySelector('button[type="submit"]');
         if (btn) btn.disabled = true;
         try {
+          isCommittingInlineForm = true;
           const res = await store.logFuelEntry(vid, {
             date: document.getElementById('fl-date').value,
             liters: Number(document.getElementById('fl-liters').value),
@@ -1492,13 +1571,15 @@
             ui.showToast(res.error, 'error');
             return;
           }
+          const localizedReason = global.MTData && global.MTData.formatFuelReason ? global.MTData.formatFuelReason(res.entry) : res.entry.reason;
           ui.showToast(
             res.entry.reconciliationStatus === 'Discrepancy'
-              ? L(`DISCREPANCY FLAGGED for ${res.vehicle.regNo}: ${res.entry.reason}`, `${res.vehicle.regNo} में ईंधन विसंगति चिह्नित: ${res.entry.reason}`)
+              ? L(`DISCREPANCY FLAGGED for ${res.vehicle.regNo}: ${localizedReason}`, `${res.vehicle.regNo} में ईंधन विसंगति चिह्नित: ${localizedReason}`)
               : L(`Reconciled ${res.entry.liters} L for ${res.vehicle.regNo}.`, `${res.vehicle.regNo} के लिए ${res.entry.liters} लीटर ईंधन एंट्री सहेजी गई।`),
             res.entry.reconciliationStatus === 'Discrepancy' ? 'error' : 'success'
           );
         } finally {
+          isCommittingInlineForm = false;
           if (btn) btn.disabled = false;
         }
         return;
@@ -1513,6 +1594,7 @@
         const btn = e.target.querySelector('button[type="submit"]');
         if (btn) btn.disabled = true;
         try {
+          isCommittingInlineForm = true;
           const res = await store.logFuelEntry(vid, {
             date: document.getElementById('ffl-date').value,
             liters: Number(document.getElementById('ffl-liters').value),
@@ -1524,13 +1606,15 @@
             ui.showToast(res.error, 'error');
             return;
           }
+          const localizedReason = global.MTData && global.MTData.formatFuelReason ? global.MTData.formatFuelReason(res.entry) : res.entry.reason;
           ui.showToast(
             res.entry.reconciliationStatus === 'Discrepancy'
-              ? L(`DISCREPANCY FLAGGED for ${res.vehicle.regNo}: ${res.entry.reason}`, `${res.vehicle.regNo} में ईंधन विसंगति चिह्नित: ${res.entry.reason}`)
+              ? L(`DISCREPANCY FLAGGED for ${res.vehicle.regNo}: ${localizedReason}`, `${res.vehicle.regNo} में ईंधन विसंगति चिह्नित: ${localizedReason}`)
               : L(`Reconciled ${res.entry.liters} L for ${res.vehicle.regNo}.`, `${res.vehicle.regNo} के लिए ${res.entry.liters} लीटर ईंधन एंट्री सहेजी गई।`),
             res.entry.reconciliationStatus === 'Discrepancy' ? 'error' : 'success'
           );
         } finally {
+          isCommittingInlineForm = false;
           if (btn) btn.disabled = false;
         }
         return;
@@ -1585,9 +1669,12 @@
           const panY = gpsMap.gpsUIState.panY || 0;
           const vpLeftPct = Number((50 + (pxPct - 50) * zoom).toFixed(3));
           const vpTopPct = Number((50 + (pyPct - 50) * zoom).toFixed(3));
+          const vpEl = document.getElementById('gps-map-viewport');
+          const vpHeight = (vpEl && vpEl.clientHeight) || 420;
+          const effTopPct = vpTopPct + (panY / Math.max(200, vpHeight)) * 100;
           popup.style.left = `calc(${vpLeftPct}% + ${panX}px)`;
           popup.style.top = `calc(${vpTopPct}% + ${panY}px)`;
-          popup.style.transform = vpTopPct < 38 ? 'translate(-50%, 14px)' : 'translate(-50%, -108%)';
+          popup.style.transform = effTopPct < 38 ? 'translate(-50%, 14px)' : 'translate(-50%, -108%)';
         }
       }
     };
@@ -1779,7 +1866,7 @@
     const statusPill = document.getElementById('vf-mil-status-pill');
     if (!origEl || !currEl || !dropInput) return;
     const fuelType = fuelEl ? fuelEl.value : 'Diesel';
-    const uLbl = 'km/L';
+    const uLbl = L('km/L', 'किमी/ली.');
     const mil = global.MTData.evaluateMileage({
       originalMileage: Number(origEl.value),
       currentMileage: currEl.value === '' ? '' : Number(currEl.value),
@@ -1885,6 +1972,12 @@
           ui.closeModal();
           ui.showToast(L('Password updated successfully.', 'पासवर्ड सफलतापूर्वक अपडेट हो गया।'), 'success');
         } catch (err) {
+          if (err && err.status === 401) {
+            ui.closeModal();
+            store.logout();
+            ui.showToast(L('Session expired. Please sign in again.', 'सत्र समाप्त हो गया है। कृपया पुनः साइन इन करें।'), 'error');
+            return;
+          }
           errBox.textContent = err.message || L('Could not update password.', 'पासवर्ड अपडेट नहीं हो सका।');
           errBox.classList.remove('hidden');
         } finally {
@@ -2138,9 +2231,7 @@
     const recovery = global.MTSupabase && global.MTSupabase.parseRecoveryHash();
     if (recovery) {
       recoveryAccessToken = recovery.accessToken;
-      if (store.state.currentUser) {
-        store.logout();
-      }
+      store.logout();
       if (global.history && global.history.replaceState) {
         global.history.replaceState(null, '', '#/');
       }
@@ -2150,7 +2241,9 @@
     store.onSyncError((msg) => ui.showToast(msg, 'error'));
     store.subscribe(() => renderCurrentRoute());
     renderCurrentRoute();
-    store.initSupabaseConnection();
+    if (!recovery) {
+      store.initSupabaseConnection();
+    }
   }
 
   document.addEventListener('DOMContentLoaded', bootstrap);

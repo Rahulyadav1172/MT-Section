@@ -257,6 +257,11 @@
     setElText('.sidebar-brand-text span', hi ? 'MT शाखा • वाहन पोर्टल' : 'MT Branch • Fleet Portal');
     setElAttr('#close-sidebar-mobile', 'aria-label', hi ? 'नेविगेशन बंद करें' : 'Close navigation');
     setElAttr('#open-sidebar-mobile', 'aria-label', hi ? 'नेविगेशन खोलें' : 'Open navigation');
+    setElAttr('#login-lang-toggle', 'aria-label', hi ? 'भाषा चुनें' : 'Language Switcher');
+    setElAttr('#topbar-lang-toggle', 'aria-label', hi ? 'भाषा चुनें' : 'Language Switcher');
+    setElAttr('#app-sidebar', 'aria-label', hi ? 'पोर्टल नेविगेशन' : 'Portal Navigation');
+    setElAttr('.login-card-emblem img', 'alt', hi ? 'उत्तर प्रदेश पुलिस प्रतीक चिन्ह' : 'Uttar Pradesh Police Emblem');
+    setElAttr('#app-sidebar .sidebar-brand img', 'alt', hi ? 'उत्तर प्रदेश पुलिस प्रतीक चिन्ह' : 'Uttar Pradesh Police Emblem');
 
     const navLabels = {
       '/dashboard': ['Dashboard', 'डैशबोर्ड'],

@@ -112,13 +112,22 @@
       path.startsWith('/auth/v1/token') ||
       path.startsWith('/auth/v1/recover') ||
       path.startsWith('/auth/v1/logout') ||
-      path.startsWith('/auth/v1/user');
+      Boolean(options._overrideToken);
     if (!isAuthEndpoint && !options._retried) {
+      const hadToken = Boolean(authSession && authSession.access_token);
       await ensureFreshSession();
+      if (hadToken && !authSession) {
+        const err = new Error(L('Your session has expired. Please sign in again.', 'आपका सत्र समाप्त हो गया है। कृपया पुनः साइन इन करें।'));
+        err.status = 401;
+        throw err;
+      }
     }
 
+    const reqInit = { ...options };
+    delete reqInit._retried;
+    delete reqInit._overrideToken;
     const res = await fetch(`${url}${path}`, {
-      ...options,
+      ...reqInit,
       headers: buildHeaders({
         'Content-Type': 'application/json',
         ...(options.headers || {})
@@ -205,15 +214,18 @@
   }
 
   async function updateUserPassword(newPassword, overrideAccessToken = null) {
-    const token = overrideAccessToken || (authSession && authSession.access_token);
-    if (!token) throw new Error(L('Active session or recovery token required to update password.', 'पासवर्ड अपडेट करने के लिए सक्रिय सत्र या रिकवरी टोकन आवश्यक है।'));
-    const data = await requestJSON('/auth/v1/user', {
+    if (!overrideAccessToken && (!authSession || !authSession.access_token)) {
+      throw new Error(L('Active session or recovery token required to update password.', 'पासवर्ड अपडेट करने के लिए सक्रिय सत्र या रिकवरी टोकन आवश्यक है।'));
+    }
+    const reqOpts = {
       method: 'PUT',
-      headers: {
-        Authorization: `Bearer ${token}`
-      },
       body: JSON.stringify({ password: String(newPassword || '') })
-    });
+    };
+    if (overrideAccessToken) {
+      reqOpts._overrideToken = true;
+      reqOpts.headers = { Authorization: `Bearer ${overrideAccessToken}` };
+    }
+    const data = await requestJSON('/auth/v1/user', reqOpts);
     return data;
   }
 
@@ -871,12 +883,15 @@
     const encodedPath = encodeStoragePath(cleanPath);
     const encodedBucket = encodeURIComponent(bucketName);
 
+    const reqHeaders = {
+      'Content-Type': blob.type || 'application/octet-stream'
+    };
+    if (bucketName !== 'repair-bills') {
+      reqHeaders['x-upsert'] = 'true';
+    }
     const res = await fetch(`${url}/storage/v1/object/${encodedBucket}/${encodedPath}`, {
       method: 'POST',
-      headers: buildHeaders({
-        'Content-Type': blob.type || 'application/octet-stream',
-        'x-upsert': 'true'
-      }),
+      headers: buildHeaders(reqHeaders),
       body: blob
     });
 
@@ -951,7 +966,7 @@
       return fileObj;
     }
     const safeName = (fileObj.name || `${kind}.pdf`).replace(/[^a-zA-Z0-9._-]/g, '_');
-    const path = `${vehicleId}/${jobId}_${kind}_${safeName}`;
+    const path = `${vehicleId}/${jobId}_${kind}_${Date.now()}_${safeName}`;
     const uploaded = await uploadToBucket('repair-bills', path, fileObj.dataUrl);
     return {
       ...fileObj,

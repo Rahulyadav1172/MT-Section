@@ -202,7 +202,12 @@ REVOKE ALL ON FUNCTION public.resolve_officer_email(TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.resolve_officer_email(TEXT) TO anon, authenticated;
 
 -- Provision or link a public.user_roles row for an auth.users account
-CREATE OR REPLACE FUNCTION public.ensure_user_role_row(p_user_id UUID, p_email TEXT, p_meta JSONB)
+CREATE OR REPLACE FUNCTION public.ensure_user_role_row(
+  p_user_id UUID,
+  p_email TEXT,
+  p_meta JSONB,
+  p_app_meta JSONB DEFAULT '{}'::jsonb
+)
 RETURNS VOID
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -228,10 +233,12 @@ BEGIN
 
   IF (SELECT COUNT(*) FROM public.user_roles) = 0 THEN
     v_role := 'super_admin';
-  ELSE
-    -- Never trust client-supplied signup metadata for privilege escalation;
-    -- subsequent accounts default to 'admin' and can be promoted by Super Admin.
+  ELSIF COALESCE(p_app_meta->>'provisioned_by', '') = 'super_admin' THEN
+    -- Only accounts explicitly provisioned via admin_create_officer_account receive 'admin' automatically.
     v_role := 'admin';
+  ELSE
+    -- Block privilege escalation from public /auth/v1/signup calls.
+    RETURN;
   END IF;
 
   v_username := COALESCE(NULLIF(TRIM(p_meta->>'username'), ''), SPLIT_PART(p_email, '@', 1));
@@ -258,7 +265,7 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.ensure_user_role_row(UUID, TEXT, JSONB) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.ensure_user_role_row(UUID, TEXT, JSONB, JSONB) FROM PUBLIC, anon, authenticated;
 
 -- Auto-link / provision public.user_roles whenever a user is created in Supabase Auth
 CREATE OR REPLACE FUNCTION public.handle_new_auth_user()
@@ -268,7 +275,12 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 BEGIN
-  PERFORM public.ensure_user_role_row(NEW.id, NEW.email, COALESCE(NEW.raw_user_meta_data, '{}'::jsonb));
+  PERFORM public.ensure_user_role_row(
+    NEW.id,
+    NEW.email,
+    COALESCE(NEW.raw_user_meta_data, '{}'::jsonb),
+    COALESCE(NEW.raw_app_meta_data, '{}'::jsonb)
+  );
   RETURN NEW;
 END;
 $$;
@@ -355,7 +367,7 @@ BEGIN
     v_email,
     crypt(p_password, gen_salt('bf')),
     NOW(),
-    '{"provider":"email","providers":["email"]}'::jsonb,
+    '{"provider":"email","providers":["email"],"provisioned_by":"super_admin"}'::jsonb,
     jsonb_build_object('officer_name', v_name, 'badge_id', v_badge, 'username', v_uname),
     NOW(),
     NOW(),
@@ -423,6 +435,12 @@ BEGIN
       email_confirmed_at = COALESCE(email_confirmed_at, NOW()),
       updated_at = NOW()
   WHERE id = v_row.user_id;
+
+  BEGIN
+    DELETE FROM auth.sessions WHERE user_id = v_row.user_id;
+  EXCEPTION WHEN undefined_table THEN
+    NULL;
+  END;
 
   RETURN v_row;
 END;
@@ -716,18 +734,18 @@ BEGIN
       RAISE EXCEPTION 'Permission denied: Only Super Admin can reduce vehicle odometer reading.';
     END IF;
 
-    v_old_len := jsonb_array_length(COALESCE(OLD.transfer_history, '[]'::jsonb));
-    IF v_old_len > 0 THEN
+    IF NEW.transfer_history IS DISTINCT FROM OLD.transfer_history THEN
+      v_old_len := jsonb_array_length(COALESCE(OLD.transfer_history, '[]'::jsonb));
       IF NEW.transfer_history IS NULL OR jsonb_typeof(NEW.transfer_history) <> 'array' THEN
         NEW.transfer_history := OLD.transfer_history;
       ELSE
         v_new_len := jsonb_array_length(NEW.transfer_history);
-        v_shift := CASE WHEN v_new_len >= v_old_len THEN v_new_len - v_old_len ELSE 1 END;
-        IF v_new_len < LEAST(25, v_old_len) OR v_shift > 1 THEN
+        IF v_new_len <> LEAST(25, v_old_len + 1) THEN
           NEW.transfer_history := OLD.transfer_history;
         ELSE
-          FOR v_idx IN 0..(LEAST(25 - v_shift, v_old_len) - 1) LOOP
-            IF (NEW.transfer_history->(v_idx + v_shift)) IS DISTINCT FROM (OLD.transfer_history->v_idx) THEN
+          v_shift := LEAST(24, v_old_len);
+          FOR v_idx IN 0..(v_shift - 1) LOOP
+            IF (NEW.transfer_history->(v_idx + 1)) IS DISTINCT FROM (OLD.transfer_history->v_idx) THEN
               NEW.transfer_history := OLD.transfer_history;
               EXIT;
             END IF;
@@ -774,6 +792,36 @@ DROP TRIGGER IF EXISTS trg_guard_maintenance_update ON public.maintenance_logs;
 CREATE TRIGGER trg_guard_maintenance_update
   BEFORE UPDATE ON public.maintenance_logs
   FOR EACH ROW EXECUTE FUNCTION public.guard_maintenance_update();
+
+CREATE OR REPLACE FUNCTION public.enforce_log_insert_integrity()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF auth.uid() IS NOT NULL THEN
+    NEW.logged_by := auth.uid();
+  END IF;
+  IF TG_TABLE_NAME = 'fuel_logs' THEN
+    IF COALESCE(NEW.liters, 0) <= 0 OR NEW.new_odometer IS NULL OR NEW.prev_odometer IS NULL OR NEW.new_odometer <= NEW.prev_odometer THEN
+      RAISE EXCEPTION 'Invalid fuel log metrics: positive liters and strictly increasing odometer required.';
+    END IF;
+    NEW.distance_km := NEW.new_odometer - NEW.prev_odometer;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_fuel_logs_insert_integrity ON public.fuel_logs;
+CREATE TRIGGER trg_fuel_logs_insert_integrity
+  BEFORE INSERT ON public.fuel_logs
+  FOR EACH ROW EXECUTE FUNCTION public.enforce_log_insert_integrity();
+
+DROP TRIGGER IF EXISTS trg_maintenance_logs_insert_integrity ON public.maintenance_logs;
+CREATE TRIGGER trg_maintenance_logs_insert_integrity
+  BEFORE INSERT ON public.maintenance_logs
+  FOR EACH ROW EXECUTE FUNCTION public.enforce_log_insert_integrity();
 
 CREATE OR REPLACE FUNCTION public.enforce_audit_actor()
 RETURNS TRIGGER
@@ -857,8 +905,8 @@ CREATE POLICY "Authenticated MT users read compliance" ON public.compliance_aler
 DROP POLICY IF EXISTS "Super Admin and Admin update compliance" ON public.compliance_alerts;
 CREATE POLICY "Super Admin and Admin update compliance" ON public.compliance_alerts
   FOR UPDATE TO authenticated
-  USING (public.get_my_role() IN ('super_admin', 'admin'))
-  WITH CHECK (public.get_my_role() IN ('super_admin', 'admin'));
+  USING (public.get_my_role() = 'super_admin')
+  WITH CHECK (public.get_my_role() = 'super_admin');
 
 -- audit_logs policies
 DROP POLICY IF EXISTS "Only Super Admin reads audit logs" ON public.audit_logs;
@@ -878,11 +926,14 @@ CREATE POLICY "Authenticated MT users insert audit logs" ON public.audit_logs
 -- 4. SUPABASE STORAGE BUCKETS & POLICIES (vehicle-photos & repair-bills)
 -- ============================================================================
 
-INSERT INTO storage.buckets (id, name, public)
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 VALUES
-  ('vehicle-photos', 'vehicle-photos', FALSE),
-  ('repair-bills', 'repair-bills', FALSE)
-ON CONFLICT (id) DO UPDATE SET public = FALSE;
+  ('vehicle-photos', 'vehicle-photos', FALSE, 5242880, ARRAY['image/jpeg', 'image/png', 'image/webp']),
+  ('repair-bills', 'repair-bills', FALSE, 5242880, ARRAY['image/jpeg', 'image/png', 'image/webp', 'application/pdf'])
+ON CONFLICT (id) DO UPDATE
+  SET public = FALSE,
+      file_size_limit = EXCLUDED.file_size_limit,
+      allowed_mime_types = EXCLUDED.allowed_mime_types;
 
 DROP POLICY IF EXISTS "Public read vehicle-photos and repair-bills" ON storage.objects;
 DROP POLICY IF EXISTS "Authenticated MT read vehicle-photos and repair-bills" ON storage.objects;
@@ -905,8 +956,8 @@ DROP POLICY IF EXISTS "Authenticated MT update vehicle-photos and repair-bills" 
 CREATE POLICY "Authenticated MT update vehicle-photos and repair-bills" ON storage.objects
   FOR UPDATE TO authenticated
   USING (
-    bucket_id IN ('vehicle-photos', 'repair-bills')
-    AND public.get_my_role() IN ('super_admin', 'admin')
+    (bucket_id = 'vehicle-photos' AND public.get_my_role() IN ('super_admin', 'admin'))
+    OR (bucket_id = 'repair-bills' AND public.get_my_role() = 'super_admin')
   );
 
 DROP POLICY IF EXISTS "Super Admin and Admin delete storage objects" ON storage.objects;

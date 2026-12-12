@@ -1278,6 +1278,7 @@ button, input, select, textarea {
   padding: 5px 8px;
   font-size: 0.8rem;
   width: auto;
+  max-width: 100%;
 }
 
 .dropdown-filter-actions {
@@ -3465,6 +3466,15 @@ body.modal-open {
   .lang-pill-opt {
     padding: 4px 8px;
     font-size: 0.72rem;
+  }
+  .btn {
+    white-space: normal;
+    text-align: center;
+    max-width: 100%;
+  }
+  .mt-select,
+  .mt-select-sm {
+    max-width: 100%;
   }
   .login-main-centered {
     padding: 58px 18px 28px;

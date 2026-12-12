@@ -461,7 +461,7 @@
       pdf.text(
         pdf.margin + 8,
         pdf.y - 24,
-        `Current mileage (${mil.current} ${mil.unitLabel}) variance: ${mil.varianceLabel} vs original (${mil.original} ${mil.unitLabel}) [Threshold: ${mil.thresholdPct}%].`,
+        `Current mileage (${mil.current} km/L) variance: ${mil.varianceLabelEn || mil.varianceLabel} vs original (${mil.original} km/L) [Threshold: ${mil.thresholdPct}%].`,
         8.2,
         false,
         [0.45, 0.1, 0.1]
@@ -469,9 +469,9 @@
       pdf.y -= 40;
     }
     pdf.keyValueGrid([
-      ['Original Mileage (When New)', `${mil.original} ${mil.unitLabel}`],
-      ['Current Tested Mileage', `${mil.current} ${mil.unitLabel}`],
-      ['Mileage Variance', `${mil.varianceLabel} (Alert Threshold: ${mil.thresholdPct}%)`],
+      ['Original Mileage (When New)', `${mil.original} km/L`],
+      ['Current Tested Mileage', `${mil.current} km/L`],
+      ['Mileage Variance', `${mil.varianceLabelEn || mil.varianceLabel} (Alert Threshold: ${mil.thresholdPct}%)`],
       ['Performance Verdict', mil.isPoorPerforming ? 'FLAGGED - Poor Performing / High Fuel' : 'Normal Fuel Efficiency']
     ]);
 
@@ -957,7 +957,7 @@
     runPrintSheet(`
       <div class="print-doc-wrap">
         <div class="print-doc-header">
-          <img src="assets/up-police-logo.png" alt="UP Police" class="print-logo" />
+          <img src="assets/up-police-logo.png" alt="${escPrint(L('UP Police', 'उत्तर प्रदेश पुलिस'))}" class="print-logo" />
           <div>
             <div class="print-eyebrow">${escPrint(L('UTTAR PRADESH POLICE • MOTOR TRANSPORT (MT) BRANCH, AYODHYA', 'उत्तर प्रदेश पुलिस • मोटर परिवहन (MT) शाखा, अयोध्या'))}</div>
             <h1>${escPrint(L('OFFICIAL MT DUTY SLIP & VEHICLE GATE PASS', 'आधिकारिक MT ड्यूटी स्लिप एवं वाहन गेट पास'))}</h1>
@@ -968,10 +968,10 @@
           <tr><th>${escPrint(L('Registration No.', 'रजिस्ट्रेशन नंबर'))}</th><td><strong>${escPrint(v.regNo)}</strong></td><th>${escPrint(L('Call Sign / Fleet ID', 'कॉल साइन / फ्लीट आईडी'))}</th><td>${escPrint(v.callSign)} (${escPrint(v.id)})</td></tr>
           <tr><th>${escPrint(L('Vehicle Make & Model', 'वाहन कंपनी एवं मॉडल'))}</th><td>${escPrint(v.fullName)} (${escPrint(v.year)})</td><th>${escPrint(L('Department / Class', 'विभाग / श्रेणी'))}</th><td>${escPrint(tDept(v.department))} • ${escPrint(tType(v.vehicleType))}</td></tr>
           <tr><th>${escPrint(L('Allocation (Thana / Unit)', 'तैनाती (थाना / इकाई)'))}</th><td><strong>${escPrint(v.unit)}</strong></td><th>${escPrint(L('Operational Status', 'परिचालन स्थिति'))}</th><td>${escPrint(tStatus(v.status))}</td></tr>
-          <tr><th>${escPrint(L('Assigned Driver & PNO', 'तैनात चालक एवं PNO'))}</th><td>${escPrint(v.driverName)} (PNO: ${escPrint(v.driverPNO)})</td><th>${escPrint(L('Driver Mobile', 'चालक मोबाइल'))}</th><td>${escPrint(v.driverMobile || 'N/A')}</td></tr>
-          <tr><th>${escPrint(L('Out Odometer Reading', 'प्रस्थान ओडोमीटर (कुल किमी)'))}</th><td><strong>${Number(v.odometer || 0).toLocaleString('en-IN')} km</strong></td><th>${escPrint(L('Fuel / Seating', 'ईंधन / सिटिंग'))}</th><td>${escPrint(tFuel(v.fuelType))} • ${escPrint(v.seating || '5')} ${escPrint(L('Seats', 'सीट'))}</td></tr>
+          <tr><th>${escPrint(L('Assigned Driver & PNO', 'तैनात चालक एवं PNO'))}</th><td>${escPrint(v.driverName)} (${escPrint(L('PNO:', 'PNO:'))} ${escPrint(v.driverPNO)})</td><th>${escPrint(L('Driver Mobile', 'चालक मोबाइल'))}</th><td>${escPrint(v.driverMobile || L('N/A', 'उपलब्ध नहीं'))}</td></tr>
+          <tr><th>${escPrint(L('Out Odometer Reading', 'प्रस्थान ओडोमीटर (कुल किमी)'))}</th><td><strong>${Number(v.odometer || 0).toLocaleString('en-IN')} ${escPrint(L('km', 'किमी'))}</strong></td><th>${escPrint(L('Fuel / Seating', 'ईंधन / सिटिंग'))}</th><td>${escPrint(tFuel(v.fuelType))} • ${escPrint(v.seating || '5')} ${escPrint(L('Seats', 'सीट'))}</td></tr>
           <tr><th>${escPrint(L('Duty Destination / Purpose', 'ड्यूटी गंतव्य / उद्देश्य'))}</th><td colspan="3" style="height:36px;"></td></tr>
-          <tr><th>${escPrint(L('In Odometer & Time', 'वापसी ओडोमीटर एवं समय'))}</th><td>_________________ km | _____ hrs</td><th>${escPrint(L('Fuel Issued (Slip No.)', 'जारी ईंधन (पर्ची संख्या)'))}</th><td>_________ L | # _________</td></tr>
+          <tr><th>${escPrint(L('In Odometer & Time', 'वापसी ओडोमीटर एवं समय'))}</th><td>_________________ ${escPrint(L('km', 'किमी'))} | _____ ${escPrint(L('hrs', 'बजे'))}</td><th>${escPrint(L('Fuel Issued (Slip No.)', 'जारी ईंधन (पर्ची संख्या)'))}</th><td>_________ ${escPrint(L('L', 'ली.'))} | # _________</td></tr>
         </table>
         <div class="print-compliance-row">
           <strong>${escPrint(L('Document Validity:', 'दस्तावेज़ वैधता:'))}</strong>
@@ -991,7 +991,7 @@
     runPrintSheet(`
       <div class="print-doc-wrap">
         <div class="print-doc-header">
-          <img src="assets/up-police-logo.png" alt="UP Police" class="print-logo" />
+          <img src="assets/up-police-logo.png" alt="${escPrint(L('UP Police', 'उत्तर प्रदेश पुलिस'))}" class="print-logo" />
           <div>
             <div class="print-eyebrow">${escPrint(L('UTTAR PRADESH POLICE • MT WORKSHOP, AYODHYA', 'उत्तर प्रदेश पुलिस • MT वर्कशॉप, अयोध्या'))}</div>
             <h1>${escPrint(L('WORKSHOP MAINTENANCE JOB CARD', 'वर्कशॉप मरम्मत जॉब कार्ड'))} (${escPrint(job.id)})</h1>
@@ -1002,7 +1002,7 @@
           <tr><th>${escPrint(L('Registration No.', 'रजिस्ट्रेशन नंबर'))}</th><td><strong>${escPrint(v.regNo)}</strong></td><th>${escPrint(L('Vehicle Model', 'वाहन मॉडल'))}</th><td>${escPrint(v.fullName)} (${escPrint(tDept(v.department))})</td></tr>
           <tr><th>${escPrint(L('Unit / Station', 'इकाई / थाना'))}</th><td>${escPrint(v.unit)}</td><th>${escPrint(L('Driver & PNO', 'चालक एवं PNO'))}</th><td>${escPrint(v.driverName)} (${escPrint(v.driverPNO)})</td></tr>
           <tr><th>${escPrint(L('Workshop Name', 'वर्कशॉप का नाम'))}</th><td>${escPrint(job.workshop)}</td><th>${escPrint(L('Estimated / Final Cost', 'अनुमानित / अंतिम लागत'))}</th><td><strong>&#8377;${Number(job.cost || 0).toLocaleString('en-IN')}</strong></td></tr>
-          <tr><th>${escPrint(L('Odometer at Service', 'सर्विस पर ओडोमीटर'))}</th><td>${Number(v.odometer || 0).toLocaleString('en-IN')} km</td><th>${escPrint(L('Job Card State', 'जॉब कार्ड स्थिति'))}</th><td>${escPrint(tJobState(job.state))}</td></tr>
+          <tr><th>${escPrint(L('Odometer at Service', 'सर्विस पर ओडोमीटर'))}</th><td>${Number(v.odometer || 0).toLocaleString('en-IN')} ${escPrint(L('km', 'किमी'))}</td><th>${escPrint(L('Job Card State', 'जॉब कार्ड स्थिति'))}</th><td>${escPrint(tJobState(job.state))}</td></tr>
           <tr><th>${escPrint(L('Repair / Work Description', 'मरम्मत / कार्य विवरण'))}</th><td colspan="3" style="padding:10px;"><div style="min-height:64px;">${escPrint(job.work)}</div></td></tr>
         </table>
         <div class="print-sign-row">

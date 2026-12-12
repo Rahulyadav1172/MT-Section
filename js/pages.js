@@ -258,7 +258,7 @@
                         <div>
                           <div><span class="reg-plate" style="font-size:0.74rem;margin-right:6px;">${escapeHTML(it.regNo)}</span><strong>${escapeHTML(tDocLabel(it.docLabel))}</strong></div>
                           <div style="font-size:0.74rem;color:#475569;margin-top:2px;">
-                            ${it.daysLeft < 0 ? `<strong style="color:#dc2626;">${escapeHTML(L(`Expired ${Math.abs(it.daysLeft)}d ago`, `${Math.abs(it.daysLeft)} दिन पहले समाप्त`))}</strong>` : `<strong>${escapeHTML(L(`${it.daysLeft}d left`, `${it.daysLeft} दिन शेष`))}</strong>`} • ${escapeHTML(tDept(it.department))} (${escapeHTML(it.unit)})
+                            ${it.daysLeft < 0 ? `<strong style="color:#dc2626;">${escapeHTML(L(`Expired ${Math.abs(it.daysLeft)}d ago`, `${Math.abs(it.daysLeft)} दिन पहले समाप्त`))}</strong>` : it.daysLeft === 0 ? `<strong style="color:#dc2626;">${escapeHTML(L('Due Today', 'आज देय'))}</strong>` : `<strong>${escapeHTML(L(`${it.daysLeft}d left`, `${it.daysLeft} दिन शेष`))}</strong>`} • ${escapeHTML(tDept(it.department))} (${escapeHTML(it.unit)})
                           </div>
                         </div>
                         <a href="#/fleet/${encodeURIComponent(it.vehicleId)}" class="btn btn-outline btn-xs">${escapeHTML(L('Open', 'खोलें'))}</a>
@@ -979,7 +979,7 @@
                 <span class="fuel-status-badge ${badgeCls}" style="margin-left:6px;">${escapeHTML(tFuelStatus(l.reconciliationStatus))}</span>
               </div>
               <div style="font-size:0.76rem;margin-top:3px;">${l.liters} ${escapeHTML(L('L', 'ली.'))} • ${formatNumber(l.prevOdometer)} &rarr; ${formatNumber(l.odometer)} ${escapeHTML(L('km', 'किमी'))} (${l.distance} ${escapeHTML(L('km', 'किमी'))} @ <strong>${l.efficiency} ${escapeHTML(L('km/L', 'किमी/ली.'))}</strong>)</div>
-              <div style="font-size:0.73rem;color:${isDisc ? '#b91c1c' : '#475569'};font-weight:${isDisc ? '700' : '500'};">${escapeHTML(l.reason)}</div>
+              <div style="font-size:0.73rem;color:${isDisc ? '#b91c1c' : '#475569'};font-weight:${isDisc ? '700' : '500'};">${escapeHTML(global.MTData && global.MTData.formatFuelReason ? global.MTData.formatFuelReason(l) : l.reason)}</div>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               ${canDeleteFuel ? `<button type="button" class="btn btn-outline btn-xs" data-edit-fuel="${escapeHTML(v.id)}:${escapeHTML(l.id)}">${escapeHTML(L('Edit', 'संपादित'))}</button><button type="button" class="btn btn-danger-outline btn-xs" data-del-fuel="${escapeHTML(v.id)}:${escapeHTML(l.id)}">${escapeHTML(L('Del', 'हटाएं'))}</button>` : ''}
@@ -1150,7 +1150,7 @@
           <div class="reminder-item-card tier-${it.tier}">
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <span class="reg-plate" style="font-size:0.76rem;">${escapeHTML(it.regNo)}</span>
-              <span class="tier-badge tier-badge-${it.tier}">${escapeHTML(it.daysLeft < 0 ? L(`EXPIRED ${Math.abs(it.daysLeft)}D AGO`, `${Math.abs(it.daysLeft)} दिन पहले समाप्त`) : L(`${it.daysLeft}D LEFT`, `${it.daysLeft} दिन शेष`))}</span>
+              <span class="tier-badge tier-badge-${it.tier}">${escapeHTML(it.daysLeft < 0 ? L(`EXPIRED ${Math.abs(it.daysLeft)}D AGO`, `${Math.abs(it.daysLeft)} दिन पहले समाप्त`) : it.daysLeft === 0 ? L('DUE TODAY', 'आज देय') : L(`${it.daysLeft}D LEFT`, `${it.daysLeft} दिन शेष`))}</span>
             </div>
             <div style="font-size:0.82rem;">
               <strong>${escapeHTML(tDocLabel(it.docLabel))}</strong> • ${escapeHTML(L('Due:', 'अंतिम तिथि:'))} <strong>${escapeHTML(it.date)}</strong>
@@ -1182,7 +1182,7 @@
         <section class="page-card">
           <div class="page-card-head" style="margin-bottom:16px;">
             <div style="display:flex;align-items:center;gap:10px;">
-              <img src="assets/up-police-logo.png" alt="Uttar Pradesh Police Emblem" class="up-police-logo up-police-logo-card" />
+              <img src="assets/up-police-logo.png" alt="${escapeHTML(L('Uttar Pradesh Police Emblem', 'उत्तर प्रदेश पुलिस प्रतीक चिन्ह'))}" class="up-police-logo up-police-logo-card" />
               <h2>${escapeHTML(L('Full-Fleet Official Reports', 'संपूर्ण फ्लीट आधिकारिक रिपोर्ट'))} (${vehicles.length} ${escapeHTML(L('Vehicles', 'वाहन'))})</h2>
             </div>
           </div>
@@ -1201,7 +1201,7 @@
         <section class="page-card">
           <div class="page-card-head" style="margin-bottom:16px;">
             <div style="display:flex;align-items:center;gap:10px;">
-              <img src="assets/up-police-logo.png" alt="Uttar Pradesh Police Emblem" class="up-police-logo up-police-logo-card" />
+              <img src="assets/up-police-logo.png" alt="${escapeHTML(L('Uttar Pradesh Police Emblem', 'उत्तर प्रदेश पुलिस प्रतीक चिन्ह'))}" class="up-police-logo up-police-logo-card" />
               <h2>${escapeHTML(L('Single-Vehicle History & Maintenance Report', 'एकल वाहन इतिहास एवं मरम्मत रिपोर्ट'))}</h2>
             </div>
           </div>
@@ -1229,7 +1229,7 @@
       <section class="page-card" style="margin-top:18px;">
         <div class="page-card-head" style="margin-bottom:16px;">
           <div style="display:flex;align-items:center;gap:10px;">
-            <img src="assets/up-police-logo.png" alt="Uttar Pradesh Police Emblem" class="up-police-logo up-police-logo-card" />
+            <img src="assets/up-police-logo.png" alt="${escapeHTML(L('Uttar Pradesh Police Emblem', 'उत्तर प्रदेश पुलिस प्रतीक चिन्ह'))}" class="up-police-logo up-police-logo-card" />
             <div>
               <h2 style="margin:0;">${escapeHTML(L('Department-Wise Quick Export', 'विभाग-वार त्वरित एक्सपोर्ट'))}</h2>
               <p style="margin:2px 0 0;font-size:0.78rem;color:#475569;">${escapeHTML(L('Download dedicated PDF Audit Dossiers or RTC / Excel CSV registers per Police Wing.', 'प्रत्येक पुलिस शाखा के लिए अलग PDF ऑडिट रिपोर्ट या RTC / Excel CSV रजिस्टर डाउनलोड करें।'))}</p>

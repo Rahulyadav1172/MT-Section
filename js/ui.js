@@ -178,7 +178,7 @@
               .map((k) => photos[k] && photos[k].dataUrl)
               .find((u) => u && isSafeMediaUrl(u, false)) || '';
             const mediaPreview = previewUrl
-              ? `<img src="${escapeHTML(previewUrl)}" alt="${escapeHTML(v.regNo)} Photo" class="card-real-photo" />`
+              ? `<img src="${escapeHTML(previewUrl)}" alt="${escapeHTML(v.regNo)} ${escapeHTML(L('Photo', 'फ़ोटो'))}" class="card-real-photo" />`
               : renderOfficialPhotoPlaceholder(v, photoCount, 'card');
             return `
             <article class="vehicle-card ${mil.isPoorPerforming ? 'flagged-poor-perf' : ''}">
@@ -229,7 +229,7 @@
                   </div>
                   <div class="spec-cell">
                     <span>${L('Driver Mobile', 'चालक मोबाइल')}</span>
-                    <strong>${escapeHTML(v.driverMobile || 'N/A')}</strong>
+                    <strong>${escapeHTML(v.driverMobile || L('N/A', 'उपलब्ध नहीं'))}</strong>
                   </div>
                 </div>
 
@@ -560,7 +560,7 @@
           <div class="expense-kpi-card"><span>${L('5-Yr Rolling Spend', '5-वर्षीय कुल खर्च')}</span><strong>₹${formatNumber(exp.fiveYearCost)}</strong></div>
           <div class="expense-kpi-card"><span>${L(`Year ${exp.currentYear} Spend`, `वर्ष ${exp.currentYear} खर्च`)}</span><strong>₹${formatNumber(exp.thisYearCost)}</strong></div>
           <div class="expense-kpi-card"><span>${L('Avg Expense / Year', 'औसत वार्षिक खर्च')}</span><strong>₹${formatNumber(exp.avgAnnual)}</strong></div>
-          <div class="expense-kpi-card"><span id="expense-filtered-kpi-title">${effectiveFilter === 'all' ? L('Repair Cost / km', 'मरम्मत खर्च / किमी') : `${L('Filtered', 'फ़िल्टर')} (${effectiveFilter})`}</span><strong id="expense-filtered-kpi-val">${effectiveFilter === 'all' ? `₹${exp.costPerKm.toFixed(2)}/${L('km', 'किमी')}` : `₹${formatNumber(filteredTotal)} (${filteredItems.length})`}</strong></div>
+          <div class="expense-kpi-card"><span id="expense-filtered-kpi-title">${effectiveFilter === 'all' ? L('Repair Cost / km', 'मरम्मत खर्च / किमी') : `${L('Filtered', 'फ़िल्टर')} (${escapeHTML(effectiveFilter)})`}</span><strong id="expense-filtered-kpi-val">${effectiveFilter === 'all' ? `₹${exp.costPerKm.toFixed(2)}/${L('km', 'किमी')}` : `₹${formatNumber(filteredTotal)} (${filteredItems.length})`}</strong></div>
         </div>
 
         ${
@@ -589,7 +589,7 @@
                 <div class="form-grid-2">
                   <div class="form-group"><label for="ana-job-date">${L('Service / Bill Date', 'सर्विस / बिल तिथि')}</label><input type="date" id="ana-job-date" value="${todayISO}" required /></div>
                   <div class="form-group"><label for="ana-job-cost">${L('Total Repair Cost (INR)', 'कुल मरम्मत लागत (₹)')}</label><input type="number" id="ana-job-cost" step="0.01" min="0" value="4200" required /></div>
-                  <div class="form-group"><label for="ana-job-workshop">${L('Workshop Details', 'वर्कशॉप का विवरण')}</label><input type="text" id="ana-job-workshop" value="Police Lines MT Workshop, Ayodhya" required /></div>
+                  <div class="form-group"><label for="ana-job-workshop">${L('Workshop Details', 'वर्कशॉप का विवरण')}</label><input type="text" id="ana-job-workshop" value="${escapeHTML(L('Police Lines MT Workshop, Ayodhya', 'पुलिस लाइन्स MT वर्कशॉप, अयोध्या'))}" required /></div>
                   <div class="form-group"><label for="ana-job-work">${L('Repair / Work Summary', 'मरम्मत / कार्य विवरण')}</label><input type="text" id="ana-job-work" placeholder="${L('e.g., Clutch plate replacement & service', 'जैसे: क्लच प्लेट बदलना एवं सर्विस')}" required /></div>
                   <div class="form-group"><label for="ana-job-card-file">${L('Digital Job Card (PDF / Image)', 'डिजिटल जॉब कार्ड (PDF / फोटो)')}</label><div class="bill-upload-box"><input type="file" id="ana-job-card-file" accept="image/*,.pdf,application/pdf" /></div></div>
                   <div class="form-group"><label for="ana-bill-file">${L('Digital Repair Bill (PDF / Image)', 'डिजिटल मरम्मत बिल (PDF / फोटो)')}</label><div class="bill-upload-box"><input type="file" id="ana-bill-file" accept="image/*,.pdf,application/pdf" /></div></div>
@@ -653,11 +653,11 @@
                   </div>
                 </div>
                 <div style="margin-top:5px;display:flex;flex-wrap:wrap;gap:12px;font-size:0.79rem;">
-                  <span>${L('Fuel:', 'ईंधन:')} <strong>${l.liters} L</strong></span>
+                  <span>${L('Fuel:', 'ईंधन:')} <strong>${l.liters} ${L('L', 'ली.')}</strong></span>
                   <span>${L('Odo:', 'ओडोमीटर:')} <strong>${formatNumber(l.prevOdometer)} &rarr; ${formatNumber(l.odometer)} ${L('km', 'किमी')}</strong> (${formatNumber(l.distance)} ${L('km', 'किमी')})</span>
-                  <span>${L('Eff:', 'माइलेज:')} <strong>${l.efficiency} ${unitLabel}</strong> (${L('Exp:', 'अनुमानित:')} ${l.expectedLiters} L)</span>
+                  <span>${L('Eff:', 'माइलेज:')} <strong>${l.efficiency} ${unitLabel}</strong> (${L('Exp:', 'अनुमानित:')} ${l.expectedLiters} ${L('L', 'ली.')})</span>
                 </div>
-                <div style="margin-top:4px;font-size:0.76rem;color:${l.reconciliationStatus === 'Discrepancy' ? '#b91c1c' : '#475569'};font-weight:${l.reconciliationStatus === 'Discrepancy' ? '700' : '500'};">${escapeHTML(l.reason)}</div>
+                <div style="margin-top:4px;font-size:0.76rem;color:${l.reconciliationStatus === 'Discrepancy' ? '#b91c1c' : '#475569'};font-weight:${l.reconciliationStatus === 'Discrepancy' ? '700' : '500'};">${escapeHTML(global.MTData && global.MTData.formatFuelReason ? global.MTData.formatFuelReason(l) : l.reason)}</div>
               </div>
             `;
                   })
@@ -670,20 +670,26 @@
 
   // ==================== LIGHTBOX & QUICK RENEWAL MODALS ====================
   let lastModalOpener = null;
+  let lastModalOpenerId = null;
   let pendingConfirmCallback = null;
 
   function openModal({ eyebrow, title, bodyHTML }) {
     const modalRoot = document.getElementById('modal-root');
     if (modalRoot.classList.contains('hidden')) {
       lastModalOpener = document.activeElement;
+      lastModalOpenerId = lastModalOpener && lastModalOpener.id ? lastModalOpener.id : null;
     }
+    const modalBody = document.getElementById('modal-body');
     document.getElementById('modal-eyebrow').textContent = eyebrow || L('Ayodhya Police MT Branch', 'अयोध्या पुलिस MT शाखा');
     document.getElementById('modal-title').textContent = title || L('Details', 'विवरण');
-    document.getElementById('modal-body').innerHTML = bodyHTML;
+    modalBody.innerHTML = bodyHTML;
+    modalBody.scrollTop = 0;
     modalRoot.classList.remove('hidden');
     document.body.classList.add('modal-open');
     const dialog = document.getElementById('modal-dialog-box');
-    const firstFocusable = dialog && dialog.querySelector('input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), a[href]');
+    const firstBodyFocusable = modalBody.querySelector('input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), a[href]');
+    const firstDialogFocusable = dialog && dialog.querySelector('input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), a[href]');
+    const firstFocusable = firstBodyFocusable || firstDialogFocusable;
     if (firstFocusable) firstFocusable.focus();
   }
 
@@ -691,10 +697,15 @@
     document.getElementById('modal-root').classList.add('hidden');
     document.body.classList.remove('modal-open');
     pendingConfirmCallback = null;
-    if (lastModalOpener && typeof lastModalOpener.focus === 'function' && document.contains(lastModalOpener)) {
-      lastModalOpener.focus();
+    let target = lastModalOpener;
+    if ((!target || !document.contains(target)) && lastModalOpenerId) {
+      target = document.getElementById(lastModalOpenerId);
+    }
+    if (target && typeof target.focus === 'function' && document.contains(target) && !target.disabled) {
+      target.focus();
     }
     lastModalOpener = null;
+    lastModalOpenerId = null;
   }
 
   function openConfirmModal({ eyebrow = L('Confirm Action', 'कार्रवाई की पुष्टि करें'), title, message, confirmLabel = L('Confirm', 'पुष्टि करें'), dangerous = false, onConfirm }) {
@@ -782,7 +793,7 @@
         ${
           safeUrl
             ? `<div class="modal-actions-bar">
-                <a href="${escapeHTML(safeUrl)}" download="${escapeHTML(file.name)}" rel="noopener noreferrer" class="btn btn-primary btn-sm">${L('Download File', 'फ़ाइल डाउनलोड करें')}</a>
+                <a href="${escapeHTML(safeUrl)}" download="${escapeHTML(file.name)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">${L('Download File', 'फ़ाइल डाउनलोड करें')}</a>
               </div>`
             : ''
         }
@@ -985,12 +996,12 @@
   function openOperatorCredentialsModal({ officerName, loginId, email, badgeId, password, isReset = false }) {
     const portalUrl = 'https://mt.ayodhyapolice.in';
     const summaryText = [
-      `Ayodhya Police MT Fleet Portal: ${portalUrl}`,
-      `Operator / Officer: ${officerName}`,
-      `Login ID: ${loginId}`,
-      email && email !== loginId ? `Email: ${email}` : null,
-      badgeId ? `Badge / PNO: ${badgeId}` : null,
-      `Password: ${password}`
+      `${L('Ayodhya Police MT Fleet Portal:', 'अयोध्या पुलिस MT फ्लीट पोर्टल:')} ${portalUrl}`,
+      `${L('Operator / Officer:', 'ऑपरेटर / अधिकारी:')} ${officerName}`,
+      `${L('Login ID:', 'लॉगिन आईडी:')} ${loginId}`,
+      email && email !== loginId ? `${L('Email:', 'ईमेल:')} ${email}` : null,
+      badgeId ? `${L('Badge / PNO:', 'बैज / PNO:')} ${badgeId}` : null,
+      `${L('Password:', 'पासवर्ड:')} ${password}`
     ]
       .filter(Boolean)
       .join('\n');
