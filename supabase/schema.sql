@@ -218,12 +218,11 @@ BEGIN
     RETURN;
   END IF;
 
-  UPDATE public.user_roles
-  SET user_id = p_user_id
-  WHERE LOWER(email) = LOWER(p_email)
-    AND (user_id IS NULL OR user_id = p_user_id);
-
-  IF FOUND THEN
+  IF EXISTS (SELECT 1 FROM public.user_roles WHERE LOWER(email) = LOWER(p_email)) THEN
+    UPDATE public.user_roles
+    SET user_id = COALESCE(user_id, p_user_id)
+    WHERE LOWER(email) = LOWER(p_email)
+      AND user_id IS NULL;
     RETURN;
   END IF;
 
@@ -246,8 +245,8 @@ BEGIN
   INSERT INTO public.user_roles (user_id, email, username, role, role_title, officer_name, badge_id)
   VALUES (
     p_user_id,
-    p_email,
-    v_username,
+    LOWER(TRIM(p_email)),
+    LOWER(TRIM(v_username)),
     v_role,
     CASE WHEN v_role = 'super_admin' THEN 'Super Admin' ELSE 'Admin' END,
     v_officer_name,
@@ -631,6 +630,49 @@ CREATE POLICY "Super Admin manages user roles" ON public.user_roles
   USING (public.get_my_role() = 'super_admin')
   WITH CHECK (public.get_my_role() = 'super_admin');
 
+CREATE OR REPLACE FUNCTION public.guard_user_roles_mutation()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_super_count INTEGER := 0;
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    IF OLD.role = 'super_admin' AND NEW.role IS DISTINCT FROM 'super_admin' THEN
+      IF auth.uid() IS NOT NULL AND OLD.user_id = auth.uid() THEN
+        RAISE EXCEPTION 'Cannot demote your own active Super Admin account.';
+      END IF;
+      SELECT COUNT(*) INTO v_super_count FROM public.user_roles WHERE role = 'super_admin';
+      IF v_super_count <= 1 THEN
+        RAISE EXCEPTION 'Cannot demote the last remaining Super Admin account.';
+      END IF;
+    END IF;
+    NEW.email := LOWER(TRIM(COALESCE(NEW.email, OLD.email)));
+    NEW.username := LOWER(TRIM(COALESCE(NEW.username, OLD.username)));
+    RETURN NEW;
+  ELSIF TG_OP = 'DELETE' THEN
+    IF OLD.role = 'super_admin' THEN
+      IF auth.uid() IS NOT NULL AND OLD.user_id = auth.uid() THEN
+        RAISE EXCEPTION 'Cannot delete your own active Super Admin account.';
+      END IF;
+      SELECT COUNT(*) INTO v_super_count FROM public.user_roles WHERE role = 'super_admin';
+      IF v_super_count <= 1 THEN
+        RAISE EXCEPTION 'Cannot remove the last remaining Super Admin account.';
+      END IF;
+    END IF;
+    RETURN OLD;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_guard_user_roles ON public.user_roles;
+CREATE TRIGGER trg_guard_user_roles
+  BEFORE UPDATE OR DELETE ON public.user_roles
+  FOR EACH ROW EXECUTE FUNCTION public.guard_user_roles_mutation();
+
 -- vehicles policies
 DROP POLICY IF EXISTS "Authenticated MT users read vehicles" ON public.vehicles;
 CREATE POLICY "Authenticated MT users read vehicles" ON public.vehicles
@@ -659,16 +701,39 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
 AS $$
+DECLARE
+  v_old_len INTEGER;
+  v_new_len INTEGER;
+  v_shift INTEGER;
+  v_idx INTEGER;
 BEGIN
   IF auth.uid() IS NOT NULL AND public.get_my_role() IS DISTINCT FROM 'super_admin' THEN
     NEW.id := OLD.id;
     NEW.created_by := OLD.created_by;
     NEW.created_at := OLD.created_at;
-    IF NEW.transfer_history IS NULL
-       OR jsonb_typeof(NEW.transfer_history) <> 'array'
-       OR (jsonb_array_length(COALESCE(OLD.transfer_history, '[]'::jsonb)) > 0
-           AND jsonb_array_length(NEW.transfer_history) < LEAST(25, jsonb_array_length(OLD.transfer_history))) THEN
-      NEW.transfer_history := OLD.transfer_history;
+
+    IF OLD.odometer IS NOT NULL AND NEW.odometer < OLD.odometer THEN
+      RAISE EXCEPTION 'Permission denied: Only Super Admin can reduce vehicle odometer reading.';
+    END IF;
+
+    v_old_len := jsonb_array_length(COALESCE(OLD.transfer_history, '[]'::jsonb));
+    IF v_old_len > 0 THEN
+      IF NEW.transfer_history IS NULL OR jsonb_typeof(NEW.transfer_history) <> 'array' THEN
+        NEW.transfer_history := OLD.transfer_history;
+      ELSE
+        v_new_len := jsonb_array_length(NEW.transfer_history);
+        v_shift := CASE WHEN v_new_len >= v_old_len THEN v_new_len - v_old_len ELSE 1 END;
+        IF v_new_len < LEAST(25, v_old_len) OR v_shift > 1 THEN
+          NEW.transfer_history := OLD.transfer_history;
+        ELSE
+          FOR v_idx IN 0..(LEAST(25 - v_shift, v_old_len) - 1) LOOP
+            IF (NEW.transfer_history->(v_idx + v_shift)) IS DISTINCT FROM (OLD.transfer_history->v_idx) THEN
+              NEW.transfer_history := OLD.transfer_history;
+              EXIT;
+            END IF;
+          END LOOP;
+        END IF;
+      END IF;
     END IF;
   END IF;
   RETURN NEW;
@@ -840,8 +905,8 @@ DROP POLICY IF EXISTS "Authenticated MT update vehicle-photos and repair-bills" 
 CREATE POLICY "Authenticated MT update vehicle-photos and repair-bills" ON storage.objects
   FOR UPDATE TO authenticated
   USING (
-    (bucket_id = 'vehicle-photos' AND public.get_my_role() IN ('super_admin', 'admin'))
-    OR (bucket_id = 'repair-bills' AND public.get_my_role() = 'super_admin')
+    bucket_id IN ('vehicle-photos', 'repair-bills')
+    AND public.get_my_role() IN ('super_admin', 'admin')
   );
 
 DROP POLICY IF EXISTS "Super Admin and Admin delete storage objects" ON storage.objects;

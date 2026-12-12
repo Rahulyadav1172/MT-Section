@@ -108,7 +108,11 @@
     const { url } = getConfig();
     if (!url) throw new Error(L('Supabase URL not configured.', 'Supabase URL कॉन्फ़िगर नहीं है।'));
 
-    const isAuthEndpoint = path.startsWith('/auth/v1/token') || path.startsWith('/auth/v1/recover') || path.startsWith('/auth/v1/logout');
+    const isAuthEndpoint =
+      path.startsWith('/auth/v1/token') ||
+      path.startsWith('/auth/v1/recover') ||
+      path.startsWith('/auth/v1/logout') ||
+      path.startsWith('/auth/v1/user');
     if (!isAuthEndpoint && !options._retried) {
       await ensureFreshSession();
     }
@@ -332,11 +336,31 @@
     return Number(count) || 0;
   }
 
+  function encodeStoragePath(rawPath) {
+    return String(rawPath || '')
+      .replace(/^\/+/, '')
+      .split('/')
+      .filter(Boolean)
+      .map((seg) => encodeURIComponent(seg))
+      .join('/');
+  }
+
   function extractStorageRef(rawUrl) {
     const s = String(rawUrl || '').trim();
     const match = s.match(/\/storage\/v1\/object\/(?:public|sign|authenticated)\/([^/]+)\/([^?]+)/);
     if (!match) return null;
-    return { bucket: decodeURIComponent(match[1]), path: decodeURIComponent(match[2]) };
+    const rawBucket = decodeURIComponent(match[1]);
+    const decodedSegments = match[2]
+      .split('/')
+      .filter(Boolean)
+      .map((seg) => {
+        try {
+          return decodeURIComponent(seg);
+        } catch (_e) {
+          return seg;
+        }
+      });
+    return { bucket: rawBucket, path: decodedSegments.join('/') };
   }
 
   function canonicalizeStorageUrl(rawUrl) {
@@ -345,7 +369,7 @@
     if (!ref) return rawUrl;
     const { url } = getConfig();
     if (!url) return rawUrl;
-    return `${url}/storage/v1/object/public/${ref.bucket}/${ref.path}`;
+    return `${url}/storage/v1/object/public/${encodeURIComponent(ref.bucket)}/${encodeStoragePath(ref.path)}`;
   }
 
   function sanitizePhotosForDb(photos) {
@@ -479,10 +503,10 @@
       chassis_no: v.chassisNo,
       photos: sanitizePhotosForDb(v.photos),
       transfer_history: Array.isArray(v.transferHistory) ? v.transferHistory.slice(0, 25) : [],
-      service_expiry: v.documents.serviceExpiry,
-      rc_expiry: v.documents.rcExpiry,
-      fitness_expiry: v.documents.fitnessExpiry,
-      puc_expiry: v.documents.pucExpiry
+      service_expiry: (v.documents && v.documents.serviceExpiry) || null,
+      rc_expiry: (v.documents && v.documents.rcExpiry) || null,
+      fitness_expiry: (v.documents && v.documents.fitnessExpiry) || null,
+      puc_expiry: (v.documents && v.documents.pucExpiry) || null
     };
   }
 
@@ -509,7 +533,7 @@
     const ref = extractStorageRef(rawUrl);
     if (!url || !ref || !authSession || !authSession.access_token) return rawUrl;
     try {
-      const signRes = await requestJSON(`/storage/v1/object/sign/${ref.bucket}/${ref.path}`, {
+      const signRes = await requestJSON(`/storage/v1/object/sign/${encodeURIComponent(ref.bucket)}/${encodeStoragePath(ref.path)}`, {
         method: 'POST',
         body: JSON.stringify({ expiresIn: 3600 })
       });
@@ -844,8 +868,10 @@
     if (!_retried) await ensureFreshSession();
     const blob = typeof blobOrDataUrl === 'string' ? dataUrlToBlob(blobOrDataUrl) : blobOrDataUrl;
     const cleanPath = objectPath.replace(/^\/+/, '');
+    const encodedPath = encodeStoragePath(cleanPath);
+    const encodedBucket = encodeURIComponent(bucketName);
 
-    const res = await fetch(`${url}/storage/v1/object/${bucketName}/${cleanPath}`, {
+    const res = await fetch(`${url}/storage/v1/object/${encodedBucket}/${encodedPath}`, {
       method: 'POST',
       headers: buildHeaders({
         'Content-Type': blob.type || 'application/octet-stream',
@@ -868,9 +894,9 @@
       throw err;
     }
 
-    const canonicalUrl = `${url}/storage/v1/object/public/${bucketName}/${cleanPath}`;
+    const canonicalUrl = `${url}/storage/v1/object/public/${encodedBucket}/${encodedPath}`;
     try {
-      const signRes = await requestJSON(`/storage/v1/object/sign/${bucketName}/${cleanPath}`, {
+      const signRes = await requestJSON(`/storage/v1/object/sign/${encodedBucket}/${encodedPath}`, {
         method: 'POST',
         body: JSON.stringify({ expiresIn: 3600 })
       });
@@ -893,7 +919,7 @@
       await ensureFreshSession();
       const ref = optionalPath ? { bucket: rawUrlOrBucket, path: optionalPath } : extractStorageRef(rawUrlOrBucket);
       if (!ref || !ref.bucket || !ref.path) return;
-      const targetUrl = `${url}/storage/v1/object/${ref.bucket}/${ref.path.replace(/^\/+/, '')}`;
+      const targetUrl = `${url}/storage/v1/object/${encodeURIComponent(ref.bucket)}/${encodeStoragePath(ref.path)}`;
       let res = await fetch(targetUrl, { method: 'DELETE', headers: buildHeaders() });
       if (res.status === 401 && authSession && authSession.refresh_token) {
         const refreshed = await refreshAuthSession();

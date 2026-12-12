@@ -167,7 +167,7 @@
   function evaluateVehicleDocs(vehicle, refDate = new Date()) {
     const docs = vehicle.documents || {};
     const entries = [
-      { key: 'serviceExpiry', label: 'Servicing Due', shortLabel: 'Servicing', date: docs.serviceExpiry || addDaysISO(refDate, 90) },
+      { key: 'serviceExpiry', label: 'Servicing Due', shortLabel: 'Servicing', date: docs.serviceExpiry },
       { key: 'pucExpiry', label: 'PUC Certificate', shortLabel: 'PUC', date: docs.pucExpiry },
       { key: 'fitnessExpiry', label: 'Fitness Certificate', shortLabel: 'Fitness', date: docs.fitnessExpiry },
       { key: 'rcExpiry', label: 'RC / Registration', shortLabel: 'RC', date: docs.rcExpiry }
@@ -322,16 +322,19 @@
   }
 
   function evaluateMileage(vehicle) {
-    const original = Math.max(0.1, Number(vehicle.originalMileage) || 14);
+    const rawOrig = vehicle.originalMileage;
+    const parsedOrig = Number(rawOrig);
+    const hasOrig = rawOrig !== undefined && rawOrig !== null && rawOrig !== '' && Number.isFinite(parsedOrig);
+    const original = hasOrig ? Math.max(0, parsedOrig) : 14;
     const rawCurr = vehicle.currentMileage;
     const parsedCurr = Number(rawCurr);
     const hasCurr = rawCurr !== undefined && rawCurr !== null && rawCurr !== '' && Number.isFinite(parsedCurr);
     const current = hasCurr ? Math.max(0, parsedCurr) : original;
     const thresholdPct = Math.max(1, Math.min(80, Number(vehicle.mileageThresholdPct) || 20));
-    const rawDropPct = ((original - current) / original) * 100;
+    const rawDropPct = original > 0 ? ((original - current) / original) * 100 : 0;
     const dropPct = Number(rawDropPct.toFixed(1));
     const minAcceptable = Number((original * (1 - thresholdPct / 100)).toFixed(1));
-    const isPoorPerforming = dropPct >= thresholdPct;
+    const isPoorPerforming = original > 0 && dropPct >= thresholdPct;
     const unitLabel = 'km/L';
     const varianceLabel =
       dropPct > 0

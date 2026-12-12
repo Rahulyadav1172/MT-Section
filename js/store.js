@@ -158,8 +158,8 @@
         } catch (_e) {}
       }
 
-      const bundle = await sb.fetchFleetBundle({ ...filters, includeAudit: can('viewAudit') });
-      if (Array.isArray(bundle.vehicles) && isUnfiltered) {
+      const bundle = await sb.fetchFleetBundle({ ...(isUnfiltered ? filters : {}), includeAudit: can('viewAudit') });
+      if (Array.isArray(bundle.vehicles)) {
         state.vehicles = bundle.vehicles;
         state.auditLogs = can('viewAudit') && Array.isArray(bundle.auditLogs) ? bundle.auditLogs : [];
       }
@@ -233,7 +233,10 @@
       } catch (_e) {}
 
       const syncRes = await syncFromSupabase();
-      if (!syncRes.ok && syncRes.error) {
+      if (!syncRes.ok) {
+        if (!state.currentUser) {
+          return { ok: false, error: syncRes.error || L('Session could not be verified. Please sign in again.', 'सत्र सत्यापित नहीं हो सका। कृपया पुनः साइन इन करें।') };
+        }
         state.syncStatus.lastError = syncRes.error;
       }
       addAudit('Portal Sign-In', `Signed in ${userObj.officerName} (${userObj.title}) to Ayodhya Police MT Portal.`);
@@ -594,39 +597,47 @@
 
     const uidSuffix = `${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 899)}`;
     const todayISO = getISTDateISO(new Date());
+    const cleanMake = String(payload.make || '').trim();
+    const cleanModel = String(payload.model || '').trim();
+    const defaultOrigMil = payload.vehicleType === 'Two-Wheeler (Motorcycle)' ? 45 : payload.vehicleType === 'Heavy' ? 5.2 : 14;
+    const resolvedOrigMil = Math.max(0.5, Number(payload.originalMileage) || defaultOrigMil);
+    const hasCurrMil =
+      payload.currentMileage !== undefined &&
+      payload.currentMileage !== null &&
+      String(payload.currentMileage).trim() !== '' &&
+      Number.isFinite(Number(payload.currentMileage));
+    const resolvedCurrMil = hasCurrMil ? Math.max(0, Number(payload.currentMileage)) : resolvedOrigMil;
+
     const newVehicle = {
       id: `VEH-${uidSuffix}`,
       regNo: cleanReg,
       callSign: cleanCall || `AYD-MT-${uidSuffix.slice(-5)}`,
-      department: payload.department,
-      vehicleType: payload.vehicleType,
-      make: payload.make.trim(),
-      model: payload.model.trim(),
-      fullName: `${payload.make.trim()} ${payload.model.trim()}`,
+      department: payload.department || 'Civil Police',
+      vehicleType: payload.vehicleType || 'Medium',
+      make: cleanMake,
+      model: cleanModel,
+      fullName: `${cleanMake} ${cleanModel}`.trim() || cleanReg,
       year: Number(payload.year) || new Date().getFullYear(),
       fuelType: payload.fuelType === 'Diesel' ? 'Diesel' : 'Petrol',
       engineCC: payload.engineCC || '1999 cc',
       seating: payload.seating || '5',
-      unit: payload.unit,
+      unit: String(payload.unit || '').trim() || 'Police Lines MT Reserve',
       driverName: (payload.driverName || '').trim() || 'Police Lines Driver Pool',
       driverPNO: (payload.driverPNO || '').trim() || '1900001',
       driverMobile: (payload.driverMobile || '').trim() || '+91 94544 00000',
       status: payload.status || 'Active',
       odometer: Math.max(0, Number(payload.odometer) || 0),
-      originalMileage: Math.max(0.5, Number(payload.originalMileage) || (payload.vehicleType === 'Two-Wheeler (Motorcycle)' ? 45 : payload.vehicleType === 'Heavy' ? 5.2 : 14)),
-      currentMileage:
-        payload.currentMileage !== undefined && payload.currentMileage !== null && String(payload.currentMileage).trim() !== '' && Number.isFinite(Number(payload.currentMileage))
-          ? Math.max(0, Number(payload.currentMileage))
-          : Math.max(0.5, Number(payload.originalMileage) || 14),
+      originalMileage: resolvedOrigMil,
+      currentMileage: resolvedCurrMil,
       mileageThresholdPct: Math.max(1, Math.min(80, Number(payload.mileageThresholdPct) || 20)),
       chassisNo: cleanChassis || `MA1AYD${new Date().getFullYear()}${uidSuffix.slice(-6)}`,
       photos: payload.photos || { engine: null, interior: null, exterior: null },
       transferHistory: [],
       documents: {
-        serviceExpiry: payload.serviceExpiry || payload.fitnessExpiry,
-        rcExpiry: payload.rcExpiry,
-        fitnessExpiry: payload.fitnessExpiry,
-        pucExpiry: payload.pucExpiry
+        serviceExpiry: payload.serviceExpiry || todayISO,
+        rcExpiry: payload.rcExpiry || todayISO,
+        fitnessExpiry: payload.fitnessExpiry || todayISO,
+        pucExpiry: payload.pucExpiry || todayISO
       },
       maintenanceHistory: [],
       fuelLogs: [],
@@ -717,7 +728,7 @@
     }
 
     const sanitizedUpdates = { ...updates };
-    ['serviceExpiry', 'rcExpiry', 'fitnessExpiry', 'pucExpiry', 'documents'].forEach((k) => delete sanitizedUpdates[k]);
+    ['id', 'createdBy', 'createdAt', 'maintenanceHistory', 'fuelLogs', 'serviceExpiry', 'rcExpiry', 'fitnessExpiry', 'pucExpiry', 'documents'].forEach((k) => delete sanitizedUpdates[k]);
 
     const candidate = {
       ...v,
@@ -955,11 +966,12 @@
       };
     }
 
+    const roundedFuel = Number(fuel.toFixed(1));
     const expectedKmpl = Number(v.currentMileage) || Number(v.originalMileage) || 12;
     const analysis = evaluateFuelEntry({
       prevOdometer: prevOdo,
       newOdometer: newOdo,
-      liters: fuel,
+      liters: roundedFuel,
       expectedKmpl
     });
 
@@ -968,7 +980,7 @@
       id: `FL-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 899)}`,
       date: (date || todayISO).slice(0, 10),
       slipNo: cleanSlip || `SLIP-${Math.floor(5000 + Math.random() * 4999)}`,
-      liters: Number(fuel.toFixed(1)),
+      liters: roundedFuel,
       prevOdometer: prevOdo,
       odometer: newOdo,
       ...analysis,
@@ -1038,11 +1050,12 @@
       return { ok: false, error: L(`Fuel slip number "${cleanSlip}" already exists for ${v.regNo}.`, `ईंधन पर्ची संख्या "${cleanSlip}" पहले से ${v.regNo} के लिए मौजूद है।`) };
     }
 
+    const roundedFuel = Number(fuel.toFixed(1));
     const expectedKmpl = Number(v.currentMileage) || Number(v.originalMileage) || 12;
     const analysis = evaluateFuelEntry({
       prevOdometer: prevOdo,
       newOdometer: newOdo,
-      liters: fuel,
+      liters: roundedFuel,
       expectedKmpl
     });
 
@@ -1051,7 +1064,7 @@
       ...v.fuelLogs[idx],
       date: (date || v.fuelLogs[idx].date).slice(0, 10),
       slipNo: cleanSlip,
-      liters: Number(fuel.toFixed(1)),
+      liters: roundedFuel,
       prevOdometer: prevOdo,
       odometer: newOdo,
       ...analysis,
@@ -1159,13 +1172,17 @@
     const v = getVehicleById(id);
     if (!v) return { ok: false, error: L('Vehicle not found.', 'वाहन नहीं मिला।') };
 
+    const cleanWork = String(work || '').trim();
+    if (!cleanWork) {
+      return { ok: false, error: L('Repair / work description is required.', 'मरम्मत / कार्य विवरण आवश्यक है।') };
+    }
     const todayISO = getISTDateISO(new Date());
     const entryDate = (date || todayISO).slice(0, 10);
     const job = {
       id: `JC-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 899)}`,
       date: entryDate,
-      workshop: workshop.trim() || 'Police Lines MT Workshop, Ayodhya',
-      work: work.trim(),
+      workshop: String(workshop || '').trim() || 'Police Lines MT Workshop, Ayodhya',
+      work: cleanWork,
       cost: Math.max(0, Number(cost) || 0),
       state: markUnderMaintenance ? 'In Progress' : 'Completed',
       jobCardFile: jobCardFile || null,

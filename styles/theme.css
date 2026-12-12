@@ -633,6 +633,16 @@ button, input, select, textarea {
   outline: none;
 }
 
+.search-bar-form:focus-within {
+  box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.35);
+}
+
+.search-main-input:focus-visible {
+  outline: 2px solid var(--gold-500);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+
 .search-clear-btn {
   border: none;
   background: transparent;
@@ -1734,6 +1744,10 @@ button, input, select, textarea {
 }
 
 /* ==================== MODALS ==================== */
+body.modal-open {
+  overflow: hidden;
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -3451,6 +3465,9 @@ button, input, select, textarea {
   .lang-pill-opt {
     padding: 4px 8px;
     font-size: 0.72rem;
+  }
+  .login-main-centered {
+    padding: 58px 18px 28px;
   }
   .gps-popup-card {
     left: 50% !important;

@@ -206,8 +206,13 @@
     const pwdEl = document.getElementById('login-password');
     const toggleBtn = document.getElementById('toggle-password-btn');
     if (toggleBtn && pwdEl) {
-      toggleBtn.textContent = pwdEl.type === 'text' ? L('Hide', 'छुपाएं') : L('Show', 'दिखाएं');
-      toggleBtn.setAttribute('aria-label', hi ? 'पासवर्ड देखें या छुपाएं' : 'Show password');
+      const showing = pwdEl.type === 'text';
+      toggleBtn.textContent = showing ? L('Hide', 'छुपाएं') : L('Show', 'दिखाएं');
+      toggleBtn.setAttribute('aria-pressed', String(showing));
+      toggleBtn.setAttribute(
+        'aria-label',
+        showing ? L('Hide password', 'पासवर्ड छुपाएं') : L('Show password', 'पासवर्ड दिखाएं')
+      );
     }
 
     const loginBtn = document.getElementById('login-submit-btn');
@@ -229,7 +234,13 @@
     const recToggleBtn = document.getElementById('toggle-recovery-pwd-btn');
     const recPwdEl = document.getElementById('recovery-new-password');
     if (recToggleBtn && recPwdEl) {
-      recToggleBtn.textContent = recPwdEl.type === 'text' ? L('Hide', 'छुपाएं') : L('Show', 'दिखाएं');
+      const showingRec = recPwdEl.type === 'text';
+      recToggleBtn.textContent = showingRec ? L('Hide', 'छुपाएं') : L('Show', 'दिखाएं');
+      recToggleBtn.setAttribute('aria-pressed', String(showingRec));
+      recToggleBtn.setAttribute(
+        'aria-label',
+        showingRec ? L('Hide password', 'पासवर्ड छुपाएं') : L('Show password', 'पासवर्ड दिखाएं')
+      );
     }
     setElText('label[for="recovery-confirm-password"]', hi ? 'नया पासवर्ड कन्फर्म करें' : 'Confirm New Password');
     setElAttr('#recovery-confirm-password', 'placeholder', hi ? 'नया पासवर्ड दोबारा दर्ज करें' : 'Re-enter New Password');

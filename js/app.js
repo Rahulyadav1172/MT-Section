@@ -108,7 +108,12 @@
     if (!isLoggedIn) {
       ui.closeModal();
       const pc = document.getElementById('page-content');
-      if (pc && pc.innerHTML) pc.innerHTML = '';
+      if (pc && pc.innerHTML) {
+        pc.innerHTML = '';
+        if (typeof pages.resetPageState === 'function') pages.resetPageState();
+        if (typeof ui.resetDraftFormPhotos === 'function') ui.resetDraftFormPhotos(null);
+        if (gpsMap && typeof gpsMap.resetUIState === 'function') gpsMap.resetUIState();
+      }
       lastFormRouteKey = null;
       return;
     }
@@ -116,12 +121,12 @@
     const route = parseRoute();
     currentRoute = route;
 
-    // Preserve active input focus during live search re-renders
+    // Preserve active input focus inside #page-content during live re-renders
+    const container = document.getElementById('page-content');
     const activeEl = document.activeElement;
-    const activeId = activeEl && activeEl.id;
+    const activeId = activeEl && activeEl.id && container && container.contains(activeEl) ? activeEl.id : null;
     const selStart = activeEl && typeof activeEl.selectionStart === 'number' ? activeEl.selectionStart : null;
 
-    const container = document.getElementById('page-content');
     let title = L('Dashboard', 'डैशबोर्ड');
     let html = '';
 
@@ -148,9 +153,10 @@
       } else if (route.startsWith('/fleet/edit/')) {
         const editId = decodeURIComponent(route.replace('/fleet/edit/', ''));
         title = L('Edit Vehicle Profile', 'वाहन विवरण संपादित करें');
-        if (lastFormRouteKey !== route) {
+        const targetVehicle = store.getVehicleById(editId);
+        if (lastFormRouteKey !== route || (targetVehicle && pages.pageState.formDraft.id !== targetVehicle.id)) {
           pages.initFormDraft(editId);
-          lastFormRouteKey = route;
+          lastFormRouteKey = targetVehicle ? route : null;
         }
         html = pages.renderVehicleFormPage(editId);
       } else if (route.startsWith('/fleet/')) {
@@ -201,12 +207,18 @@
     ui.renderShellChrome(route, title);
     container.innerHTML = html;
 
-    if (activeId && ['fleet-search-input', 'gps-search-input', 'admin-audit-search', 'alerts-search-input', 'fuel-filter-search'].includes(activeId)) {
+    if (activeId) {
       const restored = document.getElementById(activeId);
-      if (restored) {
-        restored.focus();
-        if (selStart !== null && typeof restored.setSelectionRange === 'function') {
-          restored.setSelectionRange(selStart, selStart);
+      if (restored && typeof restored.focus === 'function' && !restored.disabled) {
+        restored.focus({ preventScroll: true });
+        if (
+          selStart !== null &&
+          typeof restored.setSelectionRange === 'function' &&
+          ['text', 'search', 'tel', 'url', 'password'].includes(restored.type)
+        ) {
+          try {
+            restored.setSelectionRange(selStart, selStart);
+          } catch (_) {}
         }
       }
     }
@@ -314,37 +326,53 @@
     const recConfirmPwd = document.getElementById('recovery-confirm-password');
     const recStatusBox = document.getElementById('recovery-update-status');
     const recBtn = document.getElementById('recovery-submit-btn');
+    let recoveryRedirectTimer = null;
+    const clearRecoveryTimer = () => {
+      if (recoveryRedirectTimer) {
+        clearTimeout(recoveryRedirectTimer);
+        recoveryRedirectTimer = null;
+      }
+    };
+    const syncPwdToggleButton = (btn, input) => {
+      if (!btn || !input) return;
+      const showing = input.type === 'text';
+      btn.textContent = showing ? L('Hide', 'छुपाएं') : L('Show', 'दिखाएं');
+      btn.setAttribute('aria-pressed', String(showing));
+      btn.setAttribute('aria-label', showing ? L('Hide password', 'पासवर्ड छुपाएं') : L('Show password', 'पासवर्ड दिखाएं'));
+    };
 
     document.getElementById('toggle-password-btn').addEventListener('click', (e) => {
-      const isPwd = passwordInput.type === 'password';
-      passwordInput.type = isPwd ? 'text' : 'password';
-      e.currentTarget.textContent = isPwd ? L('Hide', 'छुपाएं') : L('Show', 'दिखाएं');
+      passwordInput.type = passwordInput.type === 'password' ? 'text' : 'password';
+      syncPwdToggleButton(e.currentTarget, passwordInput);
     });
 
     document.getElementById('toggle-recovery-pwd-btn').addEventListener('click', (e) => {
-      const isPwd = recNewPwd.type === 'password';
-      recNewPwd.type = isPwd ? 'text' : 'password';
-      e.currentTarget.textContent = isPwd ? L('Hide', 'छुपाएं') : L('Show', 'दिखाएं');
+      recNewPwd.type = recNewPwd.type === 'password' ? 'text' : 'password';
+      syncPwdToggleButton(e.currentTarget, recNewPwd);
     });
 
     document.getElementById('forgot-password-link').addEventListener('click', () => {
+      clearRecoveryTimer();
       resetIdentInput.value = usernameInput.value.trim();
       setAuthCardMode('forgot');
       resetIdentInput.focus();
     });
 
     document.getElementById('back-to-login-btn').addEventListener('click', () => {
+      clearRecoveryTimer();
       setAuthCardMode('login');
       usernameInput.focus();
     });
 
     document.getElementById('recovery-back-btn').addEventListener('click', () => {
+      clearRecoveryTimer();
       recoveryAccessToken = null;
       setAuthCardMode('login');
     });
 
     document.getElementById('login-form').addEventListener('submit', async (e) => {
       e.preventDefault();
+      clearRecoveryTimer();
       const ident = usernameInput.value.trim();
       const pwd = passwordInput.value;
       if (!ident || !pwd) {
@@ -368,7 +396,7 @@
 
         passwordInput.value = '';
         passwordInput.type = 'password';
-        document.getElementById('toggle-password-btn').textContent = L('Show', 'दिखाएं');
+        syncPwdToggleButton(document.getElementById('toggle-password-btn'), passwordInput);
 
         navigate('/dashboard');
         const roleLabel = tRoleTitle(res.user.id);
@@ -447,7 +475,11 @@
         recConfirmPwd.value = '';
         recStatusBox.className = 'form-success';
         recStatusBox.textContent = L('Password updated successfully! You can now sign in with your new password.', 'पासवर्ड सफलतापूर्वक अपडेट हो गया! अब आप नए पासवर्ड से साइन इन कर सकते हैं।');
-        setTimeout(() => setAuthCardMode('login'), 1800);
+        clearRecoveryTimer();
+        recoveryRedirectTimer = setTimeout(() => {
+          recoveryRedirectTimer = null;
+          setAuthCardMode('login');
+        }, 1800);
       } catch (err) {
         recStatusBox.className = 'form-error';
         recStatusBox.textContent = err.message || L('Failed to update password. The recovery link may have expired.', 'पासवर्ड अपडेट विफल। रिकवरी लिंक समाप्त हो सकता है।');
@@ -506,7 +538,14 @@
         loginPwd.value = '';
         loginPwd.type = 'password';
       }
-      if (toggleBtn) toggleBtn.textContent = L('Show', 'दिखाएं');
+      if (toggleBtn) {
+        toggleBtn.textContent = L('Show', 'दिखाएं');
+        toggleBtn.setAttribute('aria-pressed', 'false');
+        toggleBtn.setAttribute('aria-label', L('Show password', 'पासवर्ड दिखाएं'));
+      }
+      if (typeof pages.resetPageState === 'function') pages.resetPageState();
+      if (typeof ui.resetDraftFormPhotos === 'function') ui.resetDraftFormPhotos(null);
+      if (gpsMap && typeof gpsMap.resetUIState === 'function') gpsMap.resetUIState();
       store.logout();
       ui.showToast(L('Signed out of Ayodhya Police MT Portal.', 'अयोध्या पुलिस MT पोर्टल से साइन आउट हो गए।'));
     });
@@ -1080,7 +1119,7 @@
           const titleEl = document.getElementById('expense-filtered-kpi-title');
           const valEl = document.getElementById('expense-filtered-kpi-val');
           if (titleEl) titleEl.textContent = selectedYr === 'all' ? L('Repair Cost / km', 'मरम्मत लागत / किमी') : L(`Filtered (${selectedYr})`, `फ़िल्टर (${selectedYr})`);
-          if (valEl) valEl.textContent = selectedYr === 'all' ? `₹${exp.costPerKm.toFixed(2)}/km` : `₹${filteredTotal.toLocaleString('en-IN')} (${filteredItems.length})`;
+          if (valEl) valEl.textContent = selectedYr === 'all' ? `₹${exp.costPerKm.toFixed(2)}/${L('km', 'किमी')}` : `₹${filteredTotal.toLocaleString('en-IN')} (${filteredItems.length})`;
           listEl.innerHTML = ui.renderExpenseTimelineHTML(v, filteredItems, store.can('logMaintenance'));
         } else {
           renderCurrentRoute();
@@ -1140,6 +1179,7 @@
         return;
       }
       if (e.target.id === 'vf-type') {
+        syncDraftFromInputs();
         const form = document.getElementById('vehicle-wizard-form');
         if (form && form.dataset.mode === 'add') {
           const defaults = {
@@ -1509,20 +1549,25 @@
       }
     });
 
-    pageContent.addEventListener(
-      'error',
-      async (e) => {
-        const img = e.target;
-        if (!img || img.tagName !== 'IMG' || img.dataset.signRetried === '1') return;
-        const src = img.getAttribute('src') || '';
-        if (src.includes('/storage/v1/object/') && global.MTSupabase && global.MTSupabase.refreshSignedUrl) {
-          img.dataset.signRetried = '1';
-          const fresh = await global.MTSupabase.refreshSignedUrl(src);
-          if (fresh && fresh !== src) img.src = fresh;
-        }
-      },
-      true
-    );
+    const attachSignedUrlRecovery = (rootEl) => {
+      if (!rootEl) return;
+      rootEl.addEventListener(
+        'error',
+        async (e) => {
+          const img = e.target;
+          if (!img || img.tagName !== 'IMG' || img.dataset.signRetried === '1') return;
+          const src = img.getAttribute('src') || '';
+          if (src.includes('/storage/v1/object/') && global.MTSupabase && global.MTSupabase.refreshSignedUrl) {
+            img.dataset.signRetried = '1';
+            const fresh = await global.MTSupabase.refreshSignedUrl(src);
+            if (fresh && fresh !== src) img.src = fresh;
+          }
+        },
+        true
+      );
+    };
+    attachSignedUrlRecovery(pageContent);
+    attachSignedUrlRecovery(document.getElementById('modal-root'));
 
     // GPS Pan (Mouse + Touch) & Wheel Zoom
     const applyGpsCanvasTransform = () => {
@@ -1532,9 +1577,18 @@
       }
       const popup = document.querySelector('.gps-popup-card');
       if (popup) {
-        const invScale = Number((1 / Math.max(0.5, gpsMap.gpsUIState.zoom || 1)).toFixed(3));
-        const txBase = popup.style.transform.includes('14px') ? 'translate(-50%, 14px)' : 'translate(-50%, -108%)';
-        popup.style.transform = `${txBase} scale(${invScale})`;
+        const pxPct = Number(popup.dataset.pxPct);
+        const pyPct = Number(popup.dataset.pyPct);
+        if (Number.isFinite(pxPct) && Number.isFinite(pyPct)) {
+          const zoom = Math.max(0.5, gpsMap.gpsUIState.zoom || 1);
+          const panX = gpsMap.gpsUIState.panX || 0;
+          const panY = gpsMap.gpsUIState.panY || 0;
+          const vpLeftPct = Number((50 + (pxPct - 50) * zoom).toFixed(3));
+          const vpTopPct = Number((50 + (pyPct - 50) * zoom).toFixed(3));
+          popup.style.left = `calc(${vpLeftPct}% + ${panX}px)`;
+          popup.style.top = `calc(${vpTopPct}% + ${panY}px)`;
+          popup.style.transform = vpTopPct < 38 ? 'translate(-50%, 14px)' : 'translate(-50%, -108%)';
+        }
       }
     };
 
@@ -1591,11 +1645,13 @@
       { passive: false }
     );
 
-    pageContent.addEventListener('touchend', () => {
+    const resetTouchDrag = () => {
       gpsMap.gpsUIState.isDragging = false;
       const canvas = document.getElementById('gps-map-canvas');
       if (canvas) canvas.style.transition = '';
-    });
+    };
+    pageContent.addEventListener('touchend', resetTouchDrag);
+    pageContent.addEventListener('touchcancel', resetTouchDrag);
 
     pageContent.addEventListener(
       'wheel',
@@ -1612,7 +1668,8 @@
 
   function updateDateBadgeForInput(inputEl) {
     if (!inputEl || !inputEl.id) return;
-    const pill = document.querySelector(`[data-date-pill-for="${inputEl.id}"]`);
+    const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(inputEl.id) : inputEl.id.replace(/"/g, '\\"');
+    const pill = document.querySelector(`[data-date-pill-for="${safeId}"]`);
     if (!pill) return;
     const badge = global.MTData.formatDaysLeftBadge(inputEl.value);
     pill.className = `date-days-pill ${badge.cls}`;
@@ -2014,11 +2071,16 @@
       if (e.key === 'Tab') {
         const dialog = document.getElementById('modal-dialog-box');
         if (!dialog) return;
-        const focusables = Array.from(dialog.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled])'));
+        const focusables = Array.from(
+          dialog.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled])')
+        ).filter((el) => el.offsetParent !== null || el === document.activeElement);
         if (!focusables.length) return;
         const first = focusables[0];
         const last = focusables[focusables.length - 1];
-        if (e.shiftKey && document.activeElement === first) {
+        if (!dialog.contains(document.activeElement)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        } else if (e.shiftKey && document.activeElement === first) {
           e.preventDefault();
           last.focus();
         } else if (!e.shiftKey && document.activeElement === last) {

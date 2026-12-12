@@ -183,21 +183,24 @@
     if (!item) return '';
     const { vehicle: v, gps: g } = item;
     const pos = (posMap && posMap.get(v.id)) || latLngToXY(g.lat, g.lng);
-    const leftPct = Math.min(82, Math.max(18, (pos.x / MAP_WIDTH) * 100));
-    const topPct = Math.min(92, Math.max(8, (pos.y / MAP_HEIGHT) * 100));
-    const flipBelow = topPct < 36;
-    const invScale = Number((1 / Math.max(0.5, gpsUIState.zoom || 1)).toFixed(3));
-    const tx = flipBelow ? `translate(-50%, 14px) scale(${invScale})` : `translate(-50%, -108%) scale(${invScale})`;
-    const origin = flipBelow ? 'top center' : 'bottom center';
+    const pxPct = Number(((pos.x / MAP_WIDTH) * 100).toFixed(3));
+    const pyPct = Number(((pos.y / MAP_HEIGHT) * 100).toFixed(3));
+    const zoom = Math.max(0.5, gpsUIState.zoom || 1);
+    const panX = gpsUIState.panX || 0;
+    const panY = gpsUIState.panY || 0;
+    const vpLeftPct = Number((50 + (pxPct - 50) * zoom).toFixed(3));
+    const vpTopPct = Number((50 + (pyPct - 50) * zoom).toFixed(3));
+    const flipBelow = vpTopPct < 38;
+    const tx = flipBelow ? 'translate(-50%, 14px)' : 'translate(-50%, -108%)';
 
     return `
-      <div class="gps-popup-card" style="left:${leftPct}%;top:${topPct}%;transform:${tx};transform-origin:${origin};">
+      <div class="gps-popup-card" data-px-pct="${pxPct}" data-py-pct="${pyPct}" style="left:calc(${vpLeftPct}% + ${panX}px);top:calc(${vpTopPct}% + ${panY}px);transform:${tx};">
         <div class="gps-popup-head">
           <div>
             <span class="reg-plate" style="font-size:0.78rem;">${escapeHTML(v.regNo)}</span>
             <span style="font-size:0.72rem;color:#cbd5e1;margin-left:5px;">${escapeHTML(v.callSign)}</span>
           </div>
-          <button type="button" id="gps-popup-close" class="gps-popup-close" aria-label="Close popup">&times;</button>
+          <button type="button" id="gps-popup-close" class="gps-popup-close" aria-label="${escapeHTML(L('Close popup', 'पॉपअप बंद करें'))}">&times;</button>
         </div>
           <div class="gps-popup-body">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:7px;">
@@ -372,7 +375,8 @@
         if (closeBtn) closeBtn.focus();
       } else if (focusedSelectId && (focusedInUnitList || focusedInMarkers)) {
         const scopeEl = focusedInUnitList ? existingListEl : existingMarkersLayer;
-        const targetBtn = scopeEl.querySelector(`[data-gps-select="${focusedSelectId}"]`);
+        const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(focusedSelectId) : focusedSelectId.replace(/"/g, '\\"');
+        const targetBtn = scopeEl.querySelector(`[data-gps-select="${safeId}"]`);
         if (targetBtn) targetBtn.focus();
       }
       return;
@@ -453,9 +457,9 @@
                 <div id="gps-markers-layer" class="gps-markers-layer">
                   ${renderMarkersHTML(liveList, posMap)}
                 </div>
-                <div id="gps-popup-slot">
-                  ${renderPopupCard(selectedItem, posMap)}
-                </div>
+              </div>
+              <div id="gps-popup-slot">
+                ${renderPopupCard(selectedItem, posMap)}
               </div>
 
               <!-- Map Zoom Controls -->

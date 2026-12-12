@@ -485,8 +485,8 @@
     );
 
     // 4. Condition Inspection Photos (Engine, Interior, Exterior)
+    pdf.ensureSpace(168);
     pdf.sectionHeader('4. Condition Inspection Photos (Engine | Interior | Exterior)');
-    pdf.ensureSpace(136);
     const photos = v.photos || {};
     const slotW = (pdf.pageW - pdf.margin * 2 - 20) / 3;
     const slotH = 92;
@@ -663,6 +663,7 @@
       pdf.y -= 17;
     });
 
+    pdf.ensureSpace(72);
     pdf.sectionHeader(`3. Fleet Roster & Expense Audit (${vehicles.length} Vehicles)`);
     const drawFleetTableHeader = () => {
       pdf.fillRect(pdf.margin, pdf.y - 14, pdf.pageW - pdf.margin * 2, 16, 0.063, 0.165, 0.298);
@@ -674,7 +675,6 @@
       pdf.y -= 22;
     };
 
-    pdf.ensureSpace(24);
     drawFleetTableHeader();
 
     vehicles.forEach((v) => {
@@ -843,10 +843,10 @@
           mil.isPoorPerforming ? 'Poor Performing / High Fuel' : 'Normal',
           totalExp,
           `${['engine', 'interior', 'exterior'].filter((k) => v.photos && v.photos[k]).length}/3`,
-          v.documents.serviceExpiry || '',
-          v.documents.pucExpiry,
-          v.documents.fitnessExpiry,
-          v.documents.rcExpiry,
+          (v.documents && v.documents.serviceExpiry) || '',
+          (v.documents && v.documents.pucExpiry) || '',
+          (v.documents && v.documents.fitnessExpiry) || '',
+          (v.documents && v.documents.rcExpiry) || '',
           docState.overallHealth.toUpperCase()
         ]
           .map(escapeCSV)

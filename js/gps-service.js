@@ -59,6 +59,17 @@
     };
   }
 
+  function parseBool(val, fallback = false) {
+    if (typeof val === 'boolean') return val;
+    if (typeof val === 'number') return val !== 0;
+    if (typeof val === 'string') {
+      const s = val.trim().toLowerCase();
+      if (s === 'false' || s === '0' || s === 'no' || s === 'off' || s === '') return false;
+      if (s === 'true' || s === '1' || s === 'yes' || s === 'on') return true;
+    }
+    return Boolean(fallback);
+  }
+
   // Third-party GPS Hardware Provider Adapters
   const PROVIDER_ADAPTERS = {
     ais140: {
@@ -66,14 +77,15 @@
       name: 'AIS-140 / Govt Standard JSON',
       authHeader: 'X-API-Key',
       normalize(raw) {
+        const speedNum = Number(raw.speed ?? raw.speedKmh ?? 0);
         return {
           provider: 'AIS-140',
           deviceImei: String(raw.imei || raw.deviceImei || ''),
           regNo: String(raw.veh_reg || raw.regNo || '').toUpperCase(),
-          lat: Number(raw.lat ?? raw.latitude),
-          lng: Number(raw.lng ?? raw.lon ?? raw.longitude),
-          speedKmh: Number(raw.speed ?? raw.speedKmh ?? 0),
-          ignition: Boolean(raw.ignition ?? raw.ign ?? Number(raw.speed ?? raw.speedKmh ?? 0) > 0),
+          lat: raw.lat ?? raw.latitude,
+          lng: raw.lng ?? raw.lon ?? raw.longitude,
+          speedKmh: Number.isFinite(speedNum) ? speedNum : 0,
+          ignition: parseBool(raw.ignition ?? raw.ign, speedNum > 0),
           headingDeg: Number(raw.heading ?? raw.headingDeg ?? 0),
           timestampUtc: raw.timestamp || raw.timestampUtc || new Date().toISOString()
         };
@@ -100,7 +112,7 @@
           lat: raw.latlng ? raw.latlng.lat : raw.lat,
           lng: raw.latlng ? raw.latlng.lng : raw.lng,
           speedKmh: Number(raw.sp ?? raw.speedKmh ?? 0),
-          ignition: io.din1 !== undefined ? Boolean(io.din1) : Boolean(raw.ignition),
+          ignition: io.din1 !== undefined ? parseBool(io.din1) : parseBool(raw.ignition),
           headingDeg: Number(raw.ang ?? raw.headingDeg ?? 0),
           timestampUtc: tsIso
         };
@@ -125,7 +137,7 @@
           lat: pos.latitude ?? pos.lat,
           lng: pos.longitude ?? pos.lng,
           speedKmh: Number.isFinite(speedKmh) ? Math.round(speedKmh) : 0,
-          ignition: attr.ignition !== undefined ? Boolean(attr.ignition) : Boolean(raw.ignition),
+          ignition: attr.ignition !== undefined ? parseBool(attr.ignition) : parseBool(raw.ignition),
           headingDeg: Number(pos.course ?? pos.headingDeg ?? 0),
           timestampUtc: pos.fixTime || new Date().toISOString()
         };
@@ -140,10 +152,10 @@
           provider: 'Fleetx',
           deviceImei: String(raw.gpsDeviceId || raw.deviceImei || ''),
           regNo: String(raw.vehicleNumber || raw.regNo || '').toUpperCase(),
-          lat: Number(raw.location ? raw.location.lat : raw.lat),
-          lng: Number(raw.location ? raw.location.lng : raw.lng),
+          lat: raw.location ? raw.location.lat : raw.lat,
+          lng: raw.location ? raw.location.lng : raw.lng,
           speedKmh: Number(raw.currentSpeed ?? raw.speedKmh ?? 0),
-          ignition: Boolean(raw.ignitionOn ?? raw.ignition ?? false),
+          ignition: parseBool(raw.ignitionOn ?? raw.ignition, false),
           headingDeg: Number(raw.bearing ?? raw.headingDeg ?? 0),
           timestampUtc: raw.eventTime || new Date().toISOString()
         };
@@ -199,7 +211,7 @@
     for (let i = 0; i < s.length; i++) {
       h = (h * 31 + s.charCodeAt(i)) % 9000000;
     }
-    return `86429004${String(100000 + h).slice(0, 7)}`;
+    return `86429004${String(1000000 + h)}`;
   }
 
   function initTelemetry(vehicles) {
@@ -210,10 +222,31 @@
 
     vehicles.forEach((v, idx) => {
       const base = UNIT_COORDS[v.unit] || { lat: 26.775, lng: 82.155, area: 'Ayodhya District' };
+      const angle = ((idx * 137.5) % 360) * (Math.PI / 180);
+      const radius = v.status === 'Active' ? 0.005 + ((idx % 9) * 0.0028) : 0.004 + ((idx % 7) * 0.0018);
+      const isDefaultDbCoord =
+        v.gps &&
+        Math.abs(Number(v.gps.lat) - 26.7745) < 0.00001 &&
+        Math.abs(Number(v.gps.lng) - 82.1422) < 0.00001 &&
+        Number(v.gps.speedKmh) === 0 &&
+        String(v.gps.gpsStatus || 'Stopped') === 'Stopped';
+      const hasDbCoords = Boolean(v.gps && Number.isFinite(v.gps.lat) && Number.isFinite(v.gps.lng) && !isDefaultDbCoord);
+
       const existing = telemetryMap.get(v.id);
       if (existing) {
         existing.regNo = v.regNo;
         existing.landmark = base.area;
+        if (hasDbCoords && existing.telemetrySource !== 'webhook') {
+          const dbPos = clampLatLng(v.gps.lat, v.gps.lng);
+          existing.lat = dbPos.lat;
+          existing.lng = dbPos.lng;
+          existing.telemetrySource = 'db';
+        } else if (existing.unit !== v.unit && existing.telemetrySource === 'simulated') {
+          const anchorPos = clampLatLng(base.lat + Math.sin(angle) * radius, base.lng + Math.cos(angle) * radius * 1.15);
+          existing.lat = anchorPos.lat;
+          existing.lng = anchorPos.lng;
+        }
+        existing.unit = v.unit;
         if (v.status === 'Under Maintenance' || v.status === 'Reserve') {
           existing.speedKmh = 0;
           existing.ignition = false;
@@ -228,16 +261,6 @@
         return;
       }
 
-      // Deterministic spiral spread around unit anchor to avoid marker overlaps
-      const angle = ((idx * 137.5) % 360) * (Math.PI / 180);
-      const radius = v.status === 'Active' ? 0.005 + ((idx % 9) * 0.0028) : 0.004 + ((idx % 7) * 0.0018);
-      const isDefaultDbCoord =
-        v.gps &&
-        Math.abs(Number(v.gps.lat) - 26.7745) < 0.00001 &&
-        Math.abs(Number(v.gps.lng) - 82.1422) < 0.00001 &&
-        Number(v.gps.speedKmh) === 0 &&
-        String(v.gps.gpsStatus || 'Stopped') === 'Stopped';
-      const hasDbCoords = Boolean(v.gps && Number.isFinite(v.gps.lat) && Number.isFinite(v.gps.lng) && !isDefaultDbCoord);
       const pos = hasDbCoords
         ? clampLatLng(v.gps.lat, v.gps.lng)
         : clampLatLng(base.lat + Math.sin(angle) * radius, base.lng + Math.cos(angle) * radius * 1.15);
@@ -264,6 +287,7 @@
       telemetryMap.set(v.id, {
         vehicleId: v.id,
         regNo: v.regNo,
+        unit: v.unit,
         imei: deriveUniqueImei(v.id),
         telemetrySource: hasDbCoords ? 'db' : 'simulated',
         provider: idx % 3 === 0 ? 'AIS-140' : idx % 3 === 1 ? 'Teltonika' : 'Traccar',
@@ -409,21 +433,27 @@
     }
 
     const clamped = clampLatLng(latNum, lngNum);
-    const speed = Math.max(0, Math.min(140, Math.round(Number(norm.speedKmh) || 0)));
-    const gpsStatus = deriveMotionStatus(speed, norm.ignition, matchedVehicle.status);
+    const forcedStop = matchedVehicle.status === 'Under Maintenance' || matchedVehicle.status === 'Reserve';
+    const rawSpeed = Math.max(0, Math.min(140, Math.round(Number(norm.speedKmh) || 0)));
+    const speed = forcedStop ? 0 : rawSpeed;
+    const ignition = forcedStop ? false : Boolean(norm.ignition);
+    const gpsStatus = deriveMotionStatus(speed, ignition, matchedVehicle.status);
     const existing = telemetryMap.get(matchedVehicle.id) || {};
 
     const updated = {
       ...existing,
       vehicleId: matchedVehicle.id,
       regNo: matchedVehicle.regNo,
+      unit: matchedVehicle.unit,
       imei: norm.deviceImei || existing.imei,
+      telemetrySource: 'webhook',
       provider: norm.provider,
       lat: clamped.lat,
       lng: clamped.lng,
       speedKmh: speed,
-      ignition: norm.ignition,
+      ignition,
       gpsStatus,
+      forcedStopped: forcedStop,
       headingDeg: Number.isFinite(norm.headingDeg) ? norm.headingDeg : existing.headingDeg || 0,
       lastPing: norm.timestampUtc
     };

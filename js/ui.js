@@ -552,7 +552,7 @@
           ${hideHeading ? '' : `<h3 style="margin:0;border:none;padding:0;">${L('3-to-5-Year Repair &amp; Maintenance Expense History', '3 से 5 वर्ष का मरम्मत एवं सर्विसिंग व्यय विवरण')}</h3>`}
           <select id="expense-year-filter" class="mt-select mt-select-sm" data-vehicle-id="${escapeHTML(v.id)}">
             <option value="all" ${effectiveFilter === 'all' ? 'selected' : ''}>${L(`All Years (${exp.years.length} yrs • ${exp.sorted.length} records)`, `सभी वर्ष (${exp.years.length} वर्ष • ${exp.sorted.length} रिकॉर्ड)`)}</option>
-            ${exp.years.map((yr) => `<option value="${yr}" ${effectiveFilter === yr ? 'selected' : ''}>${L('Year', 'वर्ष')} ${yr} (₹${formatNumber(exp.byYear[yr])})</option>`).join('')}
+            ${exp.years.map((yr) => `<option value="${escapeHTML(yr)}" ${effectiveFilter === yr ? 'selected' : ''}>${L('Year', 'वर्ष')} ${escapeHTML(yr)} (₹${formatNumber(exp.byYear[yr])})</option>`).join('')}
           </select>
         </div>
 
@@ -571,7 +571,7 @@
                     const pct = Math.max(4, Math.round((exp.byYear[yr] / exp.maxYearCost) * 100));
                     return `
                     <div class="expense-bar-row">
-                      <strong>${yr}</strong>
+                      <strong>${escapeHTML(yr)}</strong>
                       <div class="expense-bar-track"><div class="expense-bar-fill" style="width:${pct}%;"></div></div>
                       <strong style="text-align:right;">₹${formatNumber(exp.byYear[yr])}</strong>
                     </div>
@@ -681,13 +681,15 @@
     document.getElementById('modal-title').textContent = title || L('Details', 'विवरण');
     document.getElementById('modal-body').innerHTML = bodyHTML;
     modalRoot.classList.remove('hidden');
+    document.body.classList.add('modal-open');
     const dialog = document.getElementById('modal-dialog-box');
-    const firstFocusable = dialog && dialog.querySelector('input:not([type="hidden"]), select, textarea, button, a[href]');
+    const firstFocusable = dialog && dialog.querySelector('input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), a[href]');
     if (firstFocusable) firstFocusable.focus();
   }
 
   function closeModal() {
     document.getElementById('modal-root').classList.add('hidden');
+    document.body.classList.remove('modal-open');
     pendingConfirmCallback = null;
     if (lastModalOpener && typeof lastModalOpener.focus === 'function' && document.contains(lastModalOpener)) {
       lastModalOpener.focus();
