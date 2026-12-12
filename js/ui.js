@@ -905,28 +905,28 @@
 
   function openAddAdminModal() {
     openModal({
-      eyebrow: L('Super Admin • User Management', 'सुपर एडमिन • यूज़र प्रबंधन'),
-      title: L('Create New Admin Account', 'नया एडमिन खाता बनाएं'),
+      eyebrow: L('Super Admin • User & Operator Management', 'सुपर एडमिन • यूज़र एवं ऑपरेटर प्रबंधन'),
+      title: L('Create MT Section Operator / Admin', 'नया MT ऑपरेटर / एडमिन जोड़ें'),
       bodyHTML: `
         <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px;margin-bottom:14px;font-size:0.78rem;color:#334155;">
           ${L(
-            'New officers receive <strong>Admin</strong> permissions (vehicle registry, fuel &amp; maintenance logs, compliance updates, and reports). Vehicle deletion, audit logs, and user management remain restricted to Super Admin.',
-            'नए अधिकारियों को <strong>एडमिन (Admin)</strong> अनुमतियां मिलेंगी (वाहन जोड़ना/संपादित करना, ईंधन व मरम्मत लॉग, दस्तावेज़ अपडेट और रिपोर्ट)। वाहन हटाना, ऑडिट लॉग और यूज़र प्रबंधन केवल सुपर एडमिन तक सीमित रहेंगे।'
+            'New MT Section Operators receive <strong>Admin</strong> permissions for data entry (adding/editing vehicles, photos, fuel logbook, workshop job cards, compliance updates, and reports). Vehicle deletion, audit logs, and user management remain restricted to Super Admin.',
+            'नए MT अनुभाग ऑपरेटर को डेटा एंट्री के लिए <strong>एडमिन (Admin)</strong> अनुमतियां मिलेंगी (वाहन जोड़ना/संपादित करना, फ़ोटो, ईंधन लॉगबुक, मरम्मत जॉब कार्ड, दस्तावेज़ अपडेट और रिपोर्ट)। वाहन हटाना, ऑडिट लॉग और यूज़र प्रबंधन केवल सुपर एडमिन तक सीमित रहेंगे।'
           )}
         </div>
         <form id="add-admin-officer-form" novalidate>
           <div class="form-group">
-            <label for="na-name">${L('Officer Full Name', 'अधिकारी का पूरा नाम')}</label>
-            <input type="text" id="na-name" placeholder="${L('e.g., Insp. Rajesh Kumar (MTO)', 'जैसे: निरीक्षक राजेश कुमार (MTO)')}" required />
+            <label for="na-name">${L('Operator / Officer Full Name', 'ऑपरेटर / अधिकारी का पूरा नाम')}</label>
+            <input type="text" id="na-name" placeholder="${L('e.g., Const. Amit Verma (MT Operator)', 'जैसे: आरक्षी अमित वर्मा (MT ऑपरेटर)')}" required />
           </div>
           <div class="form-grid-2">
             <div class="form-group">
-              <label for="na-email">${L('Official Email', 'आधिकारिक ईमेल')}</label>
-              <input type="email" id="na-email" autocomplete="off" placeholder="mto2@ayodhyapolice.in" required />
+              <label for="na-username">${L('Login ID / Username', 'लॉगिन आईडी / यूज़रनेम')}</label>
+              <input type="text" id="na-username" autocomplete="off" placeholder="mt_operator_1" required />
             </div>
             <div class="form-group">
-              <label for="na-username">${L('Officer ID / Username (Optional)', 'लॉगिन आईडी / यूज़रनेम (वैकल्पिक)')}</label>
-              <input type="text" id="na-username" autocomplete="off" placeholder="mto_ayodhya_2" />
+              <label for="na-email">${L('Official Email (Optional)', 'ईमेल पता (वैकल्पिक)')}</label>
+              <input type="email" id="na-email" autocomplete="off" placeholder="${L('Auto-set if left blank', 'खाली छोड़ने पर स्वतः बनेगा')}" />
             </div>
           </div>
           <div class="form-grid-2">
@@ -935,19 +935,88 @@
               <input type="text" id="na-badge" placeholder="MTO-AYD-02" />
             </div>
             <div class="form-group">
-              <label for="na-password">${L('Temporary Password (min 8 chars)', 'अस्थायी पासवर्ड (न्यूनतम 8 अक्षर)')}</label>
+              <label for="na-password">${L('Password (min 8 chars)', 'पासवर्ड (न्यूनतम 8 अक्षर)')}</label>
               <div class="password-input-wrap">
                 <input type="password" id="na-password" autocomplete="new-password" placeholder="${L('Minimum 8 characters', 'न्यूनतम 8 अक्षर')}" minlength="8" required />
-                <button type="button" id="toggle-na-pwd-btn" class="icon-btn-inline" aria-label="${L('Show password', 'पासवर्ड देखें')}">${L('Show', 'देखें')}</button>
+                <button type="button" id="toggle-na-pwd-btn" class="icon-btn-inline" aria-label="${L('Show password', 'पासवर्ड देखें')}">${L('Show', 'दिखाएं')}</button>
               </div>
             </div>
           </div>
           <div id="na-modal-error" class="form-error hidden" role="alert"></div>
           <div class="modal-actions-bar">
             <button type="button" class="btn btn-outline btn-sm" id="cancel-modal-btn">${L('Cancel', 'रद्द करें')}</button>
-            <button type="submit" id="na-submit-btn" class="btn btn-gold btn-sm">${L('+ Create Admin Account', '+ नया एडमिन खाता बनाएं')}</button>
+            <button type="submit" id="na-submit-btn" class="btn btn-gold btn-sm">${L('+ Create MT Operator', '+ MT ऑपरेटर बनाएं')}</button>
           </div>
         </form>
+      `
+    });
+  }
+
+  function openOfficerResetPasswordModal(rowId) {
+    const u = (store.state.userRoles || []).find((r) => r.id === rowId);
+    if (!u) return;
+    openModal({
+      eyebrow: L('Super Admin • Operator Security', 'सुपर एडमिन • ऑपरेटर सुरक्षा'),
+      title: `${L('Set Password:', 'पासवर्ड सेट करें:')} ${u.officer_name || u.username || u.email}`,
+      bodyHTML: `
+        <form id="officer-reset-pwd-form" data-row-id="${escapeHTML(u.id)}" novalidate>
+          <div style="font-size:0.8rem;color:#475569;margin-bottom:12px;">
+            ${escapeHTML(L('Login ID:', 'लॉगिन आईडी:'))} <code>${escapeHTML(u.username || u.email)}</code> • ${escapeHTML(u.email)}
+          </div>
+          <div class="form-group">
+            <label for="rp-new-password">${L('New Password (min 8 chars)', 'नया पासवर्ड (न्यूनतम 8 अक्षर)')}</label>
+            <div class="password-input-wrap">
+              <input type="password" id="rp-new-password" autocomplete="new-password" placeholder="${L('Minimum 8 characters', 'न्यूनतम 8 अक्षर')}" minlength="8" required />
+              <button type="button" id="toggle-rp-pwd-btn" class="icon-btn-inline" aria-label="${L('Show password', 'पासवर्ड देखें')}">${L('Show', 'दिखाएं')}</button>
+            </div>
+          </div>
+          <div id="rp-modal-error" class="form-error hidden" role="alert"></div>
+          <div class="modal-actions-bar">
+            <button type="button" class="btn btn-outline btn-sm" id="cancel-modal-btn">${L('Cancel', 'रद्द करें')}</button>
+            <button type="submit" id="rp-submit-btn" class="btn btn-primary btn-sm">${L('Update Operator Password', 'ऑपरेटर पासवर्ड अपडेट करें')}</button>
+          </div>
+        </form>
+      `
+    });
+  }
+
+  function openOperatorCredentialsModal({ officerName, loginId, email, badgeId, password, isReset = false }) {
+    const portalUrl = 'https://mt.ayodhyapolice.in';
+    const summaryText = [
+      `Ayodhya Police MT Fleet Portal: ${portalUrl}`,
+      `Operator / Officer: ${officerName}`,
+      `Login ID: ${loginId}`,
+      email && email !== loginId ? `Email: ${email}` : null,
+      badgeId ? `Badge / PNO: ${badgeId}` : null,
+      `Password: ${password}`
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    openModal({
+      eyebrow: L('MT Section Access Ready', 'MT अनुभाग लॉगिन तैयार'),
+      title: isReset
+        ? L('Updated Operator Login Credentials', 'अपडेटेड ऑपरेटर लॉगिन विवरण')
+        : L('MT Operator Account Created', 'MT ऑपरेटर खाता बन गया'),
+      bodyHTML: `
+        <div style="background:#f0fdf4;border:1px solid #86efac;border-radius:8px;padding:12px 14px;margin-bottom:14px;font-size:0.82rem;color:#166534;">
+          ${L(
+            'Share these login details with the MT Section operator so they can sign in and start entering fleet, fuel, and maintenance records immediately.',
+            'यह लॉगिन विवरण MT अनुभाग ऑपरेटर के साथ साझा करें ताकि वे तुरंत लॉगिन करके वाहन, ईंधन और मरम्मत डेटा भर सकें।'
+          )}
+        </div>
+        <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:12px 14px;font-size:0.84rem;display:grid;gap:7px;">
+          <div><strong>${L('Portal URL:', 'पोर्टल लिंक:')}</strong> <code style="user-select:all;">${portalUrl}</code></div>
+          <div><strong>${L('Operator Name:', 'ऑपरेटर नाम:')}</strong> ${escapeHTML(officerName)}</div>
+          <div><strong>${L('Login ID (Username):', 'लॉगिन आईडी (यूज़रनेम):')}</strong> <code style="font-size:0.9rem;user-select:all;">${escapeHTML(loginId)}</code></div>
+          <div><strong>${L('Email (Alternate Login):', 'ईमेल (वैकल्पिक लॉगिन):')}</strong> <code style="user-select:all;">${escapeHTML(email)}</code></div>
+          ${badgeId ? `<div><strong>${L('Badge / PNO:', 'बैज / PNO:')}</strong> <code style="user-select:all;">${escapeHTML(badgeId)}</code></div>` : ''}
+          <div><strong>${L('Password:', 'पासवर्ड:')}</strong> <code style="font-size:0.9rem;user-select:all;">${escapeHTML(password)}</code></div>
+        </div>
+        <div class="modal-actions-bar" style="margin-top:16px;">
+          <button type="button" class="btn btn-outline btn-sm" id="cancel-modal-btn">${L('Close', 'बंद करें')}</button>
+          <button type="button" class="btn btn-gold btn-sm" id="copy-operator-creds-btn" data-copy-text="${escapeHTML(summaryText)}">${L('Copy Login Details', 'लॉगिन विवरण कॉपी करें')}</button>
+        </div>
       `
     });
   }
@@ -1031,6 +1100,8 @@
     openChangePasswordModal,
     openEditOfficerModal,
     openAddAdminModal,
+    openOfficerResetPasswordModal,
+    openOperatorCredentialsModal,
     openFuelEditModal,
     showToast
   };

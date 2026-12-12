@@ -1327,23 +1327,34 @@
 
   async function createAdminOfficer({ officerName, email, password, badgeId, username }) {
     if (!can('manageUsers')) {
-      return { ok: false, error: L('Restricted: Only Super Admin can create Admin accounts.', 'प्रतिबंधित: केवल सुपर एडमिन ही एडमिन खाते बना सकते हैं।') };
+      return { ok: false, error: L('Restricted: Only Super Admin can create MT Operator / Admin accounts.', 'प्रतिबंधित: केवल सुपर एडमिन ही MT ऑपरेटर / एडमिन खाते बना सकते हैं।') };
     }
     const cleanName = String(officerName || '').trim();
-    const cleanEmail = String(email || '').trim().toLowerCase();
+    const rawEmail = String(email || '').trim().toLowerCase();
     const cleanBadge = String(badgeId || '').trim();
-    const cleanUsername = String(username || '').trim();
-    if (!cleanName) return { ok: false, error: L('Officer full name is required.', 'अधिकारी का पूरा नाम आवश्यक है।') };
-    if (!cleanEmail || !cleanEmail.includes('@')) return { ok: false, error: L('Valid officer email address is required.', 'मान्य अधिकारी ईमेल पता आवश्यक है।') };
-    if (!password || String(password).length < 8) return { ok: false, error: L('Password must be at least 8 characters.', 'पासवर्ड कम से कम 8 अक्षरों का होना चाहिए।') };
+    const cleanUsername = String(username || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]/g, '_');
+    const resolvedEmail = rawEmail || (cleanUsername ? `${cleanUsername}@ayodhyapolice.in` : '');
+    if (!cleanName) return { ok: false, error: L('Operator / Officer full name is required.', 'ऑपरेटर / अधिकारी का पूरा नाम आवश्यक है।') };
+    if (!cleanUsername && (!resolvedEmail || !resolvedEmail.includes('@'))) {
+      return { ok: false, error: L('Please enter a Login ID / Username or a valid Email address.', 'कृपया लॉगिन आईडी / यूज़रनेम या मान्य ईमेल पता दर्ज करें।') };
+    }
+    if (rawEmail && !rawEmail.includes('@')) {
+      return { ok: false, error: L('Please enter a valid Email address (or leave Email blank to auto-generate from Login ID).', 'कृपया मान्य ईमेल दर्ज करें (या लॉगिन आईडी से स्वतः बनाने के लिए खाली छोड़ें)।') };
+    }
+    if (!password || String(password).length < 8) {
+      return { ok: false, error: L('Password must be at least 8 characters.', 'पासवर्ड कम से कम 8 अक्षरों का होना चाहिए।') };
+    }
 
     try {
       let created = await sb.createAdminOfficer({
         officerName: cleanName,
-        email: cleanEmail,
+        email: resolvedEmail,
         password: String(password),
         badgeId: cleanBadge,
-        username: cleanUsername
+        username: cleanUsername || resolvedEmail.split('@')[0]
       });
       if (Array.isArray(created)) created = created[0] || null;
       if (sb.fetchAllUserRoles) {
@@ -1355,11 +1366,80 @@
       } else if (created) {
         state.userRoles.push(created);
       }
-      addAudit('Created Admin Account', `Created Admin account for ${cleanName} (${cleanEmail}).`);
+      const officerObj = created || {
+        officer_name: cleanName,
+        email: resolvedEmail,
+        username: cleanUsername || resolvedEmail.split('@')[0],
+        badge_id: cleanBadge,
+        role_title: 'Admin'
+      };
+      addAudit('Created Operator / Admin', `Created MT Operator / Admin account for ${cleanName} (Login ID: ${officerObj.username || cleanUsername}, Email: ${resolvedEmail}).`);
       notify();
-      return { ok: true, officer: created || { officer_name: cleanName, email: cleanEmail, role_title: 'Admin' } };
+      return {
+        ok: true,
+        officer: officerObj,
+        credentials: {
+          officerName: officerObj.officer_name || cleanName,
+          loginId: officerObj.username || cleanUsername || resolvedEmail.split('@')[0],
+          email: officerObj.email || resolvedEmail,
+          badgeId: officerObj.badge_id || cleanBadge,
+          password: String(password)
+        }
+      };
     } catch (err) {
-      return { ok: false, error: handleMutationError(err, L('Failed to create Admin account.', 'एडमिन खाता बनाने में विफल।')) };
+      return { ok: false, error: handleMutationError(err, L('Failed to create MT Operator account.', 'MT ऑपरेटर खाता बनाने में विफल।')) };
+    }
+  }
+
+  async function resetOfficerPassword(rowId, newPassword) {
+    if (!can('manageUsers')) {
+      return { ok: false, error: L('Restricted: Only Super Admin can reset operator passwords.', 'प्रतिबंधित: केवल सुपर एडमिन ही ऑपरेटर पासवर्ड रीसेट कर सकते हैं।') };
+    }
+    const row = state.userRoles.find((u) => u.id === rowId);
+    if (!row) return { ok: false, error: L('Officer record not found.', 'अधिकारी रिकॉर्ड नहीं मिला।') };
+    if (!newPassword || String(newPassword).length < 8) {
+      return { ok: false, error: L('Password must be at least 8 characters.', 'पासवर्ड कम से कम 8 अक्षरों का होना चाहिए।') };
+    }
+    try {
+      await sb.resetOfficerPassword(rowId, String(newPassword));
+      addAudit('Reset Officer Password', `Super Admin reset password for ${row.officer_name || row.email} (${row.username || row.badge_id}).`);
+      notify();
+      return {
+        ok: true,
+        officer: row,
+        credentials: {
+          officerName: row.officer_name || row.email,
+          loginId: row.username || row.email,
+          email: row.email,
+          badgeId: row.badge_id || '',
+          password: String(newPassword),
+          isReset: true
+        }
+      };
+    } catch (err) {
+      return { ok: false, error: handleMutationError(err, L('Failed to reset operator password.', 'ऑपरेटर पासवर्ड रीसेट करने में विफल।')) };
+    }
+  }
+
+  async function deleteOfficerAccount(rowId) {
+    if (!can('manageUsers')) {
+      return { ok: false, error: L('Restricted: Only Super Admin can remove operator accounts.', 'प्रतिबंधित: केवल सुपर एडमिन ही ऑपरेटर खाता हटा सकते हैं।') };
+    }
+    const idx = state.userRoles.findIndex((u) => u.id === rowId);
+    if (idx === -1) return { ok: false, error: L('Officer record not found.', 'अधिकारी रिकॉर्ड नहीं मिला।') };
+    const row = state.userRoles[idx];
+    const isSelf = state.currentUser && row.email && state.currentUser.email && row.email.toLowerCase() === state.currentUser.email.toLowerCase();
+    if (isSelf) {
+      return { ok: false, error: L('Cannot delete your own active Super Admin account.', 'आप अपना सक्रिय सुपर एडमिन खाता नहीं हटा सकते।') };
+    }
+    try {
+      await sb.deleteOfficerAccount(rowId);
+      state.userRoles.splice(idx, 1);
+      addAudit('Removed Operator / Admin', `Removed portal access for ${row.officer_name || row.email} (${row.username || row.badge_id}).`);
+      notify();
+      return { ok: true, removed: row };
+    } catch (err) {
+      return { ok: false, error: handleMutationError(err, L('Failed to remove operator account.', 'ऑपरेटर खाता हटाने में विफल।')) };
     }
   }
 
@@ -1527,6 +1607,8 @@
     can,
     updateOfficerRole,
     createAdminOfficer,
+    resetOfficerPassword,
+    deleteOfficerAccount,
     clearDemoFleetData,
     setFilter,
     resetFilters,

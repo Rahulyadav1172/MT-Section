@@ -276,7 +276,7 @@ $$;
 
 REVOKE ALL ON FUNCTION public.handle_new_auth_user() FROM PUBLIC, anon, authenticated;
 
--- Super Admin RPC: Create a new confirmed Admin account without terminating active session
+-- Super Admin RPC: Create a new confirmed Admin / MT Operator account without terminating active session
 CREATE OR REPLACE FUNCTION public.admin_create_officer_account(
   p_name TEXT,
   p_email TEXT,
@@ -290,10 +290,11 @@ SECURITY DEFINER
 SET search_path = public, auth, extensions
 AS $$
 DECLARE
-  v_email TEXT := LOWER(TRIM(COALESCE(p_email, '')));
+  v_raw_email TEXT := LOWER(TRIM(COALESCE(p_email, '')));
   v_name TEXT := TRIM(COALESCE(p_name, ''));
   v_badge TEXT := TRIM(COALESCE(p_badge_id, ''));
-  v_uname TEXT := LOWER(TRIM(COALESCE(p_username, '')));
+  v_uname TEXT := LOWER(REGEXP_REPLACE(TRIM(COALESCE(p_username, '')), '[^a-zA-Z0-9._-]', '_', 'g'));
+  v_email TEXT;
   v_uid UUID := gen_random_uuid();
   v_row public.user_roles;
 BEGIN
@@ -303,8 +304,13 @@ BEGIN
   IF v_name = '' THEN
     RAISE EXCEPTION 'Officer full name is required.';
   END IF;
+  IF v_raw_email = '' AND v_uname <> '' THEN
+    v_email := v_uname || '@ayodhyapolice.in';
+  ELSE
+    v_email := v_raw_email;
+  END IF;
   IF v_email = '' OR POSITION('@' IN v_email) = 0 THEN
-    RAISE EXCEPTION 'Valid officer email address is required.';
+    RAISE EXCEPTION 'Valid Login ID or Email address is required.';
   END IF;
   IF LENGTH(COALESCE(p_password, '')) < 8 THEN
     RAISE EXCEPTION 'Password must be at least 8 characters.';
@@ -387,6 +393,87 @@ $$;
 
 REVOKE ALL ON FUNCTION public.admin_create_officer_account(TEXT, TEXT, TEXT, TEXT, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.admin_create_officer_account(TEXT, TEXT, TEXT, TEXT, TEXT) TO authenticated;
+
+-- Super Admin RPC: Directly set/reset an MT Operator or Officer password without email delivery
+CREATE OR REPLACE FUNCTION public.admin_reset_officer_password(
+  p_row_id UUID,
+  p_new_password TEXT
+)
+RETURNS public.user_roles
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth, extensions
+AS $$
+DECLARE
+  v_row public.user_roles;
+BEGIN
+  IF auth.uid() IS NULL OR public.get_my_role() IS DISTINCT FROM 'super_admin' THEN
+    RAISE EXCEPTION 'Permission denied: Only Super Admin can reset officer passwords.';
+  END IF;
+  IF LENGTH(COALESCE(p_new_password, '')) < 8 THEN
+    RAISE EXCEPTION 'Password must be at least 8 characters.';
+  END IF;
+
+  SELECT * INTO v_row FROM public.user_roles WHERE id = p_row_id LIMIT 1;
+  IF v_row.id IS NULL OR v_row.user_id IS NULL THEN
+    RAISE EXCEPTION 'Officer auth account not found.';
+  END IF;
+
+  UPDATE auth.users
+  SET encrypted_password = crypt(p_new_password, gen_salt('bf')),
+      email_confirmed_at = COALESCE(email_confirmed_at, NOW()),
+      updated_at = NOW()
+  WHERE id = v_row.user_id;
+
+  RETURN v_row;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.admin_reset_officer_password(UUID, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.admin_reset_officer_password(UUID, TEXT) TO authenticated;
+
+-- Super Admin RPC: Delete an MT Operator or Admin account (blocks self or last Super Admin)
+CREATE OR REPLACE FUNCTION public.admin_delete_officer_account(
+  p_row_id UUID
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth
+AS $$
+DECLARE
+  v_row public.user_roles;
+  v_super_count INTEGER := 0;
+BEGIN
+  IF auth.uid() IS NULL OR public.get_my_role() IS DISTINCT FROM 'super_admin' THEN
+    RAISE EXCEPTION 'Permission denied: Only Super Admin can remove officer accounts.';
+  END IF;
+
+  SELECT * INTO v_row FROM public.user_roles WHERE id = p_row_id LIMIT 1;
+  IF v_row.id IS NULL THEN
+    RAISE EXCEPTION 'Officer record not found.';
+  END IF;
+  IF v_row.user_id = auth.uid() THEN
+    RAISE EXCEPTION 'Cannot delete your own active Super Admin account.';
+  END IF;
+  IF v_row.role = 'super_admin' THEN
+    SELECT COUNT(*) INTO v_super_count FROM public.user_roles WHERE role = 'super_admin';
+    IF v_super_count <= 1 THEN
+      RAISE EXCEPTION 'Cannot remove the last remaining Super Admin account.';
+    END IF;
+  END IF;
+
+  IF v_row.user_id IS NOT NULL THEN
+    DELETE FROM auth.users WHERE id = v_row.user_id;
+  ELSE
+    DELETE FROM public.user_roles WHERE id = v_row.id;
+  END IF;
+  RETURN TRUE;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.admin_delete_officer_account(UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.admin_delete_officer_account(UUID) TO authenticated;
 
 -- Super Admin RPC: Clear seeded demo/sample fleet rows (VEH-001..VEH-222) while preserving live vehicles
 CREATE OR REPLACE FUNCTION public.admin_clear_demo_fleet_data()

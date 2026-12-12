@@ -278,17 +278,50 @@
   }
 
   async function createAdminOfficer({ officerName, email, password, badgeId, username }) {
+    const cleanUname = String(username || '').trim().toLowerCase().replace(/[^a-z0-9._-]/g, '_');
+    const cleanEmail = String(email || '').trim().toLowerCase() || (cleanUname ? `${cleanUname}@ayodhyapolice.in` : '');
     const res = await requestJSON('/rest/v1/rpc/admin_create_officer_account', {
       method: 'POST',
       body: JSON.stringify({
         p_name: String(officerName || '').trim(),
-        p_email: String(email || '').trim().toLowerCase(),
+        p_email: cleanEmail,
         p_password: String(password || ''),
         p_badge_id: String(badgeId || '').trim(),
-        p_username: String(username || '').trim()
+        p_username: cleanUname
       })
     });
     return res;
+  }
+
+  async function resetOfficerPassword(rowId, newPassword) {
+    try {
+      return await requestJSON('/rest/v1/rpc/admin_reset_officer_password', {
+        method: 'POST',
+        body: JSON.stringify({
+          p_row_id: rowId,
+          p_new_password: String(newPassword || '')
+        })
+      });
+    } catch (err) {
+      if (err && (err.status === 404 || String(err.message || '').includes('Could not find the function'))) {
+        throw new Error(L('Please run the updated supabase/schema.sql in Supabase SQL Editor to enable direct password resets.', 'डायरेक्ट पासवर्ड रीसेट सक्षम करने के लिए कृपया Supabase SQL Editor में अपडेटेड supabase/schema.sql चलाएं।'));
+      }
+      throw err;
+    }
+  }
+
+  async function deleteOfficerAccount(rowId) {
+    try {
+      return await requestJSON('/rest/v1/rpc/admin_delete_officer_account', {
+        method: 'POST',
+        body: JSON.stringify({ p_row_id: rowId })
+      });
+    } catch (err) {
+      if (err && (err.status === 404 || String(err.message || '').includes('Could not find the function'))) {
+        throw new Error(L('Please run the updated supabase/schema.sql in Supabase SQL Editor to enable account deletion.', 'खाता हटाने की सुविधा सक्षम करने के लिए कृपया Supabase SQL Editor में अपडेटेड supabase/schema.sql चलाएं।'));
+      }
+      throw err;
+    }
   }
 
   async function clearDemoFleetData() {
@@ -915,6 +948,8 @@
     fetchAllUserRoles,
     updateUserRoleRecord,
     createAdminOfficer,
+    resetOfficerPassword,
+    deleteOfficerAccount,
     clearDemoFleetData,
     refreshAuthSession,
     checkSchemaHealth,

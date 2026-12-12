@@ -95,6 +95,23 @@
             </div>`
           : ''
       }
+      ${
+        store.can('manageUsers')
+          ? (() => {
+              const adminCount = (store.state.userRoles || []).filter((u) => u.role === 'admin').length;
+              return `<div class="page-card" style="margin-bottom:16px;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;background:#f8fafc;border-color:#cbd5e1;">
+                <div>
+                  <strong style="color:#0b1f3a;font-size:0.9rem;">${escapeHTML(L('MT Section Operators & Data Entry Access', 'MT अनुभाग ऑपरेटर एवं डेटा एंट्री प्रबंधन'))}</strong>
+                  <div style="font-size:0.78rem;color:#475569;margin-top:2px;">${escapeHTML(L(`${adminCount} active MT Operator / Admin accounts can enter fleet, fuel, and repair data.`, `${adminCount} सक्रिय MT ऑपरेटर / एडमिन खाते वाहन, ईंधन और मरम्मत डेटा भर सकते हैं।`))}</div>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <button type="button" id="dash-add-operator-btn" class="btn btn-gold btn-sm">${escapeHTML(L('+ Create MT Operator / User', '+ MT ऑपरेटर / यूज़र बनाएं'))}</button>
+                  <a href="#/admin" class="btn btn-outline btn-sm">${escapeHTML(L('Manage Operators', 'ऑपरेटर प्रबंधन'))}</a>
+                </div>
+              </div>`;
+            })()
+          : ''
+      }
       <!-- Fleet Operational Health Strip (Fuel & Mileage Risks) -->
       ${
         poorPerfCount > 0 || fuelSummary.discrepancyCount > 0
@@ -1261,7 +1278,7 @@
             </span>
           </div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px;">
-            <button type="button" id="admin-add-officer-btn" class="btn btn-gold btn-sm">${escapeHTML(L('+ Add New Admin', '+ नया एडमिन जोड़ें'))}</button>
+            <button type="button" id="admin-add-officer-btn" class="btn btn-gold btn-sm">${escapeHTML(L('+ Add MT Operator / Admin', '+ MT ऑपरेटर / एडमिन जोड़ें'))}</button>
             <button type="button" id="admin-sync-sb-btn" class="btn btn-primary btn-sm" ${syncStatus.syncing ? 'disabled' : ''}>
               ${escapeHTML(syncStatus.syncing ? L('Refreshing...', 'रीफ़्रेश हो रहा है...') : L('Refresh Fleet Records', 'वाहन रिकॉर्ड रीफ़्रेश करें'))}
             </button>
@@ -1272,7 +1289,7 @@
           </div>
           ${
             userRoles.length > 0
-              ? `<h3 class="section-subhead">${escapeHTML(L('Authorized Officers', 'अधिकृत अधिकारी'))} (${userRoles.length})</h3>
+              ? `<h3 class="section-subhead">${escapeHTML(L('Authorized Officers & MT Operators', 'अधिकृत अधिकारी एवं MT ऑपरेटर'))} (${userRoles.length})</h3>
                  <div class="timeline-list">
                    ${userRoles
                      .map((u) => {
@@ -1287,7 +1304,11 @@
                          <strong>${escapeHTML(u.officer_name || u.email)}</strong>
                          <span class="dept-pill ${u.role === 'super_admin' ? 'dept-up112' : 'dept-civil'}">${escapeHTML(tRoleShort(u.role === 'super_admin' ? 'super_admin' : 'admin'))}</span>
                        </div>
-                       <div style="font-size:0.75rem;color:#475569;margin-top:2px;overflow-wrap:anywhere;">${escapeHTML(L('ID:', 'आईडी:'))} <code>${escapeHTML(u.badge_id || u.username)}</code> • ${escapeHTML(u.email)}</div>
+                       <div style="font-size:0.75rem;color:#475569;margin-top:2px;overflow-wrap:anywhere;">
+                         ${escapeHTML(L('Login ID:', 'लॉगिन आईडी:'))} <code>${escapeHTML(u.username || u.badge_id || u.email)}</code>
+                         • ${escapeHTML(L('Badge:', 'बैज:'))} <code>${escapeHTML(u.badge_id || '-')}</code>
+                         • ${escapeHTML(u.email)}
+                       </div>
                        <div style="margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                          <select class="mt-select mt-select-sm" id="role-select-${escapeHTML(u.id)}" aria-label="Role for ${escapeHTML(u.officer_name || u.email)}" ${isSelf ? 'disabled' : ''}>
                            <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>${escapeHTML(tRoleShort('admin'))}</option>
@@ -1297,14 +1318,16 @@
                            ${escapeHTML(isSelf ? L('Current Session', 'वर्तमान सत्र') : L('Save Role', 'भूमिका सहेजें'))}
                          </button>
                          <button type="button" class="btn btn-outline btn-xs" data-edit-officer="${escapeHTML(u.id)}">${escapeHTML(L('Edit Profile', 'प्रोफ़ाइल संपादित करें'))}</button>
+                         <button type="button" class="btn btn-outline btn-xs" data-reset-officer-pwd="${escapeHTML(u.id)}">${escapeHTML(L('Set Password', 'पासवर्ड सेट करें'))}</button>
                          ${u.email ? `<button type="button" class="btn btn-ghost btn-xs" data-send-reset-officer="${escapeHTML(u.email)}">${escapeHTML(L('Send Reset Email', 'रीसेट ईमेल भेजें'))}</button>` : ''}
+                         ${!isSelf ? `<button type="button" class="btn btn-danger-outline btn-xs" data-delete-officer="${escapeHTML(u.id)}">${escapeHTML(L('Remove', 'हटाएं'))}</button>` : ''}
                        </div>
                      </div>
                    `;
                      })
                      .join('')}
                  </div>`
-              : `<h3 class="section-subhead">${escapeHTML(L('Authorized Officers', 'अधिकृत अधिकारी'))}</h3><div style="font-size:0.82rem;color:#64748b;">${escapeHTML(L('No officer role records loaded. Click Refresh Fleet Records above to sync directory.', 'कोई अधिकारी रिकॉर्ड लोड नहीं हुआ। सिंक करने के लिए ऊपर वाहन रिकॉर्ड रीफ़्रेश करें पर क्लिक करें।'))}</div>`
+              : `<h3 class="section-subhead">${escapeHTML(L('Authorized Officers & MT Operators', 'अधिकृत अधिकारी एवं MT ऑपरेटर'))}</h3><div style="font-size:0.82rem;color:#64748b;">${escapeHTML(L('No officer role records loaded. Click Refresh Fleet Records above to sync directory.', 'कोई अधिकारी रिकॉर्ड लोड नहीं हुआ। सिंक करने के लिए ऊपर वाहन रिकॉर्ड रीफ़्रेश करें पर क्लिक करें।'))}</div>`
           }
         </section>
 

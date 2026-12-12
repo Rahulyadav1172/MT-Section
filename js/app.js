@@ -852,8 +852,8 @@
         return;
       }
 
-      // Admin controls
-      if (e.target.id === 'admin-add-officer-btn') {
+      // Dashboard & Admin operator/officer controls
+      if (e.target.id === 'dash-add-operator-btn' || e.target.id === 'admin-add-officer-btn') {
         ui.openAddAdminModal();
         return;
       }
@@ -903,6 +903,34 @@
       const editOfficerBtn = e.target.closest('[data-edit-officer]');
       if (editOfficerBtn) {
         ui.openEditOfficerModal(editOfficerBtn.dataset.editOfficer);
+        return;
+      }
+      const resetPwdOfficerBtn = e.target.closest('[data-reset-officer-pwd]');
+      if (resetPwdOfficerBtn) {
+        ui.openOfficerResetPasswordModal(resetPwdOfficerBtn.dataset.resetOfficerPwd);
+        return;
+      }
+      const delOfficerBtn = e.target.closest('[data-delete-officer]');
+      if (delOfficerBtn) {
+        const rowId = delOfficerBtn.dataset.deleteOfficer;
+        const u = (store.state.userRoles || []).find((r) => r.id === rowId);
+        if (u) {
+          ui.openConfirmModal({
+            eyebrow: L('Operator Access Removal', 'ऑपरेटर एक्सेस हटाना'),
+            title: L(`Remove ${u.officer_name || u.username || u.email}?`, `क्या ${u.officer_name || u.username || u.email} का खाता हटाएं?`),
+            message: L(
+              `This will revoke portal sign-in access for ${u.officer_name || u.email} (${u.username || u.email}). Existing vehicles and logs entered by this operator will remain intact.`,
+              `इससे ${u.officer_name || u.email} (${u.username || u.email}) का पोर्टल लॉगिन एक्सेस समाप्त हो जाएगा। उनके द्वारा दर्ज वाहन और लॉग डेटा सुरक्षित रहेंगे।`
+            ),
+            confirmLabel: L('Remove Account', 'खाता हटाएं'),
+            dangerous: true,
+            onConfirm: async () => {
+              const res = await store.deleteOfficerAccount(rowId);
+              if (!res.ok) ui.showToast(res.error, 'error');
+              else ui.showToast(L(`Removed portal access for ${u.officer_name || u.email}.`, `${u.officer_name || u.email} का पोर्टल खाता हटाया गया।`), 'success');
+            }
+          });
+        }
         return;
       }
       const saveRoleBtn = e.target.closest('[data-save-role]');
@@ -1713,12 +1741,25 @@
         ui.closeModal();
         return;
       }
-      if (e.target.id === 'toggle-na-pwd-btn') {
-        const pwdEl = document.getElementById('na-password');
+      if (e.target.id === 'toggle-na-pwd-btn' || e.target.id === 'toggle-rp-pwd-btn') {
+        const targetId = e.target.id === 'toggle-na-pwd-btn' ? 'na-password' : 'rp-new-password';
+        const pwdEl = document.getElementById(targetId);
         if (pwdEl) {
           const isPwd = pwdEl.type === 'password';
           pwdEl.type = isPwd ? 'text' : 'password';
           e.target.textContent = isPwd ? L('Hide', 'छुपाएं') : L('Show', 'दिखाएं');
+        }
+        return;
+      }
+      if (e.target.id === 'copy-operator-creds-btn') {
+        const text = e.target.dataset.copyText || '';
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard
+            .writeText(text)
+            .then(() => ui.showToast(L('Login details copied to clipboard.', 'लॉगिन विवरण कॉपी हो गया।'), 'success'))
+            .catch(() => ui.showToast(L('Please select and copy the credentials manually.', 'कृपया विवरण मैन्युअल रूप से कॉपी करें।'), 'info'));
+        } else {
+          ui.showToast(L('Please select and copy the credentials above.', 'कृपया ऊपर दिया विवरण कॉपी करें।'), 'info');
         }
         return;
       }
@@ -1830,9 +1871,12 @@
         const badgeId = document.getElementById('na-badge').value.trim();
         const password = document.getElementById('na-password').value;
 
-        if (!name || !email || !email.includes('@') || !password || password.length < 8) {
+        if (!name || (!username && (!email || !email.includes('@'))) || (email && !email.includes('@')) || !password || password.length < 8) {
           if (errBox) {
-            errBox.textContent = L('Please enter Officer Name, valid Email, and Password (minimum 8 characters).', 'कृपया अधिकारी का नाम, मान्य ईमेल और पासवर्ड (न्यूनतम 8 अक्षर) दर्ज करें।');
+            errBox.textContent = L(
+              'Please enter Operator Name, Login ID (or valid Email), and Password (minimum 8 characters).',
+              'कृपया ऑपरेटर का नाम, लॉगिन आईडी (या मान्य ईमेल) और पासवर्ड (न्यूनतम 8 अक्षर) दर्ज करें।'
+            );
             errBox.classList.remove('hidden');
           }
           return;
@@ -1840,7 +1884,7 @@
         if (errBox) errBox.classList.add('hidden');
         if (btn) {
           btn.disabled = true;
-          btn.textContent = L('Creating Admin...', 'एडमिन बनाया जा रहा है...');
+          btn.textContent = L('Creating Operator...', 'ऑपरेटर बनाया जा रहा है...');
         }
         try {
           const res = await store.createAdminOfficer({
@@ -1859,12 +1903,58 @@
             }
             return;
           }
-          ui.closeModal();
-          ui.showToast(L(`Created Admin account for ${res.officer.officer_name || email}.`, `${res.officer.officer_name || email} के लिए एडमिन खाता बनाया गया।`), 'success');
+          ui.showToast(L(`Created MT Operator account for ${res.officer.officer_name || name}.`, `${res.officer.officer_name || name} के लिए MT ऑपरेटर खाता बनाया गया।`), 'success');
+          if (res.credentials) {
+            ui.openOperatorCredentialsModal(res.credentials);
+          } else {
+            ui.closeModal();
+          }
         } finally {
           if (btn) {
             btn.disabled = false;
-            btn.textContent = L('+ Create Admin Account', '+ एडमिन खाता बनाएं');
+            btn.textContent = L('+ Create MT Operator', '+ MT ऑपरेटर बनाएं');
+          }
+        }
+        return;
+      }
+      if (e.target.id === 'officer-reset-pwd-form') {
+        const rowId = e.target.dataset.rowId;
+        const errBox = document.getElementById('rp-modal-error');
+        const btn = document.getElementById('rp-submit-btn');
+        const newPwd = document.getElementById('rp-new-password').value;
+        if (!newPwd || newPwd.length < 8) {
+          if (errBox) {
+            errBox.textContent = L('Password must be at least 8 characters.', 'पासवर्ड कम से कम 8 अक्षरों का होना चाहिए।');
+            errBox.classList.remove('hidden');
+          }
+          return;
+        }
+        if (errBox) errBox.classList.add('hidden');
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = L('Updating...', 'अपडेट हो रहा है...');
+        }
+        try {
+          const res = await store.resetOfficerPassword(rowId, newPwd);
+          if (!res.ok) {
+            if (errBox) {
+              errBox.textContent = res.error;
+              errBox.classList.remove('hidden');
+            } else {
+              ui.showToast(res.error, 'error');
+            }
+            return;
+          }
+          ui.showToast(L(`Updated password for ${res.officer.officer_name || res.officer.email}.`, `${res.officer.officer_name || res.officer.email} का पासवर्ड अपडेट किया गया।`), 'success');
+          if (res.credentials) {
+            ui.openOperatorCredentialsModal(res.credentials);
+          } else {
+            ui.closeModal();
+          }
+        } finally {
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = L('Update Operator Password', 'ऑपरेटर पासवर्ड अपडेट करें');
           }
         }
         return;
